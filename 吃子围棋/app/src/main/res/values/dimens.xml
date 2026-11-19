@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <dimen name="page_pad">12dp</dimen>
-    <dimen name="card_radius">22dp</dimen>
-    <dimen name="topbar_height">54dp</dimen>
-    <dimen name="btn_row_gap">8dp</dimen>
-    <dimen name="icon_size">22dp</dimen>
-</resources>
