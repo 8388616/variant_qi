@@ -46,6 +46,7 @@ const MATCH_SCORE_BLACK_WIN = 22;
             mySlot: null,
             gameOver: false,
             winner: null,
+            recordResultText: null,
             lastMoveMarkers: [],
             showEstimateActive: false,
             cachedLiveBoard: null,
@@ -825,10 +826,11 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
             if (ps.gameOver) {
                 turnDisplay.innerText = '对局结束';
-                if (ps.winner === 'player1') scoreTitle.innerText = '黑胜';
-                else if (ps.winner === 'player2') scoreTitle.innerText = '白胜';
-                else if (ps.winner === 'draw') scoreTitle.innerText = '和棋';
-                else scoreTitle.innerText = '　';
+                // 终局文案与其它棋种同一口径：棋谱记录原文优先（认输=「X中盘胜」，棋盘判定=「黑胜/白胜」）
+                scoreTitle.innerText = QiWeiqiSquarePageRuntime.gameResultTitleText({
+                    recordResultText: ps.recordResultText,
+                    winner: ps.winner
+                });
                 ps.isMyTurn = false;
                 page.drawBoard();
                 return;
@@ -984,7 +986,8 @@ syncState: page.syncState,
                 const wasOver = ps.gameOver;
                 page.syncState(msg);
                 if (msg.gameOver && !wasOver) {
-                    if (msg.winner === 'player1') qiAlert('黑胜');
+                    if (msg.recordResultText) qiAlert(msg.recordResultText);
+                    else if (msg.winner === 'player1') qiAlert('黑胜');
                     else if (msg.winner === 'player2') qiAlert('白胜');
                     else if (msg.winner === 'draw') qiAlert('和棋');
                 }

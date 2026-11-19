@@ -161,11 +161,11 @@ class SquareDiagonalFourRoom extends QiTwoPlayerRoomBase {
         if (outcome === 'lose') {
             this.gameOver = true;
             this.winner = playerVal === 1 ? 'player2' : 'player1';
-            this.recordResultText = this.winner === 'player1' ? '黑中盘胜' : '白中盘胜';
+            this.recordResultText = this.winner === 'player1' ? '黑胜' : '白胜';
         } else if (outcome === 'win') {
             this.gameOver = true;
             this.winner = playerVal === 1 ? 'player1' : 'player2';
-            this.recordResultText = this.winner === 'player1' ? '黑中盘胜' : '白中盘胜';
+            this.recordResultText = this.winner === 'player1' ? '黑胜' : '白胜';
         }
         return nb;
     }
@@ -188,13 +188,13 @@ class SquareDiagonalFourRoom extends QiTwoPlayerRoomBase {
         if (outcome === 'lose') {
             this.gameOver = true;
             this.winner = slot === 'player1' ? 'player2' : 'player1';
-            this.recordResultText = this.winner === 'player1' ? '黑中盘胜' : '白中盘胜';
+            this.recordResultText = this.winner === 'player1' ? '黑胜' : '白胜';
             return true;
         }
         if (outcome === 'win') {
             this.gameOver = true;
             this.winner = slot;
-            this.recordResultText = slot === 'player1' ? '黑中盘胜' : '白中盘胜';
+            this.recordResultText = slot === 'player1' ? '黑胜' : '白胜';
             return true;
         }
         return false;

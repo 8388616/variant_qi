@@ -17,6 +17,7 @@ class MatchWuziqiRoom extends QiTwoPlayerRoomBase {
         this.recordMoves = [];
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.blackScore = 0;
         this.whiteScore = 0;
         this.pendingRemoval = null;
@@ -295,6 +296,7 @@ class MatchWuziqiRoom extends QiTwoPlayerRoomBase {
             boardSize: this.BOARD_SIZE,
             moves: this.recordMoves.slice(),
             result: this.gameOver ? this.winner : null,
+            resultText: this.recordResultText,
             blackScore: this.blackScore,
             whiteScore: this.whiteScore
         };
@@ -310,6 +312,7 @@ class MatchWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.blackScore = 0;
         this.whiteScore = 0;
         this.pendingRemoval = null;
@@ -507,6 +510,11 @@ class MatchWuziqiRoom extends QiTwoPlayerRoomBase {
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
     }
 
+    /** 认输：resignSlot 是**认输方**（公共层契约），player1 执黑；五子棋只有认输才用「中盘胜」 */
+    onResignResolved(resignSlot) {
+        this.recordResultText = resignSlot === 'player1' ? '白中盘胜' : '黑中盘胜';
+    }
+
     handleMessage(ws, msg) {
         const slot = this.room.getSlotByWs(ws);
 
@@ -674,6 +682,7 @@ class MatchWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.blackScore = 0;
         this.whiteScore = 0;
         this.pendingRemoval = null;

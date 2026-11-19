@@ -106,7 +106,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['torus-fill-weiqi'] = {
     shell: {
         "title": "环面填满围棋",
-        "rulesHtml": "基本规则同围棋，采用环面棋盘。<br /><br />落子后，先处理普通提子和自杀，再填满被己方围成圆盘、仅含对方棋子和空点的区域。随后交替检查双方，连续填满新出现的圆盘区域，直到双方都没有可填充区域，最后判定禁全同。四邻相连，对角不算相连；区域不能绕环，也不能有洞。<br /><br />",
+        "rulesHtml": "基本规则同围棋，采用环面棋盘。<br /><br />落子后，填满被己方围成圆盘、仅含对方棋子和空点的区域。<br /><br />",
         "defaultKomiText": "黑贴白2.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
@@ -203,7 +203,7 @@ window.RoomPlugins['torus-fill-weiqi'] = {
             return wrapTorusCoordinate(Math.round(ell - (s + 1) - offset), n);
         }
 
-// ======================== 客户端环面规则（沿用环面围棋） ========================
+// ======================== 客户端环面规则（无提子；不判死子） ========================
         const torusRules = {
             neighbors(row, col, n) {
                 return [
@@ -213,148 +213,50 @@ window.RoomPlugins['torus-fill-weiqi'] = {
                     [row, (col + 1) % n]
                 ];
             },
-            countGroupLiberties(board, row, col, n) {
-                const color = board[row][col];
-                if (color === 0) return 0;
-                const visited = Array(n).fill().map(() => Array(n).fill(false));
-                const queue = [[row, col]];
-                visited[row][col] = true;
-                const liberties = new Set();
-                while (queue.length) {
-                    const [r, c] = queue.shift();
-                    for (const [nr, nc] of this.neighbors(r, c, n)) {
-                        if (board[nr][nc] === 0) {
-                            liberties.add(nr + ',' + nc);
-                        } else if (board[nr][nc] === color && !visited[nr][nc]) {
-                            visited[nr][nc] = true;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                }
-                return liberties.size;
-            },
-            removeGroup(board, row, col, color, n) {
-                const queue = [[row, col]];
-                board[row][col] = 0;
-                while (queue.length) {
-                    const [r, c] = queue.shift();
-                    for (const [nr, nc] of this.neighbors(r, c, n)) {
-                        if (board[nr][nc] === color) {
-                            board[nr][nc] = 0;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                }
-            },
+            /** 落子：空点放上棋子即可 —— 不提子，也不做自杀判定（填满由 torusFillRules.settle 负责） */
             tryPlaceStone(boardBefore, row, col, playerVal, n) {
                 if (boardBefore[row][col] !== 0) return null;
                 const newBoard = boardBefore.map(rowArr => rowArr.slice());
                 newBoard[row][col] = playerVal;
-                const checkedEnemy = new Set();
-                for (const [nr, nc] of this.neighbors(row, col, n)) {
-                    if (newBoard[nr][nc] === 3 - playerVal) {
-                        const key = `${nr},${nc}`;
-                        if (!checkedEnemy.has(key)) {
-                            checkedEnemy.add(key);
-                            if (this.countGroupLiberties(newBoard, nr, nc, n) < 1)
-                                this.removeGroup(newBoard, nr, nc, 3 - playerVal, n);
-                        }
-                    }
-                }
-                if (this.countGroupLiberties(newBoard, row, col, n) < 1) {
-                    this.removeGroup(newBoard, row, col, playerVal, n);
-                }
                 return newBoard;
             },
-            isLibertySurroundedByOpponent(board, libertyRow, libertyCol, opponentColor, n) {
-                for (const [nr, nc] of this.neighbors(libertyRow, libertyCol, n)) {
-                    if (board[nr][nc] === opponentColor) return true;
-                }
-                return false;
-            },
-            removeDeadAndDying(srcBoard, n, maxWeakLiberties) {
-                let boardCopy = srcBoard.map(row => row.slice());
-                let changed = true;
-                while (changed) {
-                    changed = false;
-                    const visited = Array(n).fill().map(() => Array(n).fill(false));
+            /**
+             * 数点归属（与服务端 torusWeiqiRules.assignTerritoryWithRange 同口径）：
+             * 不判死子，空点归给环面曼哈顿距离最近的棋子一方；同距 → 3（computeScore 两边各记 0.5）；
+             * 盘上无子 → 0。黑白各一趟多源 BFS，步数就是环面曼哈顿距离。
+             */
+            assignTerritoryWithRange(liveBoard, n) {
+                const distTo = (color) => {
+                    const dist = Array(n).fill().map(() => Array(n).fill(-1));
+                    const queue = [];
                     for (let r = 0; r < n; r++) {
                         for (let c = 0; c < n; c++) {
-                            const val = boardCopy[r][c];
-                            if ((val === 1 || val === 2) && !visited[r][c]) {
-                                const color = val;
-                                const queue = [[r, c]];
-                                visited[r][c] = true;
-                                const stones = [[r, c]];
-                                const liberties = new Set();
-                                let idx = 0;
-                                while (idx < queue.length) {
-                                    const [rr, cc] = queue[idx++];
-                                    for (const [nr, nc] of this.neighbors(rr, cc, n)) {
-                                        if (boardCopy[nr][nc] === 0) liberties.add(nr + ',' + nc);
-                                        else if (boardCopy[nr][nc] === color && !visited[nr][nc]) {
-                                            visited[nr][nc] = true;
-                                            queue.push([nr, nc]);
-                                            stones.push([nr, nc]);
-                                        }
-                                    }
-                                }
-                                if (liberties.size === 0) {
-                                    for (const [rr, cc] of stones) boardCopy[rr][cc] = 0;
-                                    changed = true;
-                                    continue;
-                                }
-                                if (liberties.size <= maxWeakLiberties) {
-                                    let allControlled = true;
-                                    for (const lib of liberties) {
-                                        const [lr, lc] = lib.split(',').map(Number);
-                                        if (!this.isLibertySurroundedByOpponent(boardCopy, lr, lc, 3 - color, n)) {
-                                            allControlled = false;
-                                            break;
-                                        }
-                                    }
-                                    if (allControlled) {
-                                        for (const [rr, cc] of stones) boardCopy[rr][cc] = 0;
-                                        changed = true;
-                                    }
-                                }
-                            }
+                            if (liveBoard[r][c] === color) { dist[r][c] = 0; queue.push([r, c]); }
                         }
                     }
-                }
-                return boardCopy;
-            },
-            assignTerritoryWithRange(liveBoard, n) {
+                    for (let front = 0; front < queue.length; front++) {
+                        const [cr, cc] = queue[front];
+                        for (const [nr, nc] of this.neighbors(cr, cc, n)) {
+                            if (dist[nr][nc] !== -1) continue;
+                            dist[nr][nc] = dist[cr][cc] + 1;
+                            queue.push([nr, nc]);
+                        }
+                    }
+                    return dist;
+                };
+                const distBlack = distTo(1);
+                const distWhite = distTo(2);
                 const territory = Array(n).fill().map(() => Array(n).fill(0));
-                const maxDist = 4;
                 for (let r = 0; r < n; r++) {
                     for (let c = 0; c < n; c++) {
                         if (liveBoard[r][c] !== 0) continue;
-                        let blackMin = Infinity;
-                        let whiteMin = Infinity;
-                        const dist = Array(n).fill().map(() => Array(n).fill(Infinity));
-                        dist[r][c] = 0;
-                        const queue = [[r, c]];
-                        let front = 0;
-                        while (front < queue.length) {
-                            const [cr, cc] = queue[front++];
-                            const d = dist[cr][cc];
-                            if (d > maxDist) continue;
-                            if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                            if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                            for (const [nr, nc] of this.neighbors(cr, cc, n)) {
-                                if (dist[nr][nc] === Infinity) {
-                                    dist[nr][nc] = d + 1;
-                                    queue.push([nr, nc]);
-                                }
-                            }
-                        }
-                        if (blackMin <= maxDist && whiteMin <= maxDist) {
-                            if (blackMin < whiteMin) territory[r][c] = 1;
-                            else if (whiteMin < blackMin) territory[r][c] = 2;
-                            else territory[r][c] = 3;
-                        } else if (blackMin <= maxDist) territory[r][c] = 1;
-                        else if (whiteMin <= maxDist) territory[r][c] = 2;
+                        const blackMin = distBlack[r][c];
+                        const whiteMin = distWhite[r][c];
+                        if (blackMin < 0 && whiteMin < 0) territory[r][c] = 0;
+                        else if (whiteMin < 0) territory[r][c] = 1;
+                        else if (blackMin < 0) territory[r][c] = 2;
+                        else if (blackMin < whiteMin) territory[r][c] = 1;
+                        else if (whiteMin < blackMin) territory[r][c] = 2;
                         else territory[r][c] = 3;
                     }
                 }
@@ -903,48 +805,12 @@ const BOARD_MARK_CHAR_LIST = (() => {
             boardMarkSelect,
             colorStatus
         };
-        // 形势判断：Benson 加成（环面邻接）
-        function bensonTorusInfo(bd) {
-            const RT = window.QiWeiqiSquarePageRuntime;
-            const size = ps.BOARD_SIZE;
-            return RT.bensonAliveGrid({
-                width: size, height: size,
-                getNeighbors: (r, c) => torusRules.neighbors(r, c, size),
-                isValid: () => true,
-                get: (r, c) => bd[r][c]
-            });
+        // 形势判断 / 数点：不判死子（盘上棋子全算活棋），空点走环面最近归属
+        function torusAllAliveBoard(srcBoard) {
+            return srcBoard.map((row) => row.slice());
         }
-        function bensonTorusLive(srcBoard) {
-            const size = ps.BOARD_SIZE;
-            const benson = bensonTorusInfo(srcBoard);
-            let live = srcBoard.map((row) => row.slice());
-            let changed = true;
-            while (changed) {
-                changed = false;
-                const cleaned = torusRules.removeDeadAndDying(live, size, 2);
-                for (let r = 0; r < size; r++) {
-                    for (let c = 0; c < size; c++) {
-                        const v = srcBoard[r][c];
-                        if (benson.alive[r][c] && (v === 1 || v === 2) && cleaned[r][c] !== v) {
-                            cleaned[r][c] = v;
-                            changed = true;
-                        }
-                    }
-                }
-                live = cleaned;
-            }
-            return live;
-        }
-        function bensonTorusTerritory(liveBoard) {
-            const size = ps.BOARD_SIZE;
-            const territory = torusRules.assignTerritoryWithRange(liveBoard, size);
-            const secure = bensonTorusInfo(liveBoard);
-            for (let r = 0; r < size; r++) {
-                for (let c = 0; c < size; c++) {
-                    if (liveBoard[r][c] === 0 && secure.territory[r][c]) territory[r][c] = secure.territory[r][c];
-                }
-            }
-            return territory;
+        function torusNearestTerritory(liveBoard) {
+            return torusRules.assignTerritoryWithRange(liveBoard, ps.BOARD_SIZE);
         }
         
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
@@ -962,8 +828,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 const placed = torusRules.tryPlaceStone(b, r, c, v, ps.BOARD_SIZE);
                 return placed && torusFillRules.settle(placed, v);
             },
-            removeDeadAndDying: bensonTorusLive,
-            assignTerritoryWithRange: bensonTorusTerritory,
+            removeDeadAndDying: torusAllAliveBoard,
+            assignTerritoryWithRange: torusNearestTerritory,
             drawBoard,
             getClosestIntersection
         });

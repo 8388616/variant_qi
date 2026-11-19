@@ -11,6 +11,7 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
         this.nextLifetimePreview = 0;
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.historyBoards = [];
         this.historyLifetimes = [];
         this.lastMoveMarkers = [];
@@ -381,7 +382,8 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
             boardSize: this.BOARD_SIZE,
             openingPreview: openPv,
             moves,
-            result: this.gameOver ? this.winner : null
+            result: this.gameOver ? this.winner : null,
+            resultText: this.recordResultText
         };
     }
 
@@ -393,6 +395,7 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.historyBoards = [];
         this.historyLifetimes = [];
         this.lastMoveMarkers = [];
@@ -445,6 +448,7 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
         this.moveCount = 0;
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.historyBoards = [];
         this.historyLifetimes = [];
         this.lastMoveMarkers = [];
@@ -649,6 +653,11 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
         this.moveCount--;
         this.generateNextPreview();
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
+    }
+
+    /** 认输：resignSlot 是**认输方**（公共层契约），player1 执黑；五子棋只有认输才用「中盘胜」 */
+    onResignResolved(resignSlot) {
+        this.recordResultText = resignSlot === 'player1' ? '白中盘胜' : '黑中盘胜';
     }
 
     handleMessage(ws, msg) {
@@ -888,6 +897,7 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.historyBoards = [];
         this.historyLifetimes = [];
         this.lastMoveMarkers = [];

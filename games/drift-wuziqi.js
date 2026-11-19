@@ -127,6 +127,7 @@ class DriftWuziqiRoom extends QiTwoPlayerRoomBase {
         this.lastMoveMarkers = [];
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.pendingNewGame = null;
         this.pendingUndo = null;
         this.pendingDraw = null;
@@ -281,7 +282,8 @@ class DriftWuziqiRoom extends QiTwoPlayerRoomBase {
                 const p = (m.player === 'player1' ? 'B' : 'W');
                 return m.type === 'pass' ? `${p}p` : `${p}${m.row},${m.col}`;
             }),
-            result: this.gameOver ? this.winner : null
+            result: this.gameOver ? this.winner : null,
+            resultText: this.recordResultText
         };
     }
 
@@ -299,6 +301,7 @@ class DriftWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.pendingNewGame = null;
         this.pendingUndo = null;
         this.pendingDraw = null;
@@ -353,8 +356,14 @@ class DriftWuziqiRoom extends QiTwoPlayerRoomBase {
         this.lastMoveMarkers = [];
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
         this._syncClockAfterTurnChange();
+    }
+
+    /** 认输：resignSlot 是**认输方**（公共层契约），player1 执黑；五子棋只有认输才用「中盘胜」 */
+    onResignResolved(resignSlot) {
+        this.recordResultText = resignSlot === 'player1' ? '白中盘胜' : '黑中盘胜';
     }
 
     handleMessage(ws, msg) {
@@ -622,6 +631,7 @@ class DriftWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.slotJoinedAt = { player1: null, player2: null };
         this.tcNego = null;
         this.tcSettings = null;

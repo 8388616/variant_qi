@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">吃子围棋</string>
+
+    <!-- 棋子与执方 -->
+    <string name="side_black">黑方</string>
+    <string name="side_white">白方</string>
+    <string name="stone_black">黑</string>
+    <string name="stone_white">白</string>
+    <string name="captures_format">提子 %d</string>
+    <string name="untimed">不限时</string>
+    <string name="byoyomi_format">读秒 %1$d×%2$d</string>
+    <string name="timeout_left_format">超时 %d</string>
+
+    <!-- 状态 -->
+    <string name="turn_format">轮到%1$s落子</string>
+    <string name="game_over_format">对局结束：%1$s</string>
+    <string name="estimate_format">黑 %1$s 子 · 白 %2$s 子 · %3$s</string>
+    <string name="estimate_black_leads">黑领先 %s 目</string>
+    <string name="estimate_white_leads">白领先 %s 目</string>
+    <string name="estimate_even">双方均势</string>
+    <string name="komi_label">黑贴 %1$s 子（%2$s 目）</string>
+
+    <!-- 按钮 -->
+    <string name="btn_new_game">新局</string>
+    <string name="btn_estimate">形势</string>
+    <string name="btn_count">数子</string>
+    <string name="btn_draw">和棋</string>
+    <string name="btn_resign">认输</string>
+    <string name="btn_undo">悔棋</string>
+    <string name="btn_pass">虚着</string>
+    <string name="btn_review">复盘</string>
+    <string name="btn_record">棋谱</string>
+    <string name="btn_more">更多</string>
+
+    <!-- 新局 -->
+    <string name="new_game_title">新的一局</string>
+    <string name="label_board_size">棋盘路数</string>
+    <string name="label_komi">贴目</string>
+    <string name="label_handicap">让子</string>
+    <string name="label_first">先手</string>
+    <string name="label_time">计时</string>
+    <string name="first_black">黑先</string>
+    <string name="first_white">白先</string>
+    <string name="first_random">随机</string>
+    <string name="handicap_none">不让子</string>
+    <string name="handicap_n_format">让 %d 子</string>
+    <string name="handicap_hint">让子棋白先、贴目为 0；确定后可进「编辑棋盘」微调摆位</string>
+    <string name="time_unlimited">不限时</string>
+    <string name="time_timed">基本用时 + 读秒</string>
+    <string name="label_main_minutes">基本用时（分）</string>
+    <string name="label_byoyomi">读秒（秒）</string>
+    <string name="label_max_timeouts">可超时次数</string>
+    <string name="btn_start">开始对局</string>
+    <string name="btn_cancel">取消</string>
+    <string name="btn_ok">确定</string>
+
+    <!-- 申请/确认 -->
+    <string name="confirm_title">请对方确认</string>
+    <string name="ask_resign">确认认输吗？认输后对方获胜。</string>
+    <string name="ask_draw">向对方申请和棋吗？</string>
+    <string name="ask_undo">向对方申请悔棋吗？</string>
+    <string name="ask_count">向对方申请数子吗？数点结果需双方同意才生效。</string>
+    <string name="ask_new_game">开始新的一局？当前对局将被清空。</string>
+    <string name="btn_agree">同意</string>
+    <string name="btn_reject">拒绝</string>
+
+    <!-- 数子 -->
+    <string name="count_title">数子结果</string>
+    <string name="count_detail">黑 %1$s 子 · 白 %2$s 子\n黑贴 %3$s 子</string>
+    <string name="count_result_format">%s</string>
+    <string name="count_rejected">对方拒绝数点，继续对局</string>
+    <string name="count_note">按中国数子法（最近归属）自动计算，双方同意即终局</string>
+
+    <!-- 棋谱 -->
+    <string name="record_title">棋谱</string>
+    <string name="btn_export_sgf">导出 SGF</string>
+    <string name="btn_export_muzei">导出网页版棋谱</string>
+    <string name="btn_export_image">导出棋盘图片</string>
+    <string name="btn_import_record">导入棋谱</string>
+    <string name="btn_copy_sgf">复制 SGF 到剪贴板</string>
+    <string name="import_failed">导入失败：%s</string>
+    <string name="import_done">棋谱导入成功，可开始复盘</string>
+    <string name="export_share_title">分享棋谱</string>
+    <string name="share_image_title">分享棋盘</string>
+
+    <!-- 复盘 -->
+    <string name="review_title">复盘打谱</string>
+    <string name="review_step_format">第 %1$d / %2$d 手</string>
+    <string name="review_start">开局</string>
+    <string name="btn_review_exit">退出复盘</string>
+
+    <!-- 编辑棋盘 -->
+    <string name="edit_title">编辑棋盘</string>
+    <string name="edit_hint">点击空点放子、点击棋子拿掉；可切换黑白</string>
+    <string name="edit_black">摆黑子</string>
+    <string name="edit_white">摆白子</string>
+    <string name="edit_clear">清空</string>
+    <string name="edit_apply">完成并开始</string>
+    <string name="edit_cancel">放弃</string>
+    <string name="edit_need_stones">请先摆至少一颗棋子</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_board_theme">棋盘外观</string>
+    <string name="settings_show_coord">显示坐标</string>
+    <string name="settings_show_numbers">显示手数</string>
+    <string name="settings_sound">落子音效</string>
+    <string name="settings_vibrate">震动反馈</string>
+    <string name="settings_confirm_move">落子二次确认</string>
+    <string name="settings_confirm_undo">悔棋需对方确认</string>
+    <string name="settings_show_estimate">显示形势判断覆盖层</string>
+    <string name="settings_about">关于</string>
+
+    <!-- 规则 -->
+    <string name="rules_title">规则说明</string>
+    <string name="rules_body">基本规则同围棋。提子即获胜；自杀算对方获胜；双方都没有提子则数点。</string>
+    <string name="rules_detail">· 提到对方任意一子（含多子），落子方立即获胜。\n· 落下的一子连同己方别的子一起被提（自杀多颗）算对方获胜。\n· 只提掉刚落下那一子（盘面不变）按禁全同挡住，不许落子，不算输。\n· 禁止全局同形再现（禁全同）。\n· 双方都没有提过子时，两次虚着后申请数点，双方同意即终局，按中国数子法计算。\n· 棋盘 7~21 路，贴目按路数分档。</string>
+
+    <!-- 终局 -->
+    <string name="game_end_title">对局结束</string>
+    <string name="btn_play_again">再来一局</string>
+    <string name="btn_look_board">看看棋盘</string>
+    <string name="review_no_moves">还没有着手，无法复盘</string>
+    <string name="review_readonly">复盘中不能落子</string>
+
+    <!-- 提示 -->
+    <string name="toast_illegal">不能落在这里</string>
+    <string name="toast_ko">禁全同。</string>
+    <string name="toast_confirm_move">再点一次确认落子</string>
+    <string name="toast_nothing_to_undo">没有可悔的棋</string>
+    <string name="toast_copied">已复制到剪贴板</string>
+    <string name="toast_saved">已保存到「%s」</string>
+    <string name="exit_confirm">再按一次返回键退出</string>
+    <string name="undo_not_allowed">对局已结束，无法悔棋</string>
+</resources>

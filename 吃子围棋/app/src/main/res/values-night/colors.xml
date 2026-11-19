@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 奶油甜点风（夜间版：深底浅字，强调色提亮） -->
+<resources>
+    <color name="cream_bg">#191622</color>
+    <color name="cream_card">#241F30</color>
+    <color name="cream_sunken">#1F1B29</color>
+    <color name="cream_line">#332C42</color>
+
+    <color name="coral">#FF9E93</color>
+    <color name="coral_deep">#FF8A80</color>
+    <color name="coral_soft">#3A2733</color>
+    <color name="mint">#7FE0B8</color>
+    <color name="mint_soft">#1F3A31</color>
+    <color name="butter">#FFD277</color>
+    <color name="butter_soft">#3A3222</color>
+    <color name="sky">#8FD0F0</color>
+    <color name="sky_soft">#1D3140</color>
+
+    <color name="ink">#EFE9F5</color>
+    <color name="ink_soft">#A79FB8</color>
+    <color name="ink_faint">#6A6280</color>
+
+    <color name="board_cream">#2E2839</color>
+    <color name="board_cream_edge">#3D3550</color>
+
+    <color name="status_bar">#191622</color>
+    <color name="nav_bar">#191622</color>
+</resources>

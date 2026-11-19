@@ -398,7 +398,7 @@ class TriangleWuziqiRoom extends QiTwoPlayerRoomBase {
                 if (this.checkWin(row, col, playerVal)) {
                     this.gameOver = true;
                     this.winner = slot;
-                    this.recordResultText = slot === 'player1' ? '黑中盘胜' : '白中盘胜';
+                    this.recordResultText = slot === 'player1' ? '黑胜' : '白胜';
                     this._stopClockTicker();
                     this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
                     return;

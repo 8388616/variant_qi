@@ -1,10 +1,11 @@
 const crypto = require('crypto');
 
-const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, gridGraphWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
+const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
 
 // Keep this topology block identical to torus-fill-weiqi-room.js.
-// Only disk-region topology follows the supplied reference. Ordinary play,
-// captures, suicide, superko, scoring and presentation remain this site's Go.
+// Only disk-region topology follows the supplied reference. Play, scoring and
+// presentation are this site's: no captures/suicide, no dead-stone judging, and
+// the game ends as soon as every point is filled.
 const torusFillRules = (() => {
     const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     const wrap = (value, size) => (value % size + size) % size;
@@ -110,8 +111,8 @@ const torusFillRules = (() => {
 
 /**
  * 环面围棋规则：上方与下方相连、左侧与右侧相连，棋盘无边界。
- * 与 squareWeiqiRules 语义一致（minLib=1 标准围棋、maxWeakLiberties=2 判死），
- * 仅将四邻改为环面取模（(r±1)%n、(c±1)%n）。
+ * 本棋种没有提子/自杀：落子只把棋子放上去，围成圈后的「填满」由上面的 torusFillRules 负责。
+ * 数点不判死子：盘上所有棋子都是活棋，空点按环面曼哈顿距离归属最近的棋子，同距平分。
  */
 const torusWeiqiRules = {
     neighbors(row, col, boardSize) {
@@ -124,166 +125,54 @@ const torusWeiqiRules = {
         ];
     },
 
-    countGroupLiberties(board, row, col, boardSize) {
-        const color = board[row][col];
-        if (color === 0) return 0;
-        const visited = Array(boardSize).fill().map(() => Array(boardSize).fill(false));
-        const queue = [[row, col]];
-        visited[row][col] = true;
-        const liberties = new Set();
-        while (queue.length) {
-            const [r, c] = queue.shift();
-            for (const [nr, nc] of this.neighbors(r, c, boardSize)) {
-                if (board[nr][nc] === 0) {
-                    liberties.add(nr + ',' + nc);
-                } else if (board[nr][nc] === color && !visited[nr][nc]) {
-                    visited[nr][nc] = true;
-                    queue.push([nr, nc]);
-                }
-            }
-        }
-        return liberties.size;
-    },
-
-    removeGroup(board, row, col, color, boardSize) {
-        const queue = [[row, col]];
-        board[row][col] = 0;
-        while (queue.length) {
-            const [r, c] = queue.shift();
-            for (const [nr, nc] of this.neighbors(r, c, boardSize)) {
-                if (board[nr][nc] === color) {
-                    board[nr][nc] = 0;
-                    queue.push([nr, nc]);
-                }
-            }
-        }
-    },
-
     /**
-     * 标准提子规则（与 squareWeiqiRules.tryPlaceStoneNLiberty 的 minLib=1 完全一致）：
-     * 落子 → 提掉周边气数 < 1 的敌块 → 己块气数 < 1 则提掉（自杀手筋）。
+     * 落子：空点放上棋子即可 —— 不提子，也不做自杀判定（任何空点都能落子）。
      */
     tryPlaceStone(boardBefore, row, col, playerVal, boardSize, copyBoardFn) {
         if (boardBefore[row][col] !== 0) return null;
         const newBoard = copyBoardFn(boardBefore);
         newBoard[row][col] = playerVal;
-
-        const checkedEnemy = new Set();
-        for (const [nr, nc] of this.neighbors(row, col, boardSize)) {
-            if (newBoard[nr][nc] === 3 - playerVal) {
-                const key = `${nr},${nc}`;
-                if (!checkedEnemy.has(key)) {
-                    checkedEnemy.add(key);
-                    if (this.countGroupLiberties(newBoard, nr, nc, boardSize) < 1)
-                        this.removeGroup(newBoard, nr, nc, 3 - playerVal, boardSize);
-                }
-            }
-        }
-
-        if (this.countGroupLiberties(newBoard, row, col, boardSize) < 1) {
-            this.removeGroup(newBoard, row, col, playerVal, boardSize);
-        }
-
         return newBoard;
     },
 
-    isLibertySurroundedByOpponent(board, libertyRow, libertyCol, opponentColor, boardSize) {
-        for (const [nr, nc] of this.neighbors(libertyRow, libertyCol, boardSize)) {
-            if (board[nr][nc] === opponentColor) return true;
-        }
-        return false;
-    },
-
     /**
-     * 与 squareWeiqiRules.removeDeadAndDying 一致（maxWeakLiberties=2），邻接改为环面。
-     */
-    removeDeadAndDying(srcBoard, boardSize, copyBoardFn, maxWeakLiberties = 2) {
-        let boardCopy = copyBoardFn(srcBoard);
-        let changed = true;
-        while (changed) {
-            changed = false;
-            const visited = Array(boardSize).fill().map(() => Array(boardSize).fill(false));
-            for (let r = 0; r < boardSize; r++) {
-                for (let c = 0; c < boardSize; c++) {
-                    const val = boardCopy[r][c];
-                    if ((val === 1 || val === 2) && !visited[r][c]) {
-                        const color = val;
-                        const queue = [[r, c]];
-                        visited[r][c] = true;
-                        const stones = [[r, c]];
-                        const liberties = new Set();
-                        let idx = 0;
-                        while (idx < queue.length) {
-                            const [rr, cc] = queue[idx++];
-                            for (const [nr, nc] of this.neighbors(rr, cc, boardSize)) {
-                                if (boardCopy[nr][nc] === 0) liberties.add(nr + ',' + nc);
-                                else if (boardCopy[nr][nc] === color && !visited[nr][nc]) {
-                                    visited[nr][nc] = true;
-                                    queue.push([nr, nc]);
-                                    stones.push([nr, nc]);
-                                }
-                            }
-                        }
-                        if (liberties.size === 0) {
-                            for (const [rr, cc] of stones) boardCopy[rr][cc] = 0;
-                            changed = true;
-                            continue;
-                        }
-                        if (liberties.size <= maxWeakLiberties) {
-                            let allControlled = true;
-                            for (const lib of liberties) {
-                                const [lr, lc] = lib.split(',').map(Number);
-                                if (!this.isLibertySurroundedByOpponent(boardCopy, lr, lc, 3 - color, boardSize)) {
-                                    allControlled = false;
-                                    break;
-                                }
-                            }
-                            if (allControlled) {
-                                for (const [rr, cc] of stones) boardCopy[rr][cc] = 0;
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return boardCopy;
-    },
-
-    /**
-     * 环面没有边界，所有点统一使用同一搜索半径（无方格版「边缘 5、内部 4」之分）。
+     * 数点归属（不判死子）：每个空点归给曼哈顿距离最近的棋子一方；同距 → 3
+     * （`computeScore` 给两边各记 0.5）。盘上没有棋子 → 0（无归属）。
+     * 环面上的距离取各轴绕圈最小值：|dr| + |dc|，其中 |dr| = min(|r-r'|, n-|r-r'|)；
+     * 这与环面四邻的 BFS 步数一致，所以下面用黑白各一趟多源 BFS（O(n²)）求「最近的棋子」。
      */
     assignTerritoryWithRange(liveBoard, boardSize) {
+        const distTo = (color) => {
+            const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(-1));
+            const queue = [];
+            for (let r = 0; r < boardSize; r++) {
+                for (let c = 0; c < boardSize; c++) {
+                    if (liveBoard[r][c] === color) { dist[r][c] = 0; queue.push([r, c]); }
+                }
+            }
+            for (let front = 0; front < queue.length; front++) {
+                const [cr, cc] = queue[front];
+                for (const [nr, nc] of this.neighbors(cr, cc, boardSize)) {
+                    if (dist[nr][nc] !== -1) continue;
+                    dist[nr][nc] = dist[cr][cc] + 1;
+                    queue.push([nr, nc]);
+                }
+            }
+            return dist;
+        };
+        const distBlack = distTo(1);
+        const distWhite = distTo(2);
         const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-        const maxDist = 4;
         for (let r = 0; r < boardSize; r++) {
             for (let c = 0; c < boardSize; c++) {
                 if (liveBoard[r][c] !== 0) continue;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [nr, nc] of this.neighbors(cr, cc, boardSize)) {
-                        if (dist[nr][nc] === Infinity) {
-                            dist[nr][nc] = d + 1;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
+                const blackMin = distBlack[r][c];
+                const whiteMin = distWhite[r][c];
+                if (blackMin < 0 && whiteMin < 0) territory[r][c] = 0;
+                else if (whiteMin < 0) territory[r][c] = 1;
+                else if (blackMin < 0) territory[r][c] = 2;
+                else if (blackMin < whiteMin) territory[r][c] = 1;
+                else if (whiteMin < blackMin) territory[r][c] = 2;
                 else territory[r][c] = 3;
             }
         }
@@ -436,32 +325,14 @@ class TorusFillWeiqiRoom extends QiTwoPlayerRoomBase
         this._broadcastClock();
     }
 
-    countGroupLiberties(board, row, col) {
-        return torusWeiqiRules.countGroupLiberties(board, row, col, this.boardSize);
-    }
-
-    removeGroup(board, row, col, color) {
-        torusWeiqiRules.removeGroup(board, row, col, color, this.boardSize);
-    }
-
     tryPlaceStone(boardBefore, row, col, playerVal) {
         if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0
             || row >= this.boardSize || col >= this.boardSize || (playerVal !== 1 && playerVal !== 2)) return null;
         const placed = torusWeiqiRules.tryPlaceStone(
             boardBefore, row, col, playerVal, this.boardSize, (b) => this.copyBoard(b)
         );
-        // Ordinary capture/suicide first; shared protocol checks superko last.
+        // 没有提子：落子后只结算「围成圈就填满」，最后交给公共协议判禁全同。
         return placed && torusFillRules.settle(placed, playerVal);
-    }
-
-    isLibertySurroundedByOpponent(board, libertyRow, libertyCol, opponentColor) {
-        return torusWeiqiRules.isLibertySurroundedByOpponent(
-            board, libertyRow, libertyCol, opponentColor, this.boardSize
-        );
-    }
-
-    removeDeadAndDying(srcBoard) {
-        return torusWeiqiRules.removeDeadAndDying(srcBoard, this.boardSize, (b) => this.copyBoard(b));
     }
 
     assignTerritoryWithRange(liveBoard) {
@@ -491,40 +362,49 @@ class TorusFillWeiqiRoom extends QiTwoPlayerRoomBase
 
     computeLead()
     {
-        // Benson 加成（环面邻接：上下/左右环绕相连）
-        const size = this.boardSize;
-        const bensonOf = (bd) => gridGraphWeiqiRules.bensonAlive(
-            bd, size, size,
-            (r, c) => torusWeiqiRules.neighbors(r, c, size),
-            () => true
-        );
-        const benson = bensonOf(this.board);
-        let liveBoard = this.board.map((row) => row.slice());
-        let changed = true;
-        while (changed) {
-            changed = false;
-            const cleaned = this.removeDeadAndDying(liveBoard);
-            for (let r = 0; r < size; r++) {
-                for (let c = 0; c < size; c++) {
-                    const v = this.board[r][c];
-                    if (benson.alive[r][c] && (v === 1 || v === 2) && cleaned[r][c] !== v) {
-                        cleaned[r][c] = v;
-                        changed = true;
-                    }
-                }
-            }
-            liveBoard = cleaned;
-        }
-        const territory = this.assignTerritoryWithRange(liveBoard);
-        const secure = bensonOf(liveBoard);
-        for (let r = 0; r < size; r++) {
-            for (let c = 0; c < size; c++) {
-                if (liveBoard[r][c] === 0 && secure.territory[r][c]) territory[r][c] = secure.territory[r][c];
-            }
-        }
-        const { blackTotal, whiteTotal } = this.computeScore(liveBoard, territory);
+        // 不判死子、不做 Benson：盘上所有棋子都是活棋，空点按环面曼哈顿距离最近归属，
+        // 同距平分（computeScore 把 3 给两边各记 0.5）。
+        const territory = this.assignTerritoryWithRange(this.board);
+        const { blackTotal, whiteTotal } = this.computeScore(this.board, territory);
         const KOMI = this._komi();
         return blackTotal - whiteTotal - 2 * KOMI;
+    }
+
+    isBoardFull()
+    {
+        for (let r = 0; r < this.boardSize; r++)
+            for (let c = 0; c < this.boardSize; c++)
+                if (this.board[r][c] === 0) return false;
+        return true;
+    }
+
+    /** 棋盘所有点都被填满 → 终局（不判死子，直接按数点结果定胜负） */
+    _finishIfBoardFull()
+    {
+        if (!this.isBoardFull()) return false;
+        const lead = this.computeLead();
+        this.gameOver = true;
+        this.winner = lead > 0 ? 'player1' : (lead < 0 ? 'player2' : 'draw');
+        this.setScoreResultTextByLead(lead);
+        this._stopClockTicker();
+        return true;
+    }
+
+    /** 开局即判定：编辑出的开局盘面如果已经被填满，直接终局（公共层随后广播 matchStartOver） */
+    onMatchStarted()
+    {
+        this._finishIfBoardFull();
+    }
+
+    /**
+     * 人机对战路径的落子即终局判定（人类着法走 weiqiMove 的 afterPlace）。
+     * 电脑把最后一格填满时同样按数点定胜负，不要落到公共人机层的「满盘判和棋」分支。
+     */
+    resolveMoveOutcome(prevBoard, newBoard, row, col, playerVal, moveSlot)
+    {
+        if (!this.isBoardFull()) return false;
+        this._finishIfBoardFull();
+        return this.gameOver;
     }
 
     onResignResolved(resignSlot) {
@@ -621,7 +501,10 @@ class TorusFillWeiqiRoom extends QiTwoPlayerRoomBase
                     return;
                 }
                 const before = () => this._drainClockBeforeMove(moveSlot);
-                qiProtocol.weiqiMove(this, ws, msg, moveSlot, { beforeCommit: before });
+                qiProtocol.weiqiMove(this, ws, msg, moveSlot, {
+                    beforeCommit: before,
+                    afterPlace: () => this._finishIfBoardFull()
+                });
                 this._syncClockAfterTurnChange();
                 break;
             }

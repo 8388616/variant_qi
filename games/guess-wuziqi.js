@@ -20,6 +20,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
         this.pendingNewGame = null;
         this.pendingDraw = null;
         this.winner = null;
+        this.recordResultText = null;
         this.matchStarted = false;
         this.slotJoinedAt = { player1: null, player2: null };
         this.tcNego = null;
@@ -180,6 +181,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
             wrongGuessPoint: this.wrongGuessPoint,
             candidates: this.candidates,
             winner: this.winner,
+            recordResultText: this.recordResultText,
             eventLog: this.getEventLogForWire(),
             matchStarted: this.matchStarted,
             matchTime: {
@@ -386,7 +388,8 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
             gameId: 'guess-wuziqi',
             boardSize: this.BOARD_SIZE,
             moves,
-            result: this.gameOver ? this.winner : null
+            result: this.gameOver ? this.winner : null,
+            resultText: this.recordResultText
         };
     }
 
@@ -404,6 +407,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
         this.wrongGuessPoint = null;
         this.eventLog = [];
         this.winner = null;
+        this.recordResultText = null;
         this.pendingNewGame = null;
         this.pendingDraw = null;
         this.matchStarted = false;
@@ -472,6 +476,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
         this.rightGuessPoint = null;
         this.wrongGuessPoint = null;
         this.winner = null;
+        this.recordResultText = null;
         this.eventLog = [];
         this.candidates = [];
         this.generateCandidates();
@@ -618,6 +623,11 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
             boardSize: this.BOARD_SIZE,
             replayData: { snapshots }
         });
+    }
+
+    /** 认输：resignSlot 是**认输方**（公共层契约），player1 执黑；五子棋只有认输才用「中盘胜」 */
+    onResignResolved(resignSlot) {
+        this.recordResultText = resignSlot === 'player1' ? '白中盘胜' : '黑中盘胜';
     }
 
     handleMessage(ws, msg) {

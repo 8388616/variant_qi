@@ -11,6 +11,7 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
         this.moveCount = 0;
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.candidates = [];
         this.moveLog = [];
         this.pendingNewGame = null;
@@ -247,7 +248,8 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
             gameId: 'choice-wuziqi',
             boardSize: this.BOARD_SIZE,
             moves: this.moveLog.map(m => ChoiceWuziqiRoom.encodeMove(m)),
-            result: this.gameOver ? this.winner : null
+            result: this.gameOver ? this.winner : null,
+            resultText: this.recordResultText
         };
     }
 
@@ -260,6 +262,7 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.moveLog = [];
         this.pendingNewGame = null;
         this.pendingUndo = null;
@@ -308,6 +311,7 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
         this.lastMoveMarkers = [];
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.moveLog = [];
         this.candidates = [];
         this.matchStarted = false;
@@ -415,12 +419,18 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = (this.currentPlayer === 'player1') ? 'player2' : 'player1';
         this.gameOver = false;
         this.winner = null;
+        this.recordResultText = null;
         this.generateCandidates();
         if (this.tcClock && this.tcClock.timed) {
             qiMatchTimeControl.setActiveSlot(this.tcClock, this.currentPlayer, Date.now());
             this._broadcastClock();
         }
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
+    }
+
+    /** 认输：resignSlot 是**认输方**（公共层契约），player1 执黑；五子棋只有认输才用「中盘胜」 */
+    onResignResolved(resignSlot) {
+        this.recordResultText = resignSlot === 'player1' ? '白中盘胜' : '黑中盘胜';
     }
 
     handleMessage(ws, msg) {
@@ -566,6 +576,7 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
+        this.recordResultText = null;
         this.moveLog = [];
         this.candidates = [];
         this.matchStarted = false;

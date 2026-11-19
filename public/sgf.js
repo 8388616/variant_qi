@@ -43,7 +43,8 @@
     /** 这些棋种回放需要站内特有的着法信息（SGF 表达不了）→ SGF 一律不能导入 */
     const SGF_IMPORT_REFUSE = {
         'choice-weiqi': 'SGF 没有候选点信息（选点围棋的着法要带 @候选点），请用本站 JSON 棋谱导入。',
-        'choice-wuziqi': 'SGF 没有候选点信息（选点五子棋的着法要带 @候选点），请用本站 JSON 棋谱导入。'
+        'choice-wuziqi': 'SGF 没有候选点信息（选点五子棋的着法要带 @候选点），请用本站 JSON 棋谱导入。',
+        'random-colour-wuziqi': 'SGF 没有棋子颜色信息（随机色五子棋的胜负由五连棋子的颜色决定），请用本站 JSON 棋谱导入。'
     };
 
     /** 五子棋族用 GM[4]（Gomoku/Renju），其余围棋类（含先一各二/放牛棋/黑白棋）用 GM[1] */

@@ -136,7 +136,7 @@ class WuziqiRoom extends QiTwoPlayerRoomBase {
         if (!squareWuziqiRules.checkFiveInRow(newBoard, row, col, playerVal, this.BOARD_SIZE)) return false;
         this.gameOver = true;
         this.winner = moveSlot;
-        this.recordResultText = moveSlot === 'player1' ? '黑中盘胜' : '白中盘胜';
+        this.recordResultText = moveSlot === 'player1' ? '黑胜' : '白胜';
         this._stopClockTicker();
         return true;
     }
@@ -446,7 +446,7 @@ class WuziqiRoom extends QiTwoPlayerRoomBase {
                 if (this.checkWin(row, col, playerVal)) {
                     this.gameOver = true;
                     this.winner = slot;
-                    this.recordResultText = slot === 'player1' ? '黑中盘胜' : '白中盘胜';
+                    this.recordResultText = slot === 'player1' ? '黑胜' : '白胜';
                     this._stopClockTicker();
                     this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
                     return;

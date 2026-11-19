@@ -51,9 +51,11 @@
             margin: 0 auto !important;
         }
 
+        /* 右栏与棋盘同排：棋盘按内容宽度收缩，右栏固定在它右边（窄屏时由下方媒体查询折到下一行） */
         body.qi-room.sms-page .main-area-right:not([hidden]) {
             display: flex !important;
-            width: auto !important;
+            flex: 0 0 280px !important;
+            width: 280px !important;
             max-width: 280px !important;
             grid-column: auto !important;
             grid-row: auto !important;
@@ -62,15 +64,16 @@
         body.qi-room.sms-page .board-container,
         body.qi-room.sms-page .board-and-info.board-and-info--palette-stack > .board-container {
             display: flex !important;
+            flex: 0 1 auto !important;
             flex-direction: column !important;
             align-items: center !important;
             grid-area: auto !important;
             grid-column: auto !important;
             grid-row: auto !important;
-            width: 100% !important;
+            width: auto !important;
             max-width: 100% !important;
             justify-self: center !important;
-            margin: 0 auto !important;
+            margin: 0 !important;
         }
 
         .sms-page .ms-board-wrap {
@@ -308,9 +311,10 @@
         }
 
         @media (max-width: 900px) {
-            .sms-page .main-area-right {
-                width: 100%;
-                max-width: 100%;
+            body.qi-room.sms-page .main-area-right:not([hidden]) {
+                flex: 0 0 100% !important;
+                width: 100% !important;
+                max-width: 100% !important;
             }
         }
     </style>

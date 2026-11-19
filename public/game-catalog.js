@@ -65,13 +65,14 @@
             { id: 'choice-wuziqi', name: '选点五子棋', randomLevel: 4, path: 'choice-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '每步棋只能从随机候选点中选择落子。' },
             { id: 'guess-wuziqi', name: '猜点五子棋', randomLevel: 4, path: 'guess-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '猜对方的选点，并且让对方猜错。' },
             { id: 'triangle-wuziqi', name: '三角五子棋', randomLevel: 0, path: 'triangle-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '三角形棋盘。' },
-            { id: 'magnetism-wuziqi', name: '磁性五子棋', randomLevel: 0, path: 'magnetism-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '落子时会吸引或排斥附近的棋子。' },
+            { id: 'magnetism-wuziqi', name: '磁性五子棋', randomLevel: 0, path: 'magnetism-wuziqi', enabled: true, recommended: true, category: '五子棋/成型', intro: '落子时会吸引或排斥附近的棋子。' },
             { id: 'rotation-wuziqi', name: '旋转五子棋', randomLevel: 0, path: 'rotation-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '落子后周围的棋子顺时针转一格。' },
             { id: 'random-instability-wuziqi', name: '随机不稳定五子棋', randomLevel: 4, path: 'random-instability-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '每个棋子都有随机寿命。' },
             { id: 'match-wuziqi', name: '消除五子棋', randomLevel: 0, path: 'match-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '' },
             { id: 'drift-wuziqi', name: '漂移五子棋', randomLevel: 0, path: 'drift-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '' },
             { id: 'square-diagonal-four', name: '方斜四棋', randomLevel: 0, path: 'square-diagonal-four', enabled: true, recommended: true, category: '五子棋/成型', intro: '方四胜斜四负。' },
-            { id: 'wuziqi', name: '五子棋', randomLevel: 0, path: 'wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '普通的五子棋有什么好玩的。' },
+            { id: 'random-colour-wuziqi', name: '随机色五子棋', randomLevel: 4, path: 'random-colour-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '棋子颜色随机。' },
+            { id: 'wuziqi', name: '五子棋', randomLevel: 0, path: 'wuziqi', enabled: true, recommended: true, category: '五子棋/成型', intro: '普通的五子棋有什么好玩的。' },
 
             // 象棋类
             { id: 'double-xiangqi', name: '二象棋', randomLevel: 0, path: 'double-xiangqi', enabled: true, recommended: false, category: '象棋/杀王', intro: '两副象棋，但是只有一个棋盘。' },
