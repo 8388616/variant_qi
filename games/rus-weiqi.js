@@ -273,7 +273,8 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
                 this.removeGroup(newBoard, r, c, 3 - playerVal);
         }
 
-        for (let [r, c] of affectedFriend) {
+        for (const key of affectedFriend) {
+            const [r, c] = key.split(',').map(Number);
             if (newBoard[r][c] === playerVal && this.countGroupLiberties(newBoard, r, c) === 0)
                 this.removeGroup(newBoard, r, c, playerVal);
         }
@@ -325,7 +326,8 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
             if (newBoard[r][c] === 3 - playerVal && this.countGroupLiberties(newBoard, r, c) === 0)
                 this.removeGroup(newBoard, r, c, 3 - playerVal);
         }
-        for (let [r, c] of affectedFriend) {
+        for (const key of affectedFriend) {
+            const [r, c] = key.split(',').map(Number);
             if (newBoard[r][c] === playerVal && this.countGroupLiberties(newBoard, r, c) === 0)
                 this.removeGroup(newBoard, r, c, playerVal);
         }
