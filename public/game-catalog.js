@@ -126,7 +126,7 @@
             { id: 'schulte-grid', name: '舒尔特方格', randomLevel: 0, path: 'schulte-grid', enabled: true, recommended: false, category: '其它', intro: '打谱练习。' },
             { id: 'versus-schulte-grid', name: '对战舒尔特方格', randomLevel: 0, path: 'versus-schulte-grid', enabled: true, recommended: false, category: '其它', intro: '打谱练习。' },
             { id: 'guess-number', name: '猜数字', randomLevel: 0, path: 'guess-number', enabled: true, recommended: false, category: '其它', intro: '' },
-            { id: 'dfw', name: 'DFW', randomLevel: 0, path: 'dfw', enabled: true, recommended: false, category: '其它', intro: '测试游戏，无实际功能。' },
+            { id: 'dfw', name: 'DFW', randomLevel: 0, path: 'dfw', enabled: true, recommended: false, category: '其它', intro: '三对三城市桌游。占地收租、沿途布置事件，争夺队伍财富。' },
 		];
     const subGameNames = {
         'cylinder-weiqi': '柱面围棋',

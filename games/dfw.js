@@ -1496,18 +1496,60 @@ function generateMapRule2(V, neighbors, dirs, onStage, shape) {
 const DFW_LANES = 16;           // 六角棋盘路数（3n²−9n+7 = 631 格）
 const DFW_LANES_SQUARE = 26;    // 四角棋盘每边格数（26² = 676 格）
 const DFW_MAX_PLAYERS = 6;
+const DFW_ROUNDS = 12;
+const DFW_ACTION_MS = 10000;
+const DFW_CARD_COST = 10;
+const DFW_TRANSFER_COST = 40;
+const DFW_ROLES = [
+    { name: '工程师', skill: '城市开发', description: '使用八面骰，可占领地块并为队伍收取租金。', die: 8, vision: 5, recovery: 1 },
+    { name: '侦察员', skill: '远距侦察', description: '为全队提供七格视野，提前看见地块和事件。', die: 6, vision: 7, recovery: 1 },
+    { name: '救援员', skill: '快速调度', description: '转移后下一轮即可继续行动。', die: 6, vision: 5, recovery: 0 }
+];
+const DFW_CARD_TIERS = [
+    { rarity: 'common', start: 97, end: 60, cards: [
+        { id: 'grant', name: '补贴', roll: () => {
+            const amount = randomInt(120, 360);
+            return { amount, description: `触发者的队伍获得 ${amount} 点财富。` };
+        } },
+        { id: 'repair', name: '维修', roll: () => {
+            const amount = randomInt(90, 270);
+            return { amount: -amount, description: `触发者的队伍扣除 ${amount} 点财富，最低扣到 0。` };
+        } },
+        { id: 'express', name: '畅行', description: '触发者下次掷骰后多走 2 格。', steps: 2 },
+        { id: 'traffic', name: '拥堵', description: '触发者下次掷骰后少走 2 格，至少走 1 格。', steps: -2 },
+        { id: 'closure', name: '封路', description: '触发者在此格结束本次移动。', stop: true },
+        { id: 'market', name: '市集', description: '触发者与布置者的队伍各获得 120 点财富。', shared: 120 }
+    ] },
+    { rarity: 'rare', start: 3, end: 27, cards: [
+        { id: 'thief', name: '小偷', spawn: true, roll: () => {
+            const deduction = randomInt(100, 300);
+            return { deduction, description: `附近 3 格内的空格会出现一名小偷。每轮在玩家之后掷六面骰行动。停在建筑格时，所属队伍扣 ${deduction} 点财富。停在有玩家的格时，每名玩家为本队赢得 500 点财富，小偷消失。附近没有空格时不出现。` };
+        } },
+        { id: 'robber', name: '强盗', spawn: true, roll: () => {
+            const deduction = randomInt(100, 300);
+            return { deduction, description: `附近 3 格内的空格会出现一名强盗。每轮在玩家之后掷六面骰行动。停在有玩家的格时，每名玩家的队伍扣 ${deduction} 点财富，强盗消失。附近没有空格时不出现。` };
+        } }
+    ] },
+    { rarity: 'news', start: 0, end: 10, cards: [] },
+    { rarity: 'legendary', start: 0, end: 3, cards: [] }
+];
+
+function randomInt(min, max) {
+    return min + Math.floor(Math.random() * (max - min));
+}
+
+function landOwner(type) {
+    if (type === 'redLandA' || type === 'redLandB') return 0;
+    if (type === 'blueLandA' || type === 'blueLandB') return 1;
+    return null;
+}
 /** 格属性字典（便于后续修改）：每格按概率随机获得一个属性（一格至多一个）。
  *  概率为每格独立命中概率；生成时按顺序判定（mine 最稀有优先）。 */
 const CELL_PROPS = {
-    empty: { bg: 'rgb(255,255,255)' }, 
-    developableLandA: { prob: 0.2, symbol: '⭐', fg: 'rgb(128,128,128)' }, 
-    developableLandB: { prob: 0.05, symbol: '🌟', fg: 'rgb(128,128,128)' }, 
-    mine: { prob: 0.05, symbol: '💰️', bg: 'rgb(255,224,128)' },
-    stop: { prob: 0.02, symbol: '🛑', bg: 'rgb(255,224,128)' },
-	redLandA: { bg: 'rgb(255,160,160)' }, 
-	redLandB: { bg: 'rgb(255,160,160)' }, 
-	blueLandA: { bg: 'rgb(152,168,255)' }, 
-	blueLandB: { bg: 'rgb(152,168,255)' }, 
+    developableLandA: { prob: 0.2 },
+    developableLandB: { prob: 0.05 },
+    mine: { prob: 0.05 },
+    stop: { prob: 0.02 }
 };
 /** 正态随机（Box-Muller）：占领可开发土地时生成价值 */
 function gaussRandom(mean, sd) {
@@ -1517,8 +1559,6 @@ function gaussRandom(mean, sd) {
     return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
-/** 每座位的棋子（座位 0-2 红方，3-5 蓝方，双方均为 ♜♞♝） */
-const DFW_SEAT_PIECES = ['♜', '♞', '♝', '♜', '♞', '♝'];
 /** 随机玩家 ID 池（参照竞速扫雷：进入房间随机分配一个） */
 const DFW_PLAYER_NAMES = [
     '木贼', '银杏', '水杉', '雪松', '云杉', '冷杉', '红杉', '落羽', '池杉', '圆柏',
@@ -1526,7 +1566,7 @@ const DFW_PLAYER_NAMES = [
     '榆树', '槐树', '楝树', '皂角', '枫杨', '白蜡', '黄栌', '槭树', '椴树', '桦树'
 ];
 
-/** DFW 六人房间：3V3 红蓝双方，各持 ♜♞♝ 三枚棋子。
+/** DFW 六人房间：3V3 红蓝双方，各有工程师、侦察员和救援员。
  *  大厅阶段：6 个座位（左 3 红、右 3 蓝），第一个坐下的是房主；
  *  座位坐满后房主可开始游戏；开局为 6 人各自在六角棋盘的六个
  *  部分（中心到六个角的连线划分）随机选初始格（与角距离 ≤20 步）。 */
@@ -1536,26 +1576,27 @@ class DfwRoom extends QiTwoPlayerRoomBase {
         this._qiKatagoInstalled = true;   // DFW 是六人桌游，不需要 KataGo 人机——qi-katago-opponent 见标记跳过安装（必须在 super 之后）
         this._buildMap('hex');
         // 大厅状态
-        this.phase = 'lobby';                       // 'lobby' | 'playing'
+        this.phase = 'lobby';                       // 'lobby' | 'playing' | 'finished'
         this.players = new Map();                   // ws -> { id, seat }
         this.seats = new Array(6).fill(null);       // seat -> ws
         this.hostWs = null;                         // 房主（第一个坐下的人）
         this.piecePositions = null;                 // 开局后 [6]（每人初始格索引）
         this.pieceDirs = null;                      // 开局后 [6]（每人当前方向，方向索引）
         this.cellProps = null;                      // 开局后生成：每格属性（null=无属性）
-        // 同步回合：每回合 6 人同时摇骰 → 各自选择 → 同时移动
-        this.roundPhase = null;                     // 'rolling'（摇骰子）| 'choosing'（选择）| 'moving'（移动动画）| null
-        this.dicePoints = new Array(6).fill(null);  // 每座位本轮骰子点数（全员可见）
+        this.roundPhase = null;                     // rolling → choosing → moving → neutral（如有）
+        this.dicePoints = new Array(6).fill(null);  // 本轮可走步数（含事件调整）
+        this.diceFaces = new Array(6).fill(null);   // 本轮实际掷出的骰面
         this.reachableBySeat = new Array(6).fill(null);   // 每座位候选格（只发给本人）
-        this.choiceBySeat = new Array(6).fill(null);      // 每座位选择 {type:'move',to} | {type:'resurrect'} | null
-        this.respawnCooldown = new Array(6).fill(0);      // 重生冷却：>0 = 该座位跳过本回合；重生后置 2（下一回合跳过、再下一回合正常）
-        this.roundReadySeats = new Set();           // 已确认动画完成的座位（rolling/moving 阶段按座位收集）
-        this.pendingMoves = null;                   // 本回合移动结果 { moves:[{seat,path}], respawns:[{seat,to}] }
+        this.actedSeats = new Set();
+        this.respawnCooldown = new Array(6).fill(0);      // 转移后按角色休整若干轮
+        this.roundReadySeats = new Set();           // 本阶段已确认动画完成的座位
+        this.playerMoves = [];                      // 本回合按接受行动的先后顺序记录
         this.aiTimer = null;                        // AI 托管自动行动定时器
-        this.availNext = new Array(6).fill(null);   // 每座位可选邻格集合（目标格 → 除来向外所有点亮邻格）
+        this.pathsOfBySeat = new Array(6).fill(null);
         this.visitedCells = [new Set(), new Set()];              // 每方（0=红方、1=蓝方）经过过的格子集合（去重）——游历点
         this.wealth = [1000, 1000];                          // 每方财富点（初始 1000）
         this.lastFrom = new Array(6).fill(null);    // 每个座位上一格的格子（null = 未移动过/开局）
+        this._resetEvents();
     }
 
     /** 按地图形状生成棋盘数据并重新生成格局（开局前切换形状用；shape = 'hex' | 'square'） */
@@ -1647,7 +1688,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
         }
     }
 
-    /** 单个角色的视野：以当前格为中心 BFS 5 层（六角距离 ≤5，与客户端一致） */
+    /** 单个角色的视野：以当前格为中心按角色的视野距离扩张。 */
     visionOfSeat(seat) {
         const vis = new Set();
         if (!this.piecePositions) return vis;   // 开局前（lobby）无棋子位置
@@ -1659,7 +1700,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
         vis.add(start);
         for (let i = 0; i < q.length; i++) {
             const cur = q[i];
-            if (dist[cur] >= 5) continue;
+            if (dist[cur] >= DFW_ROLES[seat % 3].vision) continue;
             for (const nb of this.neighbors[cur]) {
                 if (dist[nb] !== -1) continue;
                 dist[nb] = dist[cur] + 1;
@@ -1703,8 +1744,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             for (let v = 0; v < this.cellCount; v++) {
                 const cp = this.cellProps && this.cellProps[v];
                 if (!cp) continue;
-                const own = (cp.type === 'redLandA' || cp.type === 'redLandB') ? 0
-                    : ((cp.type === 'blueLandA' || cp.type === 'blueLandB') ? 1 : -1);
+                const own = landOwner(cp.type);
                 if (own === side) for (const w of this.visionOfCell(v)) vis.add(w);
             }
             return vis;
@@ -1721,7 +1761,12 @@ class DfwRoom extends QiTwoPlayerRoomBase {
 
     getStateForClient(ws) {
         const me = this.players.get(ws) || null;
-        const vis = this.visionForSeat(me ? me.seat : -1);   // 可见格集合——看不到的格不同步给客户端
+        const seat = me?.seat ?? -1;
+        const vis = this.visionForSeat(seat);
+        const canChoose = this.roundPhase === 'choosing' && this._canAct(seat);
+        const reachable = canChoose ? this._legalTargets(seat) : null;
+        const canTurn = canChoose && !reachable.length;
+        const isVisible = (cell, actor) => vis.has(cell) || (seat >= 0 && Math.floor(seat / 3) === Math.floor(actor / 3));
         return {
             boardSize: this.mapType === 'square' ? DFW_LANES_SQUARE : DFW_LANES,
             mapType: this.mapType,
@@ -1733,17 +1778,44 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             hostId: this.hostWs ? ((this.players.get(this.hostWs) || {}).id || null) : null,
             players: Array.from(this.players.values()).map((p) => ({ id: p.id, seat: p.seat })),
             seats: this.seats.map((w) => (w ? ((this.players.get(w) || {}).id || null) : null)),
-            seatPieces: DFW_SEAT_PIECES,
-            piecePositions: this.piecePositions,
-            visitedCells: [Array.from(this.visitedCells[0]), Array.from(this.visitedCells[1])],   // 游历 = 全局统计（不按视野过滤）
-            pieceDirs: this.pieceDirs,
+            roles: DFW_ROLES,
+            round: this.roundNumber,
+            roundLimit: DFW_ROUNDS,
+            winner: this.winner,
+            visibleCells: Array.from(vis),
+            cards: Array.from(this.eventCards, ([cell, card]) => ({ cell, owner: card.owner,
+                ...(card.owner === seat ? { event: card.event } : {}) }))
+                .filter(card => card.owner === seat || vis.has(card.cell)),
+            mileage: seat >= 0 ? this.mileage[seat] : null,
+            cardCost: DFW_CARD_COST,
+            transferCost: DFW_TRANSFER_COST,
+            cardOffer: this.cardOffers[seat],
+            hand: this.cardHands[seat],
+            cardCells: this.cardHands[seat]?.length ? this._eventPlacementCells(this.lastWalkBySeat[seat]) : [],
+            actionDeadline: this.actionDeadline,
+            events: this.eventLog.filter(event => event.seat === seat || event.owner === seat || vis.has(event.cell)),
+            piecePositions: this.piecePositions?.map((cell, actor) => isVisible(cell, actor) ? cell : null),
+            pieceDirections: this.pieceDirs?.map((direction, actor) => isVisible(this.piecePositions[actor], actor) ? direction : null),
+            neutrals: Array.from(this.neutrals.values()).filter(actor => vis.has(actor.cell))
+                .map(({ id, type, cell, direction }) => ({ id, type, cell, direction })),
+            travelCounts: this.visitedCells.map(cells => cells.size),
             cellProps: (this.cellProps || []).map((prop, v) => (vis.has(v) ? prop : null)),   // 视野外的格属性不同步（开局前 cellProps 为 null）
-            emptyBg: CELL_PROPS.empty.bg,
-            roundPhase: this.roundPhase,                       // 'rolling' | 'choosing' | 'moving' | null
-            dicePoints: this.dicePoints,                       // 每座位本轮骰子点数（全员可见）
-            myReachable: (me && me.seat >= 0) ? this.reachableBySeat[me.seat] : null,   // 只给本人候选格
+            roundPhase: this.roundPhase,
+            activeSeats: this.roundPhase === 'choosing' ? this._remainingSeats() : [],
+            dicePoints: this.dicePoints,
+            diceFaces: this.diceFaces,
+            myReachable: reachable,
+            myPaths: reachable ? Object.fromEntries(reachable.map(to => [to, this.pathsOfBySeat?.[seat]?.get(to)])) : null,
+            hasChosen: this.actedSeats.has(seat),
+            turnDirections: canTurn ? this._turnDirections(seat) : null,
+            canTransfer: canChoose && this.mileage[seat] >= DFW_TRANSFER_COST,
             respawnCooldown: this.respawnCooldown,             // 每座位重生冷却（>0 = 本回合跳过）
-            pendingMoves: this.pendingMoves,                   // 移动阶段：{ moves:[{seat,path}], respawns:[{seat,to}] }
+            playerMoves: this.playerMoves.map(move => ({ seat: move.seat, transfer: move.transfer,
+                encounter: move.encounter && vis.has(move.encounter.cell) ? move.encounter : null,
+                direction: isVisible(move.path[0], move.seat) ? move.direction : null,
+                path: move.path.map(cell => isVisible(cell, move.seat) ? cell : null) })),
+            neutralMoves: this.neutralMoves.filter(move => move.path.some(cell => vis.has(cell)))
+                .map(({ id, type, path }) => ({ id, type, path: path.map(cell => vis.has(cell) ? cell : null) })),
             wealth: this.wealth,
             mineWealth: (this.mineWealth || []).map((m, v) => (vis.has(v) ? m : 0)),   // 视野外的 mine 财富不同步
             landValue: (this.landValue || []).map((lv, v) => (vis.has(v) ? lv : 0))   // 视野外的占领地价值不同步
@@ -1778,7 +1850,8 @@ class DfwRoom extends QiTwoPlayerRoomBase {
                 const me = this.players.get(ws);
                 if (!me) return;
                 const seat = msg.seat;
-                if (typeof seat !== 'number' || seat < 0 || seat >= 6) return;
+                if (!Number.isInteger(seat) || seat < 0 || seat >= 6) return;
+                if (this.phase !== 'lobby' && me.seat >= 0 && me.seat !== seat) return;
                 if (this.seats[seat] && this.seats[seat] !== ws) return;   // 座位已被占
                 if (me.seat !== -1 && me.seat !== seat) this.seats[me.seat] = null;   // 换座
                 me.seat = seat;
@@ -1792,7 +1865,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
                 break;
             }
             case 'leaveSeat': {
-                if (this.phase !== 'lobby') return;
+                if (this.phase === 'playing') return;
                 const me = this.players.get(ws);
                 if (!me || me.seat === -1) return;
                 this.seats[me.seat] = null;
@@ -1804,52 +1877,33 @@ class DfwRoom extends QiTwoPlayerRoomBase {
                 this.broadcastState();
                 break;
             }
-            case 'move': {
-                // 同步回合：choosing 阶段任意座位可选自己的候选格
-                if (this.phase !== 'playing' || this.roundPhase !== 'choosing') return;
-                const me = this.players.get(ws);
-                if (!me || me.seat === -1) return;
-                const seat = me.seat;
-                if (this.respawnCooldown[seat] > 0) return;   // 冷却中（重生后下一回合不可行动）
-                if (this.choiceBySeat[seat] != null) return;  // 已选
-                const to = msg.to;
-                const reach = this.reachableBySeat[seat];
-                if (typeof to !== 'number' || !reach || !reach.includes(to)) return;   // 目标不可达
-                this.choiceBySeat[seat] = { type: 'move', to };
-                this._checkAllChoices();
-                this.broadcastState();
+            case 'move':
+            case 'dfwTransfer':
+            case 'dfwTurn':
+                this._handlePlayerAction(ws, msg);
                 break;
-            }
-            case 'resurrect': {
-                // 同步回合：choosing 阶段选重生 → 本回合随机空白格重生、不移动
-                if (this.phase !== 'playing' || this.roundPhase !== 'choosing') return;
-                const me2 = this.players.get(ws);
-                if (!me2 || me2.seat === -1) return;
-                const seat2 = me2.seat;
-                if (this.respawnCooldown[seat2] > 0) return;
-                if (this.choiceBySeat[seat2] != null) return;
-                if (this.dicePoints[seat2] == null) return;   // 本回合无骰子（异常）——不可选
-                this.choiceBySeat[seat2] = { type: 'resurrect' };
-                this._checkAllChoices();
-                this.broadcastState();
-                break;
-            }
             case 'dfwAnimDone': {
-                // 客户端动画完成确认：anim = 'dice'（摇骰子动画）| 'move'（移动动画）
+                // 不同阶段分别确认，避免上一阶段的消息提前结束下一阶段。
                 if (this.phase !== 'playing') return;
                 const me3 = this.players.get(ws);
-                if (!me3 || me3.seat === -1) return;
+                if (!me3 || me3.seat === -1 || msg.round !== this.roundNumber) return;
                 if (msg.anim === 'dice' && this.roundPhase === 'rolling') {
                     this._handleAnimDone(me3.seat);
-                } else if (msg.anim === 'move' && this.roundPhase === 'moving') {
+                } else if ((msg.anim === 'move' && this.roundPhase === 'moving')
+                        || (msg.anim === 'neutral' && this.roundPhase === 'neutral')) {
                     this._handleAnimDone(me3.seat);
                 }
                 break;
             }
+            case 'dfwDrawCard':
+            case 'dfwChooseCard':
+            case 'dfwPlaceCard':
+                this._handleCardAction(ws, msg);
+                break;
             case 'dfwSetMapType': {
                 // 开局前切换地图形状（六角 / 四角）：重新生成棋盘格局
                 if (this.phase !== 'lobby') return;
-                if (!this.players.has(ws)) return;
+                if (ws !== this.hostWs) return;
                 const t = msg.mapType;
                 if (t !== 'hex' && t !== 'square') return;
                 if (t === this.mapType) return;
@@ -1868,6 +1922,11 @@ class DfwRoom extends QiTwoPlayerRoomBase {
                 this.broadcastState();
                 break;
             }
+            case 'dfwRematch':
+                if (ws !== this.hostWs || this.phase !== 'finished') return;
+                this._buildMap(this.mapType);
+                this._startGame();
+                break;
             default:
                 break;
         }
@@ -1883,17 +1942,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             else if (Math.random() < CELL_PROPS.developableLandA.prob) type = 'developableLandA';
             else if (Math.random() < CELL_PROPS.developableLandB.prob) type = 'developableLandB';
             else if (Math.random() < CELL_PROPS.stop.prob) type = 'stop';
-            if (type) {
-                const def = CELL_PROPS[type];
-                // bg：无 bg 字段则用 empty 的背景色；symbol 缺失则留空（不写字符）；
-                // fg 缺失则客户端按背景亮度决定文字颜色
-                props[i] = {
-                    type,
-                    symbol: def.symbol || null,
-                    bg: def.bg || CELL_PROPS.empty.bg,
-                    fg: def.fg || null
-                };
-            }
+            if (type) props[i] = { type };
         }
         return props;
     }
@@ -1903,6 +1952,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
      * 空格邻格中随机选（空座由 AI 托管，同样有棋子）；随后轮到第一个玩家掷骰子。 */
     _startGame() {
         if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
+        this._resetEvents();
         this.cellProps = this._generateCellProps();
         this.landValue = new Array(this.cellCount).fill(0);   // 每局重置占领价值
         // 坐标表（初始位置距离限制：优先中心 n/2 内 → 0.75n → 全部；与棋盘数据遍历顺序一致）
@@ -1935,13 +1985,13 @@ class DfwRoom extends QiTwoPlayerRoomBase {
                 Math.abs(gCoords[a].r - gCoords[b].r),
                 Math.abs((gCoords[a].q + gCoords[a].r) - (gCoords[b].q + gCoords[b].r)));
         }
-        const isBlank = (v) => !this.removed[v] && !this.cellProps[v];
+        const positions = new Array(6);
+        const isBlank = (v) => !this.removed[v] && !this.cellProps[v] && !positions.includes(v);
         const order = [0, 1, 2, 3, 4, 5];
         for (let i = order.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             const t = order[i]; order[i] = order[j]; order[j] = t;
         }
-        const positions = new Array(6);
         const dirs = new Array(6);
         for (let i = 0; i < 6; i++) {
             let sec = this.sectionCells[order[i]].filter((v) => {
@@ -1968,17 +2018,23 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             let cand = sec.filter((v) => cellDist(v, centerIdx) <= lanesN / 2);
             if (!cand.length) cand = sec.filter((v) => cellDist(v, centerIdx) <= 0.75 * lanesN);
             if (!cand.length) cand = sec;
+            if (!cand.length) {
+                cand = this.cells.flatMap((_, cell) => isBlank(cell) ? [cell] : []);
+            }
+            if (!cand.length) {
+                cand = this.cells.flatMap((_, cell) => !this.removed[cell] && !positions.includes(cell) ? [cell] : []);
+            }
             const pos = cand[Math.floor(Math.random() * cand.length)];
+            if (pos == null) continue;
             positions[order[i]] = pos;
-            // 初始方向：从 pos 的空格邻格中随机选（方向 = 邻格在 dirs 中的索引）
-            const blankNbs = this.neighbors[pos].filter((nb) => isBlank(nb));
+            const preferredNeighbors = this.neighbors[pos].filter((nb) => isBlank(nb));
+            const blankNbs = preferredNeighbors.length ? preferredNeighbors : this.neighbors[pos].filter(nb => !this.removed[nb]);
             const d = blankNbs[Math.floor(Math.random() * blankNbs.length)];
             dirs[order[i]] = this.dirs[pos].indexOf(d);
         }
         this.piecePositions = positions;
         this.pieceDirs = dirs;
         this.lastFrom = new Array(6).fill(null);
-        this.availNext = new Array(6).fill(null);
         this.visitedCells = [new Set(), new Set()];   // 每局重置游历记录
         this.wealth = [1000, 1000];                    // 每局重置财富
         this.mineWealth = new Array(this.cellCount).fill(0);
@@ -1990,37 +2046,43 @@ class DfwRoom extends QiTwoPlayerRoomBase {
         this.respawnCooldown = new Array(6).fill(0);
         this.roundPhase = null;
         this.dicePoints = new Array(6).fill(null);
+        this.diceFaces = new Array(6).fill(null);
         this.reachableBySeat = new Array(6).fill(null);
-        this.choiceBySeat = new Array(6).fill(null);
-        this.pendingMoves = null;
+        this.actedSeats.clear();
+        this.playerMoves = [];
         this.phase = 'playing';
         this._startRound();
     }
 
-    /** 同步回合：每回合 6 人同时摇骰（冷却中的座位跳过）→ 各自选择 → 同时移动。
-     *  ♞ 玩家（座位 1/4）用八角骰子（1-8 步），其它用六角骰子（1-6 步）。 */
+    /** 六席同时掷骰，随后按收到行动的顺序移动。 */
     _startRound() {
+        this.actionDeadline = null;
+        this.dicePoints.fill(null);
+        this.diceFaces.fill(null);
+        this.reachableBySeat.fill(null);
+        this.actedSeats.clear();
+        this.playerMoves = [];
+        this.neutralMoves = [];
+        if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
         // 没有人类玩家：暂停游戏（等有人进入后恢复）
         if (!this.seats.some((w) => w != null)) {
             this.roundPhase = null;
-            this.dicePoints = new Array(6).fill(null);
-            this.reachableBySeat = new Array(6).fill(null);
-            this.choiceBySeat = new Array(6).fill(null);
-            this.pendingMoves = null;
-            if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
             this.broadcastState();
             return;
         }
+        this.roundNumber++;
         this.roundPhase = 'rolling';
-        this.dicePoints = new Array(6).fill(null);
-        this.reachableBySeat = new Array(6).fill(null);
-        this.choiceBySeat = new Array(6).fill(null);
-        this.pendingMoves = null;
         this.roundReadySeats = new Set();
         for (let s = 0; s < 6; s++) {
-            if (this.respawnCooldown[s] > 0) continue;   // 冷却：本回合跳过（不摇骰、不行动）
-            const maxPips = (s === 0 || s === 3) ? 8 : 6;
-            const n = 1 + Math.floor(Math.random() * maxPips);
+            if (this.respawnCooldown[s] > 0) {
+                this.respawnCooldown[s]--;
+                continue;
+            }
+            const maxPips = DFW_ROLES[s % 3].die;
+            const face = 1 + Math.floor(Math.random() * maxPips);
+            const n = Math.max(1, face + this.diceModifiers[s]);
+            this.diceModifiers[s] = 0;
+            this.diceFaces[s] = face;
             this.dicePoints[s] = n;
             this.reachableBySeat[s] = this._computeReachable(s, n);
         }
@@ -2028,140 +2090,418 @@ class DfwRoom extends QiTwoPlayerRoomBase {
         this._scheduleAiDiceReady();
     }
 
-    /** AI 座位模拟摇骰子动画：延迟后视为动画完成 */
+    /** 正常等待掷骰动画确认，超时后继续（例如后台标签页暂停动画）。 */
     _scheduleAiDiceReady() {
         if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
         this.aiTimer = setTimeout(() => {
             if (this.phase !== 'playing' || this.roundPhase !== 'rolling') return;
-            for (let s = 0; s < 6; s++) {
-                if (this.seats[s] != null) continue;         // 人类：等前端动画完成消息
-                if (this.respawnCooldown[s] > 0) continue;
-                if (this.dicePoints[s] == null) continue;
-                this._handleAnimDone(s);
-            }
-        }, 2000);   // 模拟摇骰子动画时长
+            this.roundReadySeats = new Set([0, 1, 2, 3, 4, 5]);
+            this._checkAllDiceReady();
+        }, 3500);
     }
 
     /** 动画完成确认：rolling（摇骰）阶段或 moving（移动）阶段 */
     _handleAnimDone(seat) {
         this.roundReadySeats.add(seat);
         if (this.roundPhase === 'rolling') this._checkAllDiceReady();
-        else if (this.roundPhase === 'moving') this._checkAllMoveReady();
+        else if (this._isMovementPhase()) this._checkAllMoveReady();
     }
 
     _checkAllDiceReady() {
         if (this.roundPhase !== 'rolling') return;
         for (let s = 0; s < 6; s++) {
-            if (this.respawnCooldown[s] > 0) continue;
             if (this.dicePoints[s] == null) continue;
             if (this.seats[s] != null && !this.roundReadySeats.has(s)) return;   // 有人类未确认
         }
-        // 全部摇完 → choosing：各自显示候选格，等人选择
         this.roundPhase = 'choosing';
+        this.actionDeadline = Date.now() + DFW_ACTION_MS;
         this.roundReadySeats = new Set();
-        this.broadcastState();
-        this._scheduleAiChoices();
+        clearTimeout(this.aiTimer);
+        this.aiTimer = setTimeout(() => this._resolveUnchosenActions(), DFW_ACTION_MS);
+        this._updateChoosing();
     }
 
-    /** AI 座位自动选择（随机目标或小概率重生） */
-    _scheduleAiChoices() {
-        if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
-        this.aiTimer = setTimeout(() => {
-            if (this.phase !== 'playing' || this.roundPhase !== 'choosing') return;
-            for (let s = 0; s < 6; s++) {
-                if (this.seats[s] != null) continue;         // 人类：等玩家选择
-                if (this.respawnCooldown[s] > 0) continue;
-                if (this.choiceBySeat[s] != null) continue;
-                const reach = this.reachableBySeat[s];
-                if (!reach || !reach.length) { this.choiceBySeat[s] = { type: 'move', to: -1 }; continue; }
-                if (Math.random() < 0.1) {
-                    this.choiceBySeat[s] = { type: 'resurrect' };
-                } else {
-                    this.choiceBySeat[s] = { type: 'move', to: reach[Math.floor(Math.random() * reach.length)] };
-                }
+    _canAct(seat) {
+        return this.dicePoints[seat] != null && !this.actedSeats.has(seat);
+    }
+
+    _remainingSeats() {
+        return [...this.dicePoints.keys()].filter(seat => this._canAct(seat));
+    }
+
+    _legalTargets(seat) {
+        return (this.reachableBySeat[seat] || []).filter(cell => !this.piecePositions.includes(cell));
+    }
+
+    _turnDirections(seat) {
+        const cell = this.piecePositions[seat];
+        if (cell == null) return [];
+        return this._movementNeighbors(cell, null).map(neighbor => this.dirs[cell].indexOf(neighbor));
+    }
+
+    _handlePlayerAction(ws, msg) {
+        const seat = this.players.get(ws)?.seat;
+        if (this.phase !== 'playing' || this.roundPhase !== 'choosing' || msg.round !== this.roundNumber || !this._canAct(seat)) return;
+        if (Date.now() >= this.actionDeadline) {
+            this._resolveUnchosenActions();
+            return;
+        }
+        const targets = this._legalTargets(seat);
+        if (msg.type === 'move') {
+            if (!targets.includes(msg.to)) {
+                this._rejectAction(ws, '这个目的地已不可选，请查看更新后的地图。');
+                return;
             }
-            this._checkAllChoices();
-        }, 1200);
+            this._movePlayer(seat, msg.to);
+        } else if (msg.type === 'dfwTransfer') {
+            if (!this._transferPlayer(seat, msg.to)) {
+                this._rejectAction(ws, `需要 ${DFW_TRANSFER_COST} 里程和一个可转移的空位，请检查后重选。`);
+                return;
+            }
+        } else if (targets.length) {
+            this._rejectAction(ws, '还有可走的目的地，请选择一格前进。');
+            return;
+        } else if (msg.direction !== null) {
+            if (!this._turnDirections(seat).includes(msg.direction)) return;
+            if (msg.direction !== this.pieceDirs[seat]) {
+                this.pieceDirs[seat] = msg.direction;
+                this.lastFrom[seat] = null;
+            }
+        }
+        this.actedSeats.add(seat);
+        this._updateChoosing();
     }
 
-    _checkAllChoices() {
+    _rejectAction(ws, message) {
+        this.sendState(ws);
+        ws.send(JSON.stringify({ type: 'error', message }));
+    }
+
+    _movePlayer(seat, to) {
+        const direction = this.pieceDirs[seat];
+        const before = Array.from(this.neutrals.values());
+        const path = this._applyMove(seat, to);
+        if (path.length > 1) {
+            const actor = before.find(neutral => neutral.cell === path.at(-1) && !this.neutrals.has(neutral.id));
+            const encounter = actor && { id: actor.id, type: actor.type, cell: actor.cell, direction: actor.direction };
+            this.playerMoves.push({ seat, direction, path, encounter });
+            this.mileage[seat] += path.length - 1;
+            this.lastWalkBySeat[seat] = path.slice(1);
+        }
+    }
+
+    _transferPlayer(seat, to) {
+        if (this.mileage[seat] < DFW_TRANSFER_COST || !Number.isInteger(to) || to < 0 || to >= this.cellCount
+            || this.removed[to] || this._occupiedCells().has(to)) return false;
+        const from = this.piecePositions[seat];
+        const direction = this.pieceDirs[seat];
+        this.mileage[seat] -= DFW_TRANSFER_COST;
+        this.piecePositions[seat] = to;
+        this.lastFrom[seat] = null;
+        this.pieceDirs[seat] = this._randomDirection(to);
+        this.respawnCooldown[seat] = DFW_ROLES[seat % 3].recovery;
+        this.playerMoves.push({ seat, direction, path: [from, to], transfer: true });
+        return true;
+    }
+
+    _updateChoosing() {
+        if (this._remainingSeats().some(seat => this.seats[seat])) {
+            this.broadcastState();
+        } else {
+            this._resolveUnchosenActions();
+        }
+    }
+
+    _resolveUnchosenActions() {
         if (this.roundPhase !== 'choosing') return;
-        for (let s = 0; s < 6; s++) {
-            if (this.respawnCooldown[s] > 0) continue;
-            if (this.dicePoints[s] == null) continue;
-            if (this.choiceBySeat[s] == null) return;   // 有人未选
+        const seats = this._remainingSeats();
+        // Shuffle before resolving. Each seat sees positions left by the previous action.
+        for (let end = seats.length - 1; end > 0; end--) {
+            const other = randomInt(0, end + 1);
+            [seats[end], seats[other]] = [seats[other], seats[end]];
         }
-        this._executeRound();
-    }
-
-    /** 执行本回合所有行动：移动/重生 → 广播移动结果（前端同时播放动画） */
-    _executeRound() {
+        for (const seat of seats) {
+            const targets = this._legalTargets(seat);
+            if (targets.length) this._movePlayer(seat, targets[randomInt(0, targets.length)]);
+            this.actedSeats.add(seat);
+        }
         this.roundPhase = 'moving';
-        const moves = [];
-        const respawns = [];
-        for (let s = 0; s < 6; s++) {
-            if (this.respawnCooldown[s] > 0) {
-                this.respawnCooldown[s]--;   // 冷却递减：重生后第 2 回合跳过、第 3 回合正常
-                continue;
-            }
-            if (this.dicePoints[s] == null) continue;
-            const ch = this.choiceBySeat[s];
-            if (!ch) continue;
-            if (ch.type === 'resurrect') {
-                const newPos = this._randomEmptyCell();
-                if (newPos != null) {
-                    this.piecePositions[s] = newPos;
-                    this.lastFrom[s] = null;
-                    this.availNext[s] = null;
-                    const nbs = this.neighbors[newPos].filter((nb) => !this.removed[nb]);
-                    const dd = nbs.length ? this.dirs[newPos].indexOf(nbs[Math.floor(Math.random() * nbs.length)]) : 0;
-                    this.pieceDirs[s] = dd >= 0 ? dd : 0;
-                    this.respawnCooldown[s] = 2;   // 下一回合跳过、再下一回合正常
-                    respawns.push({ seat: s, to: newPos });
-                }
-                continue;
-            }
-            const to = ch.to;
-            if (typeof to !== 'number' || to < 0 || !this.reachableBySeat[s] || !this.reachableBySeat[s].includes(to)) continue;
-            const path = this._applyMove(s, to);
-            moves.push({ seat: s, path });
-        }
-        this._settleLandIncome();   // 每回合结束按占领地结算收入
-        this.pendingMoves = { moves, respawns };
+        this.actionDeadline = null;
+        this._settleLandIncome();
         this.roundReadySeats = new Set();
         this.broadcastState();
         this._scheduleAiMoveReady();
+        if (!this.playerMoves.length || !this.seats.some(Boolean)) {
+            for (const seat of this.dicePoints.keys()) this.roundReadySeats.add(seat);
+            this._checkAllMoveReady();
+        }
     }
 
-    /** AI 座位无页面：延迟后视为移动动画完成（人类等前端 dfwAnimDone move） */
+    /** 给顺序播放的玩家队列留出足够时间，断线或后台也能继续回合。 */
     _scheduleAiMoveReady() {
         if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
+        const delay = this.roundPhase === 'moving'
+            ? 1800 + this.playerMoves.reduce((ms, move) => ms + move.path.length * 120, 0)
+            : 3500;
         this.aiTimer = setTimeout(() => {
-            if (this.phase !== 'playing' || this.roundPhase !== 'moving') return;
+            if (this.phase !== 'playing' || !this._isMovementPhase()) return;
+            this.roundReadySeats = new Set([0, 1, 2, 3, 4, 5]);
             this._checkAllMoveReady();
-        }, 1500);
+        }, delay);
+    }
+
+    _isMovementPhase() {
+        return this.roundPhase === 'moving' || this.roundPhase === 'neutral';
     }
 
     _checkAllMoveReady() {
-        if (this.roundPhase !== 'moving') return;
+        if (!this._isMovementPhase()) return;
         for (let s = 0; s < 6; s++) {
             if (this.seats[s] == null) continue;   // AI 座位无页面，无需确认
             if (!this.roundReadySeats.has(s)) return;
         }
-        // 全部移动动画完成 → 下一回合
+        if (this.roundPhase === 'moving') {
+            this.neutralMoves = this._moveNeutrals();
+            if (this.neutralMoves.length > 0) {
+                this.roundPhase = 'neutral';
+                this.roundReadySeats = new Set();
+                this.broadcastState();
+                this._scheduleAiMoveReady();
+                return;
+            }
+        }
+        this.neutralMoves = [];
+        this._finishRound();
+    }
+
+    _resetEvents() {
+        this.roundNumber = 0;
+        this.winner = null;
+        this.eventCards = new Map();
+        this.neutrals = new Map();
+        this.nextNeutralId = 1;
+        this.neutralMoves = [];
+        this.eventLog = [];
+        this.mileage = new Array(6).fill(0);
+        this.lastWalkBySeat = Array.from({ length: 6 }, () => []);
+        this.cardOffers = new Array(6).fill(null);
+        this.cardHands = Array.from({ length: 6 }, () => []);
+        this.nextCardId = 1;
+        this.actionDeadline = null;
+        this.diceModifiers = new Array(6).fill(0);
+    }
+
+    _eventPlacementCells(path) {
+        const occupied = this._occupiedCells();
+        return path.filter(cell => !this.removed[cell] && !this.cellProps[cell] && !this.eventCards.has(cell)
+            && !occupied.has(cell));
+    }
+
+    _drawEventCard(excluded = new Set()) {
+        const progress = Math.max(0, Math.min(1, (this.roundNumber - 1) / (DFW_ROUNDS - 1)));
+        const tiers = DFW_CARD_TIERS.map(tier => ({ ...tier, cards: tier.cards.filter(card => !excluded.has(card.id)) }))
+            .filter(tier => tier.cards.length > 0 && (tier.start > 0 || progress > 0));
+        const weights = tiers.map(tier => tier.start + (tier.end - tier.start) * progress);
+        let choice = Math.random() * weights.reduce((total, weight) => total + weight, 0);
+        const tier = tiers.find((_, index) => (choice -= weights[index]) < 0) || tiers.at(-1);
+        const { roll, ...card } = tier.cards[randomInt(0, tier.cards.length)];
+        return { ...card, rarity: tier.rarity, ...roll?.() };
+    }
+
+    _drawCardOffer(seat) {
+        if (this.cardOffers[seat] || this.mileage[seat] < DFW_CARD_COST) return null;
+        const excluded = new Set();
+        const cards = Array.from({ length: 3 }, () => {
+            const card = this._drawEventCard(excluded);
+            excluded.add(card.id);
+            return card;
+        });
+        this.mileage[seat] -= DFW_CARD_COST;
+        const offer = { id: this.nextCardId++, cards };
+        this.cardOffers[seat] = offer;
+        return offer;
+    }
+
+    _chooseCard(seat, offer, index) {
+        const held = { id: offer.id, event: offer.cards[index] };
+        this.cardHands[seat].push(held);
+        this.cardOffers[seat] = null;
+        return held;
+    }
+
+    _placeCard(seat, handIndex, cell) {
+        const [held] = this.cardHands[seat].splice(handIndex, 1);
+        this.eventCards.set(cell, { owner: seat, event: held.event });
+    }
+
+    _handleCardAction(ws, msg) {
+        const seat = this.players.get(ws)?.seat;
+        if (this.phase !== 'playing' || seat == null || seat < 0) return;
+        const offer = this.cardOffers[seat];
+        if (msg.type === 'dfwDrawCard') {
+            this._drawCardOffer(seat);
+            this.sendState(ws);
+        } else if (msg.type === 'dfwChooseCard') {
+            if (!offer || offer.id !== msg.offerId || !Number.isInteger(msg.index) || !offer.cards[msg.index]) return;
+            this._chooseCard(seat, offer, msg.index);
+            this.sendState(ws);
+        } else {
+            const handIndex = this.cardHands[seat].findIndex(card => card.id === msg.cardId);
+            if (handIndex < 0) return;
+            if (!this._eventPlacementCells(this.lastWalkBySeat[seat]).includes(msg.cell)) {
+                this._rejectAction(ws, '请选择最近走过、现在仍为空的格子。');
+                return;
+            }
+            this._placeCard(seat, handIndex, msg.cell);
+            this.broadcastState();
+        }
+    }
+
+    _finishRound() {
+        if (this.aiTimer) clearTimeout(this.aiTimer);
+        this.aiTimer = null;
         this.roundPhase = null;
-        this.pendingMoves = null;
+        if (this.roundNumber >= DFW_ROUNDS) {
+            const lead = this.wealth[0] - this.wealth[1] || this.visitedCells[0].size - this.visitedCells[1].size;
+            this.winner = lead > 0 ? 'red' : lead < 0 ? 'blue' : 'draw';
+            this.phase = 'finished';
+            this.broadcastState();
+            return;
+        }
+        // Computer-controlled seats spend mileage under the same rules.
+        for (const seat of this.dicePoints.keys()) {
+            if (this.seats[seat] || this.mileage[seat] < DFW_CARD_COST) continue;
+            const cells = this._eventPlacementCells(this.lastWalkBySeat[seat]);
+            if (!cells.length) continue;
+            const offer = this._drawCardOffer(seat);
+            if (!offer) continue;
+            this._chooseCard(seat, offer, randomInt(0, offer.cards.length));
+            this._placeCard(seat, this.cardHands[seat].length - 1, cells[randomInt(0, cells.length)]);
+        }
         this._startRound();
+    }
+
+    _triggerEvent(cell, seat) {
+        const card = this.eventCards.get(cell);
+        if (!card || card.owner === seat) return false;
+        this.eventCards.delete(cell);
+        const { event, owner } = card;
+        const side = Math.floor(seat / 3);
+        const before = this.wealth[side];
+        if (event.amount) this.wealth[side] = Math.max(0, before + event.amount);
+        if (event.shared) {
+            this.wealth[side] += event.shared;
+            this.wealth[Math.floor(owner / 3)] += event.shared;
+        }
+        if (event.steps) this.diceModifiers[seat] = Math.max(-2, Math.min(2, this.diceModifiers[seat] + event.steps));
+        let detail;
+        if (event.spawn) {
+            const spawn = this._spawnNeutral(cell, event);
+            detail = spawn == null ? '附近三格没有空格，事件未生效。' : `${event.name}已在附近出现。`;
+        }
+        this._recordEvent({ cell, seat, owner, event, detail, wealthChange: this.wealth[side] - before });
+        return !!event.stop;
+    }
+
+    _recordEvent(entry) {
+        this.eventLog.push({ ...entry, round: this.roundNumber });
+        if (this.eventLog.length > 30) this.eventLog.shift();
+    }
+
+    _occupiedCells() {
+        return new Set([...this.piecePositions, ...Array.from(this.neutrals.values(), actor => actor.cell)]);
+    }
+
+    _spawnNeutral(origin, event) {
+        const occupied = this._occupiedCells();
+        const [originX, originY] = this.cells[origin];
+        const candidates = [];
+        for (let cell = 0; cell < this.cellCount; cell++) {
+            if (cell === origin || this.removed[cell] || this.cellProps[cell] || occupied.has(cell) || this.eventCards.has(cell)) continue;
+            const [x, y] = this.cells[cell];
+            const dx = x - originX, dy = y - originY;
+            const distance = this.mapType === 'square' ? Math.abs(dx) + Math.abs(dy)
+                : Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dx + dy));
+            if (distance <= 3) candidates.push(cell);
+        }
+        if (!candidates.length) return null;
+        const cell = candidates[randomInt(0, candidates.length)];
+        const id = this.nextNeutralId++;
+        this.neutrals.set(id, { id, type: event.id, name: event.name, cell, from: null,
+            direction: this._randomDirection(cell), deduction: event.deduction });
+        return cell;
+    }
+
+    _moveNeutrals() {
+        const moves = [];
+        const occupied = new Set(Array.from(this.neutrals.values(), actor => actor.cell));
+        for (const actor of this.neutrals.values()) {
+            const paths = this._findReachablePaths(actor.cell, randomInt(1, 7), actor.direction, actor.from);
+            if (!paths?.size) continue;
+            const available = Array.from(paths.values()).filter(path => !occupied.has(path.at(-1)));
+            if (!available.length) continue;
+            const path = available[randomInt(0, available.length)];
+            occupied.delete(actor.cell);
+            actor.cell = path.at(-1);
+            actor.from = path.at(-2);
+            actor.direction = this._randomDirection(actor.cell, actor.from);
+            moves.push({ id: actor.id, type: actor.type, path });
+            this._resolveNeutralLanding(actor);
+            if (this.neutrals.has(actor.id)) occupied.add(actor.cell);
+        }
+        return moves;
+    }
+
+    _resolveNeutralLanding(actor) {
+        const { id, type, name, cell, deduction } = actor;
+        const event = { id: type, name, rarity: 'rare' };
+        const thief = type === 'thief';
+        const owner = landOwner(this.cellProps[cell]?.type);
+        if (thief && owner != null) {
+            const loss = Math.min(this.wealth[owner], deduction);
+            this.wealth[owner] -= loss;
+            this._recordEvent({ cell, event, detail: `${owner === 0 ? '赤曜' : '苍澜'}的建筑被盗，损失 ${loss} 点财富。` });
+        }
+        const playerCounts = [0, 0];
+        this.piecePositions.forEach((position, seat) => {
+            if (position === cell) playerCounts[Math.floor(seat / 3)]++;
+        });
+        const changes = [];
+        playerCounts.forEach((count, side) => {
+            if (!count) return;
+            const team = side === 0 ? '赤曜' : '苍澜';
+            const amount = thief ? 500 * count : Math.min(this.wealth[side], deduction * count);
+            this.wealth[side] += thief ? amount : -amount;
+            changes.push(`${team} ${count} 人${thief ? '共获得' : '共损失'} ${amount} 点财富`);
+        });
+        if (changes.length) {
+            this.neutrals.delete(id);
+            this._recordEvent({ cell, event, detail: `${changes.join('，')}。${name}已离开地图。` });
+        }
     }
 
     /** 单座位移动：结算游历/财富/占领并返回路径 */
     _applyMove(seat, to) {
-        const path = (this.pathsOfBySeat && this.pathsOfBySeat[seat]
-            && this.pathsOfBySeat[seat].get(to))
-            || [this.piecePositions[seat], to];
-        this.piecePositions[seat] = to;
+        const route = this.pathsOfBySeat[seat]?.get(to) || [this.piecePositions[seat], to];
+        const closure = route.findIndex((cell, index) => {
+            const card = this.eventCards.get(cell);
+            return index > 0 && card?.event.stop && card.owner !== seat;
+        });
+        let end = closure < 0 ? route.length - 1 : closure;
+        // A closure on an occupied tile cannot move the player into that tile.
+        while (end > 0 && this.piecePositions.includes(route[end])) end--;
+        const path = route.slice(0, end + 1);
+        if (end === 0) return path;
         const side = seat < 3 ? 0 : 1;
-        this.visitedCells[side].add(to);
+        for (let i = 1; i < path.length; i++) {
+            const cell = path[i];
+            this.visitedCells[side].add(cell);
+            this._triggerEvent(cell, seat);
+        }
+        to = path.at(-1);
+        this.piecePositions[seat] = to;
+        const encounter = Array.from(this.neutrals.values()).find(actor => actor.cell === to);
+        if (encounter) this._resolveNeutralLanding(encounter);
         // mine：只有到达（终点）矿产格才获得财富（途径不算）
         if (this.mineWealth[to] > 0) {
             if (this.mineWealth[to] <= 500) {
@@ -2179,7 +2519,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             if (isRook) {
                 const isA = prop.type === 'developableLandA';
                 const landType = (side === 0 ? 'redLand' : 'blueLand') + (isA ? 'A' : 'B');
-                this.cellProps[to] = { type: landType, bg: CELL_PROPS[landType].bg };
+                this.cellProps[to] = { type: landType };
                 this.landValue[to] = Math.max(1, Math.round(gaussRandom(isA ? 30 : 50, isA ? 10 : 15)));
             }
         } else if (prop && /^(redLand|blueLand)[AB]$/.test(prop.type)) {
@@ -2188,109 +2528,69 @@ class DfwRoom extends QiTwoPlayerRoomBase {
                 const isA = prop.type.endsWith('A');
                 if (isRook) {
                     const landType = (side === 0 ? 'redLand' : 'blueLand') + (isA ? 'A' : 'B');
-                    this.cellProps[to] = { type: landType, bg: CELL_PROPS[landType].bg };
+                    this.cellProps[to] = { type: landType };
                     this.landValue[to] = Math.max(1, Math.round(gaussRandom(isA ? 30 : 50, isA ? 10 : 15)));
                 } else {
                     const devType = isA ? 'developableLandA' : 'developableLandB';
-                    this.cellProps[to] = { type: devType, bg: CELL_PROPS[devType].bg, symbol: CELL_PROPS[devType].symbol, fg: CELL_PROPS[devType].fg };
+                    this.cellProps[to] = { type: devType };
                     this.landValue[to] = 0;
                 }
             }
         }
         this.lastFrom[seat] = path.length >= 2 ? path[path.length - 2] : null;
-        // 保存可选邻格集合（目标格 → 除来时格外的所有点亮邻格）
-        const cameFrom = path.length >= 2 ? path[path.length - 2] : -1;
-        this.availNext[seat] = [];
-        for (const nb of this.neighbors[to]) {
-            if (this.removed[nb]) continue;
-            if (nb === cameFrom) continue;
-            this.availNext[seat].push(nb);
-        }
-        // 更新方向
-        const cand = [];
-        for (const nb of this.neighbors[to]) {
-            if (this.removed[nb] || nb === cameFrom) continue;
-            cand.push(this.dirs[to].indexOf(nb));
-        }
-        if (cand.length > 0) {
-            this.pieceDirs[seat] = cand[Math.floor(Math.random() * cand.length)];
-        } else if (cameFrom !== -1) {
-            this.pieceDirs[seat] = this.dirs[to].indexOf(cameFrom);
-        }
+        this.pieceDirs[seat] = this._randomDirection(to, this.lastFrom[seat]);
         return path;
     }
 
-    /** 随机空白格（点亮 + 无角色 + 无属性；全图无候选则放宽到无角色） */
-    _randomEmptyCell() {
-        const occupied = new Set(this.piecePositions);
-        let pool = [];
-        for (let v = 0; v < this.cellCount; v++) {
-            if (this.removed[v] || occupied.has(v) || this.cellProps[v]) continue;
-            pool.push(v);
-        }
-        if (!pool.length) {
-            for (let v = 0; v < this.cellCount; v++) {
-                if (this.removed[v] || occupied.has(v)) continue;
-                pool.push(v);
-            }
-        }
-        return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+    _movementNeighbors(cell, from) {
+        return this.neighbors[cell].filter(neighbor => neighbor !== from && !this.removed[neighbor]);
     }
 
+    _randomDirection(cell, from = null) {
+        const neighbors = this._movementNeighbors(cell, from);
+        const next = neighbors.length ? neighbors[randomInt(0, neighbors.length)] : from;
+        return next == null ? null : this.dirs[cell].indexOf(next);
+    }
 
-    /** 最长无环路径（DFS 全搜索）：第一步必须从保存的可选邻格集合中选（目标格 → 除来时格外的
-     * 所有点亮邻格——与客户端箭头指向完全一致）；开局（无来向）沿初始方向。之后每步遍历所有
-     * 未走过的点亮邻格——整条路径不重复经过任何格（也不回到起点、不经过来时格——不允许往回走），
-     * 死路（无未走过邻格）即路径终点，死路不回走来向（无可选格则无路径）。
-     * 取不超过点数 n 的最长路径；若存在多条同样长度的路径则全部返回（终点集合 ends，
-     * 每个终点保存一条完整路径 pathsOf——供人类/AI 移动动画使用）。 */
     _computeReachable(seat, n) {
-        const start = this.piecePositions[seat];
+        const paths = this._findReachablePaths(this.piecePositions[seat], n, this.pieceDirs[seat], this.lastFrom[seat]);
+        this.pathsOfBySeat[seat] = paths;
+        return paths ? Array.from(paths.keys()) : null;
+    }
+
+    /** 玩家和中立角色共享寻路：首次沿初始方向，之后第一步避开来时格。
+     * 返回步数范围内最长无环路径的终点，以及可以提前结束的停车站。 */
+    _findReachablePaths(start, n, direction, from) {
         if (start == null || n <= 0) return null;
-        // 第一格集合：移动后 = 保存的可选邻格集合（除来向）；开局（无来向）= 初始方向
-        const from = this.lastFrom[seat];
-        const firstSet = [];
-        const avail = this.availNext && this.availNext[seat];
-        if (avail) {
-            // 已保存可选邻格集合（移动后）——第一步必须从中选；空集合 = 死路，无路径
-            for (const f of avail) {
-                if (!this.removed[f]) firstSet.push(f);
-            }
-        } else if (from == null) {
-            const dir = this.pieceDirs[seat];
-            const f = this.dirs[start][dir];
-            if (f !== -1 && !this.removed[f]) firstSet.push(f);
-        } else {
-            for (const nb of this.neighbors[start]) {
-                if (this.removed[nb]) continue;
-                if (nb === from) continue;
-                firstSet.push(nb);
-            }
-        }
+        const forward = this.dirs[start][direction];
+        const firstSet = from == null ? (forward >= 0 && !this.removed[forward] ? [forward] : [])
+            : this._movementNeighbors(start, from);
         if (!firstSet.length) return null;   // 死路：无可选邻格——不回溯来向
-        this.prevOf = null;   // 前驱链不再使用——用 pathsOf（每终点一条完整路径）
         const onPath = new Uint8Array(this.cellCount);
-        onPath[start] = 1;   // 只禁止经过起始格；来时格仅第一步排除（可选格集合不含它），中途可以经过
+        onPath[start] = 1;   // 来时格只在第一步排除，之后可以经过。
         let bestLen = 0;
-        const ends = new Set();
-        const stopEnds = new Set();   // stop 终点（任意长度——玩家点击 stop 时提前停）
         const stopPaths = new Map();  // stop 终点 → 路径（独立保存）
         const pathsOf = new Map();   // 终点 → [start, ...]完整路径
         const curPath = [start];
+        const recordEnd = (cell, len) => {
+            if (len < bestLen) return;
+            if (len > bestLen) {
+                bestLen = len;
+                pathsOf.clear();
+            }
+            pathsOf.set(cell, curPath.slice());
+        };
         const dfs = (cur, len) => {
             if (len >= n) {
                 // 已达步数上限——该路径不可能更长
-                if (len > bestLen) { bestLen = len; ends.clear(); pathsOf.clear(); }
-                if (len === bestLen && len > 0) { ends.add(cur); pathsOf.set(cur, curPath.slice()); }
+                recordEnd(cur, len);
                 return;
             }
             // stop：移动到 stop 立刻停止（以 stop 为终点，剩余步数作废）；从 stop 出发除外（起点不判断）。
             // stop 格是独立候选终点（任意长度都可点击停在 stop——不受最长路径限制）
             const sp = this.cellProps && this.cellProps[cur];
             if (sp && sp.type === 'stop') {
-                if (len > bestLen) { bestLen = len; ends.clear(); pathsOf.clear(); }
-                if (len === bestLen && len > 0) { ends.add(cur); pathsOf.set(cur, curPath.slice()); }
-                stopEnds.add(cur);
+                recordEnd(cur, len);
                 if (!stopPaths.has(cur)) stopPaths.set(cur, curPath.slice());   // stop 路径独立保存（不被最长路径 clear 清掉）
                 return;
             }
@@ -2307,8 +2607,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             }
             if (!moved) {
                 // 死路：路径到此为止
-                if (len > bestLen) { bestLen = len; ends.clear(); pathsOf.clear(); }
-                if (len === bestLen && len > 0) { ends.add(cur); pathsOf.set(cur, curPath.slice()); }
+                recordEnd(cur, len);
             }
         };
         for (const f of firstSet) {
@@ -2318,13 +2617,8 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             curPath.pop();
             onPath[f] = 0;
         }
-        onPath[start] = 0;
-        if (bestLen === 0 && stopEnds.size === 0) return null;
-        for (const sv of stopEnds) ends.add(sv);   // 候选 = 最长路径终点 ∪ stop 格
         for (const [k, v] of stopPaths) if (!pathsOf.has(k)) pathsOf.set(k, v);   // 合并 stop 路径
-        this.pathsOfBySeat = this.pathsOfBySeat || new Array(6);
-        this.pathsOfBySeat[seat] = pathsOf;
-        return Array.from(ends);
+        return pathsOf.size ? pathsOf : null;
     }
 
     /** 每轮（所有人都行动完）结束：双方按各自占领地结算财富收入 */
@@ -2334,8 +2628,7 @@ class DfwRoom extends QiTwoPlayerRoomBase {
             for (let v = 0; v < this.cellCount; v++) {
                 const cp = this.cellProps[v];
                 if (!cp) continue;
-                const own = (cp.type === 'redLandA' || cp.type === 'redLandB') ? 0
-                    : ((cp.type === 'blueLandA' || cp.type === 'blueLandB') ? 1 : -1);
+                const own = landOwner(cp.type);
                 if (own === sd) inc += this.landValue[v] || 0;
             }
             this.wealth[sd] += inc;
@@ -2352,21 +2645,23 @@ class DfwRoom extends QiTwoPlayerRoomBase {
         if (this.hostWs === ws) {
             this.hostWs = this.seats.find(Boolean) || null;
         }
-        // 离开的人类座位立即按 AI 补位：rolling 视为动画完成、choosing 自动随机选择，
-        // 否则 _checkAll* 会永远等不到该座位
+        // 断线后该席位交给 AI，剩余玩家的选择期限保持不变。
         if (this.phase === 'playing' && leftSeat >= 0) {
             if (this.roundPhase === 'rolling') {
                 this._handleAnimDone(leftSeat);
-            } else if (this.roundPhase === 'choosing' && !this.choiceBySeat[leftSeat]) {
-                const reach = this.reachableBySeat[leftSeat];
-                this.choiceBySeat[leftSeat] = (reach && reach.length)
-                    ? { type: 'move', to: reach[Math.floor(Math.random() * reach.length)] }
-                    : { type: 'move', to: -1 };
-                this._checkAllChoices();
+            } else if (this.roundPhase === 'choosing') {
+                this._updateChoosing();
+            } else if (this._isMovementPhase()) {
+                this._checkAllMoveReady();
             }
         }
         this.broadcastState();
         // 没有人类了 → 回合停滞（_startRound 检查后不再开始）
+    }
+
+    dispose() {
+        clearTimeout(this.aiTimer);
+        this.aiTimer = null;
     }
 }
 
