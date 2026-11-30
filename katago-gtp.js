@@ -135,8 +135,8 @@ function findKatagoExecutable(dir) {
 }
 
 /**
- * 引擎文件的指纹（gtp.cfg 与二进制的路径+大小+改动时间）：进程启动时记一份，取用池中空闲进程时
- * 再算一次，不一致就把老进程作废——「改了 cfg / 换了二进制却没生效」几乎都是老进程还在跑。
+ * 引擎文件的指纹（gtp.cfg、模型与二进制）：进程启动时记一份，取用池中空闲进程时
+ * 再算一次，不一致就把老进程作废。
  * 取不到时返回 null（不比较，不误杀）。
  */
 function engineFilesStamp(id) {
@@ -144,10 +144,12 @@ function engineFilesStamp(id) {
     if (!dir) return null;
     const parts = [];
     try {
-        const cfg = path.join(dir, 'gtp.cfg');
-        if (fs.existsSync(cfg)) { const st = fs.statSync(cfg); parts.push(`cfg:${st.size}:${st.mtimeMs}`); }
         const exe = findKatagoExecutable(dir);
-        if (exe) { const st = fs.statSync(exe); parts.push(`exe:${st.size}:${st.mtimeMs}`); }
+        for (const file of [path.join(dir, 'gtp.cfg'), path.join(dir, 'model.bin.gz'), exe]) {
+            if (!file || !fs.existsSync(file)) continue;
+            const st = fs.statSync(file);
+            parts.push(`${file}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`);
+        }
     } catch (_) {
         return null;
     }
@@ -273,6 +275,10 @@ function fromGtpMove(raw, boardSize, boardHeight) {
     return fromGtpVertex(s, boardSize, boardHeight);
 }
 
+function isRusPolicyError(error) {
+    return /Expected a model with 30 compound policy channels/i.test(error?.message || '');
+}
+
 function slotToGtpColor(slot) {
     return slot === 'white' ? 'W' : 'B';
 }
@@ -293,6 +299,24 @@ function gtpTrafficLog(gameId, cmd, resp, isErr) {
     }
     console.log(`[gtp:${gameId}] > ${c}`);
     console.log(`[gtp:${gameId}] < ${out}`);
+}
+
+// 断线是无向边；统一端点和顺序，忽略重复项以匹配 Board::setBrokenEdges。
+function normalizeBrokenEdges(edges, height, width) {
+    if (!Array.isArray(edges)) throw new Error('Broken-edge topology is missing');
+    const unique = new Map();
+    for (const edge of edges) {
+        if (!Array.isArray(edge) || edge.length !== 4 || !edge.every(Number.isInteger))
+            throw new Error('Invalid broken-edge coordinates');
+        const [r1, c1, r2, c2] = edge;
+        if (r1 < 0 || r1 >= height || r2 < 0 || r2 >= height || c1 < 0 || c1 >= width
+            || c2 < 0 || c2 >= width || Math.abs(r1-r2) + Math.abs(c1-c2) !== 1)
+            throw new Error('Broken edges must join adjacent on-board points');
+        const a = r1 * width + c1, b = r2 * width + c2;
+        const key = Math.min(a,b) + ':' + Math.max(a,b);
+        unique.set(key, a < b ? edge.slice() : [r2,c2,r1,c1]);
+    }
+    return [...unique.values()].sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2] || a[3]-b[3]);
 }
 
 class KatagoGtpSession {
@@ -328,7 +352,7 @@ class KatagoGtpSession {
         this.noMoveNumberCommand = false;
         /** 站点坐标 → 引擎网格坐标（只有坐标系不同的棋盘需要，如六角围棋；默认 null = 1:1） */
         this.coordOf = null;
-        /** 本进程启动时的 gtp.cfg/二进制指纹（见 engineFilesStamp）：变了就作废重开 */
+        /** 本进程启动时的引擎文件指纹（见 engineFilesStamp） */
         this.filesStamp = null;
         /** 引擎网格坐标 → 站点坐标（上者的逆） */
         this.coordInverse = null;
@@ -347,6 +371,7 @@ class KatagoGtpSession {
 
         return new Promise((resolve, reject) => {
             let settled = false;
+            const isRus = this.gameId === 'rus-weiqi';
             try {
                 // 限制 OpenMP/BLAS 线程，避免 2 核机器上多进程互相抢核导致假死
                 const spawnEnv = {
@@ -418,8 +443,8 @@ class KatagoGtpSession {
                 this._rejectAll(err);
             });
 
-            // 先等模型加载完成（GTP ready），再短超时探测 name
-            const readyWait = new Promise((readyResolve, readyReject) => {
+            // 罗斯新版不输出 GTP ready。name 可在加载时排队，响应后再确认专用协议。
+            const readyWait = isRus ? Promise.resolve() : new Promise((readyResolve, readyReject) => {
                 if (sawGtpReady) {
                     readyResolve();
                     return;
@@ -436,7 +461,13 @@ class KatagoGtpSession {
             });
 
             readyWait
-                .then(() => this.command('name', { timeoutMs: 30000 }))
+                .then(() => this.command('name', { timeoutMs: isRus ? STARTUP_TIMEOUT_MS : 30000 }))
+                .then(async (name) => {
+                    if (isRus && (name !== 'KataGo Rus Weiqi'
+                        || await this.command('known_command rus-position', { timeoutMs: 30000 }) !== 'true')) {
+                        throw new Error('罗斯围棋需要支持 rus-position 的新版引擎，当前 GTP name: ' + name);
+                    }
+                })
                 .then(() => {
                     if (!settled) {
                         settled = true;
@@ -653,6 +684,23 @@ class KatagoGtpSession {
         }
     }
 
+    async verifyBrokenEdges(expected) {
+        const height = this.boardHeight, width = this.boardWidth;
+        const want = normalizeBrokenEdges(expected, height, width);
+        const raw = String(await this.command('get_broken_edges')).trim();
+        const tokens = raw ? raw.split(/\s+/) : [];
+        if (tokens.length % 2) throw new Error('Malformed get_broken_edges response');
+        const edges = [];
+        for (let i = 0; i < tokens.length; i += 2) {
+            const a = fromGtpVertex(tokens[i], width, height), b = fromGtpVertex(tokens[i+1], width, height);
+            if (!a || !b || a.pass || b.pass) throw new Error('Invalid broken-edge vertex from engine');
+            edges.push([a.row,a.col,b.row,b.col]);
+        }
+        const got = normalizeBrokenEdges(edges, height, width);
+        if (JSON.stringify(got) !== JSON.stringify(want))
+            throw new Error('Broken-edge synchronization failed (room ' + want.length + ', engine ' + got.length + ' edges)');
+    }
+
     /**
      * 回读引擎当前局面（showboard）：棋子分布、行棋方、引擎着法史手数，供上层与服务端盘面比对。
      * 行序与站点 row 一致（引擎内部 y=0 即站点 row 0）；X/O 为棋子，./@ 为空点，'#' 为墙（记 -9）。
@@ -668,6 +716,19 @@ class KatagoGtpSession {
      * @returns {Promise<{stones: number[][], nextPlayer: ('black'|'white'|null), moveNum: (number|null)}|null>}
      */
     async probeBoard(expectRows, expectCols) {
+        if (this.gameId === 'rus-weiqi') {
+            // 新版 showboard 不含坐标、轮次及形状，改用专用状态接口。
+            const raw = await this.command('rus-position');
+            const match = /^([12])\s+(-1|[0-4])\s+(-1|[0-4])\s+[0-4]\s+\S+\s+([012]+)$/.exec(raw);
+            if (!match || match[4].length !== expectRows * expectCols) throw new Error('无效的 rus-position 响应');
+            const count = await this.command('kata-get-move-number');
+            const moveNum = Number(count);
+            if (!/^\d+$/.test(count) || !Number.isSafeInteger(moveNum)) throw new Error('无效的罗斯围棋引擎手数');
+            const stones = Array.from({ length: expectRows }, (_, r) =>
+                Array.from(match[4].slice(r * expectCols, (r + 1) * expectCols), Number));
+            return { stones, nextPlayer: match[1] === '1' ? 'black' : 'white',
+                lastShapes: { 1: Number(match[2]), 2: Number(match[3]) }, moveNum };
+        }
         let resp;
         try {
             resp = await this.command('showboard');
@@ -782,9 +843,12 @@ class KatagoGtpSession {
         this.coordOf = (opts && typeof opts.coordOf === 'function') ? opts.coordOf : null;
         this.coordInverse = (opts && typeof opts.coordInverse === 'function') ? opts.coordInverse : null;
         const twist = this.gameId === 'twisted-space-weiqi';
+        const symmetry = this.gameId === 'symmetry-weiqi';
         const { boardWidth, boardHeight } = resolveBoardDimensions(this.gameId, opts);
         // Freeze and validate topology before mutating the engine. Never fall back to random numbers.
         const cellNumbers = twist ? flattenTwistCellNumbers(opts.cellNumbers, boardHeight, boardWidth) : null;
+        const brokenEdges = this.gameId === 'broken-line-weiqi'
+            ? normalizeBrokenEdges(opts.brokenEdges, boardHeight, boardWidth) : null;
         const komi = Number(opts.komi);
         // 同步期间先作废「引擎着法史手数」基准：中途抛错时基于陈旧基准的判断会误报（见 verifyEngineState）
         this.lastSyncMoveNum = null;
@@ -827,6 +891,14 @@ class KatagoGtpSession {
             this._nnPrimedForSize = null;
         }
         await this.command('clear_board');
+        if (brokenEdges) {
+            // clear_board 会随机生成断线，必须在 set_position / 历史重放之前覆盖；空数组也要发。
+            const vertices = brokenEdges.flatMap(([r1,c1,r2,c2]) => [
+                toGtpVertex(r1,c1,boardWidth,boardHeight), toGtpVertex(r2,c2,boardWidth,boardHeight)
+            ]);
+            await this.command('set_broken_edges' + (vertices.length ? ' ' + vertices.join(' ') : ''));
+            await this.verifyBrokenEdges(brokenEdges);
+        }
         if (cellNumbers) {
             await this.command(`kata-set-cell-numbers ${cellNumbers.join(' ')}`);
             const response = await this.command('kata-get-cell-numbers');
@@ -872,6 +944,10 @@ class KatagoGtpSession {
         // （禁全同知识、重复局面罚分、虚着计数全丢），把整段着法一手手重放回去能一并还原。
         // 此时基准盘面是**开局盘面**（棋子由重放摆回来），行棋方也由重放自然得出，不需要 lastMove 那套翻转技巧。
         const replayHistory = Array.isArray(opts.replayHistory) ? opts.replayHistory : null;
+        if ((this.gameId === 'rus-weiqi' || symmetry) && opts.moveCount > 0
+            && (!replayHistory || replayHistory.length !== opts.moveCount || !Array.isArray(opts.initialBoard))) {
+            throw new Error(`${symmetry ? '对称围棋' : '罗斯围棋'}需要完整着法历史来同步引擎`);
+        }
         const baseBoard = (replayHistory && replayHistory.length && Array.isArray(opts.initialBoard))
             ? opts.initialBoard
             : board;
@@ -888,6 +964,11 @@ class KatagoGtpSession {
                 }
                 replayed = true;
             } catch (err) {
+                if (this.gameId === 'rus-weiqi') {
+                    // 快照无法还原双方的上一手形状、连续虚着及禁全同历史。
+                    throw new Error(`罗斯围棋第 ${idx + 1} 手重放失败：${err.message}`, { cause: err });
+                }
+                if (symmetry) throw new Error(`对称围棋第 ${idx + 1} 手重放失败：${err.message}`, { cause: err });
                 console.warn(`[katago:${this.gameId}] 着法重放失败（第 ${idx + 1}/${replayHistory.length} 手），`
                     + `退回整盘快照同步：${err && err.message ? err.message : err}`);
             }
@@ -898,6 +979,7 @@ class KatagoGtpSession {
                 // 先一各二围棋：重放后引擎自己数得对（这条等于空跑），但轮到「同一个人连走两手」的
                 // 中间那一手时，重放推不出站点的手数基准，还是显式对齐一次最稳。
                 if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
+                if (symmetry) await this.setSymmetryAxis(opts.symmetryAxis, true);
                 return;
             }
             await this.syncPositionAndBudget(board, opts);   // 退回：用最终盘面重设，再按老办法补最后一手
@@ -932,6 +1014,7 @@ class KatagoGtpSession {
         } else {
             this.lastSyncMoveNum = 0;                       // 只发了 set_position，引擎着法史为空
             this.lastSyncSiteMoveCount = siteCount;
+            if (symmetry) this.lastSyncReplayed = true;
         }
 
         // 先一各二围棋（fotte-weiqi）：这一盘到目前已经下过几手要告诉引擎，它的「第一位连走两手」
@@ -939,6 +1022,7 @@ class KatagoGtpSession {
         // 整段重放时引擎自己数得对（这条等于空跑），快照同步/中途导入时才是必需的。
         // 老引擎没有这条命令 → 探测一次就记下，之后不再发（其他棋种完全不受影响）。
         if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
+        if (symmetry) await this.setSymmetryAxis(opts.symmetryAxis, true);
     }
 
     /**
@@ -994,6 +1078,7 @@ class KatagoGtpSession {
         try {
             await this.command(pairs.length ? `set_position ${pairs.join(' ')}` : 'set_position');
         } catch (err) {
+            if (this.gameId === 'symmetry-weiqi') throw err;
             // 仅黑白时回退 play（无特殊格的旧引擎）
             const onlyBW = pairs.every((p, i) => i % 2 === 1 || p === 'B' || p === 'W');
             if (!onlyBW || !pairs.length) throw err;
@@ -1022,7 +1107,7 @@ class KatagoGtpSession {
         const slotColor = mv && (mv.color === 'white' || mv.color === 'black') ? mv.color : null;
         if (!slotColor) throw new Error('着法缺颜色');
         if (mv.type === 'pass') {
-            await this.command(`play ${slotToGtpColor(slotColor)} pass`);
+            await this.play(slotColor, null, null, mv);
             return;
         }
         if (mv.type === 'swap') {
@@ -1034,7 +1119,7 @@ class KatagoGtpSession {
             return;
         }
         if (mv.type === 'move') {
-            await this.play(slotColor, mv.row, mv.col);
+            await this.play(slotColor, mv.row, mv.col, mv);
             return;
         }
         throw new Error(`不支持的着法类型 ${mv.type}`);
@@ -1054,7 +1139,8 @@ class KatagoGtpSession {
             await this.command('kata-raw-nn 0', { timeoutMs: 180000 });
             this._nnPrimedForSize = size;
         } catch (err) {
-            if (this.dead || !this.proc) throw err;
+            // 新版罗斯 GTP 一定支持此命令，并会校验 30 通道输出。
+            if (this.gameId === 'rus-weiqi' || this.dead || !this.proc) throw err;
             // 无该命令则留给首着 genmove
         }
     }
@@ -1066,7 +1152,22 @@ class KatagoGtpSession {
         return toGtpVertex(e.row, e.col, boardWidth, boardHeight);
     }
 
-    async play(slot, row, col) {
+    async setSymmetryAxis(axis, verify = false) {
+        if (!Number.isInteger(axis) || axis < 0 || axis > 6) {
+            throw new Error(`无效的对称围棋变换编号：${axis}`);
+        }
+        await this.command(`set_symmetry_axis ${axis}`);
+        if (verify && String(await this.command('get_symmetry_axis')).trim() !== String(axis)) {
+            throw new Error(`对称围棋引擎回读的变换编号与服务端不一致（应为 ${axis}）`);
+        }
+    }
+
+    async play(slot, row, col, opts) {
+        if (this.gameId === 'symmetry-weiqi') {
+            if (opts?.isCurrent && !opts.isCurrent()) return;
+            await this.setSymmetryAxis(opts?.symmetryAxis);
+            if (opts?.isCurrent && !opts.isCurrent()) return;
+        }
         const color = slotToGtpColor(slot);
         if (row == null && col == null) {
             await this.command(`play ${color} pass`);
@@ -1128,6 +1229,8 @@ class KatagoGtpSession {
                 await this.command(`kata-set-param ${name} 0`);
             }
             if (!canSearch()) return false;
+            if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts.symmetryAxis);
+            if (!canSearch()) return false;
             const raw = await this.command(`kata-search ${slotToGtpColor(slot)}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
             return canSearch() && /^pass$/i.test(String(raw).trim());
         } finally {
@@ -1145,6 +1248,8 @@ class KatagoGtpSession {
         if (!isCurrent()) return null;
         await this.restorePendingTemperatures(isCurrent);
         if (!isCurrent()) return null;
+        if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts?.symmetryAxis);
+        if (!isCurrent()) return null;
         let raw = await this.command(`genmove ${color}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
         if (opts && opts.confirmPass && /^pass$/i.test(String(raw).trim()) && isCurrent()) {
             try {
@@ -1154,6 +1259,8 @@ class KatagoGtpSession {
                     if (!isCurrent()) return null;
                     await this.command(`kata-set-param ${name} 0`);
                 }
+                if (!isCurrent()) return null;
+                if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts.symmetryAxis);
                 if (!isCurrent()) return null;
                 raw = await this.command(`genmove ${color}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
             } catch (err) {
@@ -1461,7 +1568,7 @@ async function takeIdleSession(id) {
         // cfg / 二进制在进程活着的时候被改过（换引擎、调 cfg）：老进程仍按旧配置跑，
         // 症状是「配置明明改了却没生效」——直接作废重开，并留一行日志
         if (session && nowStamp != null && session.filesStamp != null && session.filesStamp !== nowStamp) {
-            console.warn(`[katago:${id}] gtp.cfg 或引擎二进制已改动，作废池中的旧引擎进程（按新配置重开）`);
+            console.warn(`[katago:${id}] 配置、模型或引擎二进制已改动，将重启空闲引擎进程`);
             try { session.destroy(); } catch (_) { /* ignore */ }
             continue;
         }
@@ -1497,7 +1604,7 @@ async function spawnNewSession(id, opts) {
     spawnReservations += 1;
     const session = new KatagoGtpSession(id);
     try {
-        session.filesStamp = engineFilesStamp(id);   // 记下本进程是按哪份 cfg/二进制起来的
+        session.filesStamp = engineFilesStamp(id);
         await session.start(opts);
         await warmupSession(session, opts);
         session._fromPool = false;
@@ -1597,6 +1704,7 @@ module.exports = {
     KATAGO_BUSY_MESSAGE,
     KatagoBusyError,
     isKatagoBusyError,
+    isRusPolicyError,
     isKatagoAvailable,
     readConfigMaxVisits,
     canAcquireKatagoNow,

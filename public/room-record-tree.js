@@ -3,7 +3,8 @@
     'use strict';
     function create(ctx) {
         const state = ctx.pageState;
-        const movePoint = (move) => window.__qiTsumego ? window.QiTsumego.recordPoint(move) : window.QiRecordTree.movePoint(move);
+        const movePoint = (move) => window.__qiTsumego ? window.QiTsumego.recordPoint(move)
+            : ctx.recordMovePoint ? ctx.recordMovePoint(move) : window.QiRecordTree.movePoint(move);
         const canvas = document.getElementById('goBoard');
         const slider = document.getElementById('replaySlider');
         if (!canvas || !slider || typeof ctx.enterReplayMode !== 'function' || typeof ctx.setReplayStep !== 'function') return { handle() {} };
@@ -95,6 +96,8 @@
         const storageKey = 'qiRecordView_' + ctx.roomId + '_' + ctx.gameType;
         const stride = ctx.recordReplayStride || 1;
         const recordStep = () => Math.floor((Number(slider.value) || 0) / stride);
+        const variationEditor = ctx.recordVariationEditor;
+        let editorUi = null;
         const addButton = document.createElement('button');
         addButton.type = 'button'; addButton.className = 'ctrl-btn'; addButton.id = 'addRecordVariationBtn';
         addButton.textContent = '添加分支'; addButton.hidden = true;
@@ -113,7 +116,17 @@
             addButton.hidden = !ended;
             addButton.disabled = busy || !!state.tryPlayMode;
             addButton.textContent = editing ? '结束添加' : '添加分支';
-            passButton.hidden = !editing || !String(ctx.gameType || '').endsWith('weiqi');
+            if (variationEditor) {
+                // 棋种可暂存输入，直到当前分支起点的着法完整后再提交。
+                const step = recordStep();
+                const parentId = step === 0 ? 0 : path[step - 1];
+                const editKey = tree && editing && !busy && !state.tryPlayMode && parentId !== undefined
+                    ? `${version}/${parentId}` : null;
+                editorUi = variationEditor.update(editKey);
+                passButton.hidden = !editorUi?.passLabel;
+                if (editorUi?.passLabel && passButton.textContent !== editorUi.passLabel)
+                    passButton.textContent = editorUi.passLabel;
+            } else passButton.hidden = !editing || !String(ctx.gameType || '').endsWith('weiqi');
             passButton.disabled = busy;
         }
         function beginEditing() {
@@ -133,6 +146,12 @@
             if (!tree || busy || !editing) return;
             const step = recordStep();
             const parentId = step === 0 ? 0 : path[step - 1];
+            if (variationEditor) {
+                syncButton();
+                if (!editorUi) return;
+                move = variationEditor.select(move);
+                if (!move) { refresh(); return; }
+            }
             busy = true; source = null; syncButton(); refresh();
             ctx.getWs().send(JSON.stringify({ type: 'addRecordVariation', parentId, move, recordTreeVersion: version }));
         }
@@ -228,6 +247,7 @@
                 : side === 'player2' || side === 2 ? slotColor('player2') : null);
         }
         function nextColor() {
+            if (editorUi?.color) return editorUi.color;
             if (window.__qiTsumego && ctx.gameType === 'sync-weiqi') return firstStoneColor();
             const step = recordStep();
             const parent = tree && tree.nodes[step === 0 ? 0 : path[step - 1]];

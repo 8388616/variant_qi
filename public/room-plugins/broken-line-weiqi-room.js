@@ -71,6 +71,7 @@ window.RoomPlugins['broken-line-weiqi'] = {
             replayStep: 0,
             replayTotalSteps: 0,
             showMoveNumbers: false,
+            stoneShape: 'round',
             moveLog: [],
             tryPlayMode: false,
             tryPlayBaseStep: 0,
@@ -428,7 +429,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             const cell = ps.CELL_SIZE;
             let lw = 1.5;
             if (useView && invZ > 0 && invZ < 1) lw = Math.max(0.5, 28 / n * invZ);
-            ctx.strokeStyle = '#3a281c';
+            ctx.strokeStyle = QiSquareWeiqiCanvas.GRID_LINE_COLOR;
             ctx.lineWidth = lw;
             const xOf = (c) => pad + c * cell;
             const yOf = (r) => pad + (n - 1 - r) * cell;   // 与标准格线一致：第 0 行画在最下面
@@ -493,9 +494,9 @@ const BOARD_MARK_CHAR_LIST = (() => {
             if (lowerLastMoveMarker) {
                 d.lastMoveMarkersLower(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, stoneRadius, ps.BOARD_SIZE);
             }
-            d.stonesBlackWhite(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ);
+            d.stonesBlackWhite(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ, ps.stoneShape);
             if (!lowerLastMoveMarker) {
-                d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
+                d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE, ps.stoneShape);
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
@@ -971,6 +972,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ps.waitingScoreConfirm = false;
             };
         }
+        QiSquareWeiqiCanvas.bindStoneShapeSelect(ps, drawBoardCore);
         connectWebSocket(handleMessage);
         })();
     }

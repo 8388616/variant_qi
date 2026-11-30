@@ -3148,6 +3148,62 @@
  */
 (function (global) {
     const DEFAULT_CANVAS_SIZE = 600;
+    const GRID_LINE_COLOR = '#3a281c';
+    const FOUR_LOBED_VALLEY = 0.55;
+    const fourLobedCurves = (() => {
+        // 每瓣外缘为圆弧，两侧平滑接入凹口，再绕中心旋转四次。
+        const outer = 0.94;
+        const center = 0.57;
+        const radius = outer - center;
+        const handle = 4 / 3 * radius * Math.tan(Math.PI / 16);
+        const peak = center + radius * Math.SQRT1_2;
+        const diagonalHandle = handle * Math.SQRT1_2;
+        let lobe = [
+            [0.31, -FOUR_LOBED_VALLEY, 0.23, -outer, center, -outer],
+            [center + handle, -outer, peak - diagonalHandle, -peak - diagonalHandle, peak, -peak],
+            [peak + diagonalHandle, -peak + diagonalHandle, outer, -center - handle, outer, -center],
+            [outer, -0.23, FOUR_LOBED_VALLEY, -0.31, FOUR_LOBED_VALLEY, 0]
+        ];
+        const curves = [];
+        for (let quarter = 0; quarter < 4; quarter++) {
+            curves.push(...lobe);
+            lobe = lobe.map(([x1, y1, x2, y2, x3, y3]) => [-y1, x1, -y2, x2, -y3, x3]);
+        }
+        return curves;
+    })();
+
+    function traceStoneOutline(ctx, x, y, radius, shape) {
+        if (shape !== 'four-lobed') {
+            ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            return;
+        }
+        ctx.moveTo(x, y - radius * FOUR_LOBED_VALLEY);
+        for (const [x1, y1, x2, y2, x3, y3] of fourLobedCurves) {
+            ctx.bezierCurveTo(x + radius * x1, y + radius * y1,
+                x + radius * x2, y + radius * y2, x + radius * x3, y + radius * y3);
+        }
+        ctx.closePath();
+    }
+
+    function bindStoneShapeSelect(pageState, redraw) {
+        const label = document.getElementById('showNumbersCheck')?.closest('label');
+        if (!label) return;
+        const group = document.createElement('span');
+        group.className = 'stone-shape-controls';
+        const select = document.createElement('select');
+        select.id = 'stoneShapeSelect';
+        select.className = 'board-size-select';
+        select.setAttribute('aria-label', '棋子形状');
+        select.add(new Option('圆形', 'round'));
+        select.add(new Option('四瓣形', 'four-lobed'));
+        select.value = pageState.stoneShape;
+        select.addEventListener('change', () => {
+            pageState.stoneShape = select.value;
+            redraw();
+        });
+        label.before(group);
+        group.append(label, select);
+    }
 
     function getStarPoints(boardSize) {
         const stars = [];
@@ -3502,7 +3558,7 @@
 
         grid(ctx, boardSize, padding, cellSize, canvasSize, strokeInvScale) {
             const cs = canvasSize != null ? canvasSize : DEFAULT_CANVAS_SIZE;
-            ctx.strokeStyle = '#3a281c';
+            ctx.strokeStyle = GRID_LINE_COLOR;
             let lw = 1.5;
             if (strokeInvScale != null && strokeInvScale > 0 && strokeInvScale < 1)
                 lw = Math.max(0.5, 28 / boardSize * strokeInvScale);
@@ -3568,9 +3624,10 @@
             }
         },
 
-        stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale) {
+        stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale, stoneShape) {
             const shInv = shadowInvScale != null && shadowInvScale > 0 ? shadowInvScale : 1;
             const glossOffset = 3 * shInv;
+            const fourLobed = stoneShape === 'four-lobed';
             for (let r = 0; r < boardSize; r++) {
                 for (let c = 0; c < boardSize; c++) {
                     const val = board[r][c];
@@ -3580,20 +3637,20 @@
                     const radius = stoneRadius;
                     ctx.save();
                     ctx.shadowBlur = 6 * shInv;
-                    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                    ctx.shadowColor = fourLobed ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.5)';
                     ctx.shadowOffsetY = 2 * shInv;
                     const grad = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
                     if (val === 1) {
                         grad.addColorStop(0, '#444');
                         grad.addColorStop(0.6, '#222');
-                        grad.addColorStop(1, '#111');
+                        grad.addColorStop(1, fourLobed ? '#191919' : '#111');
                     } else {
                         grad.addColorStop(0, '#fff');
                         grad.addColorStop(0.5, '#eee');
-                        grad.addColorStop(1, '#aaa');
+                        grad.addColorStop(1, fourLobed ? '#b7b7b7' : '#aaa');
                     }
                     ctx.beginPath();
-                    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+                    traceStoneOutline(ctx, x, y, radius, stoneShape);
                     ctx.fillStyle = grad;
                     ctx.fill();
                     ctx.restore();
@@ -3608,18 +3665,36 @@
         },
 
         /** 直角三角形最后落子标记（棋子之上） */
-        lastMoveMarkersUpper(ctx, lastMoveMarkers, padding, cellSize, markLen, boardSize) {
+        lastMoveMarkersUpper(ctx, lastMoveMarkers, padding, cellSize, markLen, boardSize, stoneShape) {
+            // 四瓣形在横纵轴上内收，最后一手的标记随轮廓缩进。
+            const size = stoneShape === 'four-lobed' ? Math.min(markLen, cellSize * 0.44 * FOUR_LOBED_VALLEY) : markLen;
             for (let { row, col, color } of lastMoveMarkers) {
                 const x = padding + col * cellSize;
                 const y = padding + (boardSize - 1 - row) * cellSize;
                 ctx.beginPath();
                 ctx.moveTo(x, y);
-                ctx.lineTo(x + markLen, y);
-                ctx.lineTo(x, y + markLen);
+                ctx.lineTo(x + size, y);
+                ctx.lineTo(x, y + size);
                 ctx.closePath();
                 ctx.fillStyle = color === 2 ? '#222' : '#fff';
                 ctx.fill();
             }
+        },
+
+        syncPendingMoveRing(ctx, board, point, color, padding, cellSize, boardSize) {
+            if (!Number.isInteger(point?.row) || !Number.isInteger(point?.col)
+                || board[point.row]?.[point.col] !== 0) return;
+            const x = padding + point.col * cellSize;
+            const y = padding + (boardSize - 1 - point.row) * cellSize;
+            ctx.save();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = color === 1 ? '#111111' : '#f8f8f8';
+            ctx.shadowBlur = 6;
+            ctx.shadowColor = 'rgba(0,0,0,0.35)';
+            ctx.beginPath();
+            ctx.arc(x, y, cellSize * 0.4, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
         },
 
         userBoardMarks(ctx, userBoardMarksMap, boardSize, padding, cellSize, isVisibleAt, opts) {
@@ -3748,7 +3823,7 @@
                 ctx.globalAlpha = 0.45;
                 if (cellVal === 1 || cellVal === 2) {
                     ctx.beginPath();
-                    ctx.arc(x, y, cellSize * 0.44, 0, 2 * Math.PI);
+                    traceStoneOutline(ctx, x, y, cellSize * 0.44, ps?.stoneShape);
                     ctx.fillStyle = cellVal === 1 ? '#222' : '#fff';
                     ctx.fill();
                 } else if (cellVal === -1 && RT) {
@@ -3781,7 +3856,8 @@
             ctx.globalAlpha = 0.45;
             const bsHover = (board && board.length) || 19;
             ctx.beginPath();
-            ctx.arc(padding + hoverCol * cellSize, padding + (bsHover - 1 - hoverRow) * cellSize, cellSize * 0.44, 0, 2 * Math.PI);
+            traceStoneOutline(ctx, padding + hoverCol * cellSize, padding + (bsHover - 1 - hoverRow) * cellSize,
+                cellSize * 0.44, ps?.stoneShape);
             const hoverColor = tryPlayMode
                 ? (tryPlayCurrentPlayer === 1 ? '#222' : '#fff')
                 : (mySlot === 'player1' ? '#222' : '#fff');
@@ -4511,6 +4587,8 @@
 
     const QiSquareWeiqiCanvas = {
         DEFAULT_CANVAS_SIZE,
+        GRID_LINE_COLOR,
+        bindStoneShapeSelect,
         getStarPoints,
         initBoardArray,
         deepCopyBoard,
@@ -5058,9 +5136,9 @@
             if (lowerLastMoveMarker) {
                 d.lastMoveMarkersLower(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, stoneRadius, ps.BOARD_SIZE);
             }
-            d.stonesBlackWhite(dom.ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ);
+            d.stonesBlackWhite(dom.ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ, ps.stoneShape);
             if (!lowerLastMoveMarker) {
-                d.lastMoveMarkersUpper(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
+                d.lastMoveMarkersUpper(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE, ps.stoneShape);
             }
             // 子层标记只在「直播最新盘面且非形势判断」时画（回放/试下/编辑看到的是过去或临时局面）
             d.userBoardMarks(dom.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,

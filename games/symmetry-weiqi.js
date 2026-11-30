@@ -237,9 +237,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     tryPlaceStone(boardBefore, row, col, playerVal) {
-        return squareWeiqiRules.tryPlaceStoneNLiberty(
-            boardBefore, row, col, playerVal, this.boardSize, (b) => this.copyBoard(b), 1
-        );
+        return this.tryPlaceSymmetryStone(boardBefore, row, col, playerVal, this.symmetryAxis);
     }
 
     /**
@@ -270,8 +268,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     tryPlaceSymmetryStone(boardBefore, row, col, playerVal, axis) {
-        if (row < 0 || row >= this.boardSize || col < 0 || col >= this.boardSize) return null;
-        if (boardBefore[row][col] !== 0) return null;
+        if (!Number.isInteger(row) || !Number.isInteger(col) || boardBefore[row]?.[col] !== 0) return null;
         const board = this.copyBoard(boardBefore);
         const mp = this.getSymmetryPoint(row, col, axis);
         board[row][col] = playerVal;
@@ -306,6 +303,73 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
+    }
+
+    // GTP 的行号从下往上，而公共 GTP 适配器按引擎内部的上起行索引传坐标。
+    katagoCoordOf(row, col) { return { row: this.boardSize - 1 - row, col }; }
+
+    katagoIndexAt(row, col) { return this.katagoCoordOf(row, col); }
+
+    getKatagoSymmetryAxis(axis = this.symmetryAxis) {
+        // set_symmetry_axis 的 0..6 与 SYMMETRY_TYPES 的顺序一致。
+        return SYMMETRY_TYPES.indexOf(axis);
+    }
+
+    applyKatagoMove(slot, row, col) {
+        const playerVal = slot === 'player1' ? 1 : 2;
+        const board = this.tryPlaceStone(this.board, row, col, playerVal);
+        if (!board) return false;
+        const key = this.boardToString(board);
+        if (this.historyBoardSet.has(key)) return false;
+        this.commitSymmetryMove(slot, row, col, board, key);
+        return true;
+    }
+
+    commitSymmetryMove(slot, row, col, newBoard, newBoardStr) {
+        const playerVal = slot === 'player1' ? 1 : 2;
+        this.historyBoards.push(this.copyBoard(newBoard));
+        this.historyBoardSet.add(newBoardStr);
+        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+        this.moveHistory.push(slot);
+        this.moveCoords.push({ type: 'move', player: slot, row, col, symmetryAxis: this.symmetryAxis });
+        this.board = newBoard;
+
+        const markers = [{ row, col, color: playerVal }];
+        const sym = this.getSymmetryPoint(row, col, this.symmetryAxis);
+        if (!(sym.row === row && sym.col === col) && newBoard[sym.row][sym.col] === playerVal) {
+            markers.push({ row: sym.row, col: sym.col, color: playerVal });
+        }
+        this.lastMoveMarkers = markers;
+
+        this.historySymmetryAxis.push(this.symmetryAxis);
+        const nextHandNumber = this.historyBoards.length + 1;
+        this.symmetryAxis = this.getNextSymmetryAxis(nextHandNumber);
+
+        this.currentPlayer = 3 - this.currentPlayer;
+        this.passCounter = 0;
+        this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
+        this._syncClockAfterTurnChange();
+    }
+
+    _resolvePass(slot, onDoublePass) {
+        this.historyBoards.push(this.copyBoard(this.board));
+        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+        this.moveHistory.push(slot);
+        this.moveCoords.push({ type: 'pass', player: slot, symmetryAxis: this.symmetryAxis });
+
+        this.historySymmetryAxis.push(this.symmetryAxis);
+        const nextHandPass = this.historyBoards.length + 1;
+        this.symmetryAxis = this.getNextSymmetryAxis(nextHandPass);
+
+        this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
+        this.passCounter++;
+        this.lastMoveMarkers = [];
+        this.broadcast({ type: 'broadcast', action: 'pass', ...this.getState() });
+        this._syncClockAfterTurnChange();
+        if (this.passCounter >= 2) {
+            this.passCounter = 0;
+            onDoublePass();
+        }
     }
 
     getState()
@@ -383,10 +447,6 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
                 }
                 if (!this._drainClockBeforeMove(slot)) return;
                 const { row, col } = msg;
-                if (row < 0 || row >= this.boardSize || col < 0 || col >= this.boardSize) return;
-                if (this.board[row][col] !== 0) {
-                    return;
-                }
                 const playerVal = this.currentPlayer === 1 ? 1 : 2;
                 const newBoard = this.tryPlaceSymmetryStone(this.board, row, col, playerVal, this.symmetryAxis);
                 if (!newBoard) return;
@@ -397,28 +457,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
                     return;
                 }
 
-                this.historyBoards.push(this.copyBoard(newBoard));
-                this.historyBoardSet.add(newBoardStr);
-                this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
-                this.moveHistory.push(slot);
-                this.moveCoords.push({ type: 'move', player: slot, row, col, symmetryAxis: this.symmetryAxis });
-                this.board = newBoard;
-
-                const markers = [{ row, col, color: playerVal }];
-                const sym = this.getSymmetryPoint(row, col, this.symmetryAxis);
-                if (!(sym.row === row && sym.col === col) && newBoard[sym.row][sym.col] === playerVal) {
-                    markers.push({ row: sym.row, col: sym.col, color: playerVal });
-                }
-                this.lastMoveMarkers = markers;
-
-                this.historySymmetryAxis.push(this.symmetryAxis);
-                const nextHandNumber = this.historyBoards.length + 1;
-                this.symmetryAxis = this.getNextSymmetryAxis(nextHandNumber);
-
-                this.currentPlayer = 3 - this.currentPlayer;
-                this.passCounter = 0;
-                this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
-                this._syncClockAfterTurnChange();
+                this.commitSymmetryMove(slot, row, col, newBoard, newBoardStr);
                 break;
 
             case 'pass':
@@ -429,22 +468,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
                     return;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;
-                this.historyBoards.push(this.copyBoard(this.board));
-                this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
-                this.moveHistory.push(slot);
-                this.moveCoords.push({ type: 'pass', player: slot });
-
-                this.historySymmetryAxis.push(this.symmetryAxis);
-                const nextHandPass = this.historyBoards.length + 1;
-                this.symmetryAxis = this.getNextSymmetryAxis(nextHandPass);
-
-                this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
-                this.passCounter++;
-                this.lastMoveMarkers = [];
-                this.broadcast({ type: 'broadcast', action: 'pass', ...this.getState() });
-                this._syncClockAfterTurnChange();
-                if (this.passCounter >= 2) {
-                    this.passCounter = 0;
+                this._resolvePass(slot, () => {
                     const blackPlayer = room.getPlayerBySlot('player1');
                     const whitePlayer = room.getPlayerBySlot('player2');
                     if (blackPlayer && whitePlayer) {
@@ -453,7 +477,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
                         this.gameOver = true;
                         this.broadcast({ type: 'broadcast', action: 'endAgreed', ...this.getState() });
                     }
-                }
+                });
                 break;
 
             case 'requestUndo':
@@ -585,10 +609,11 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
                 this.symmetryAxis = this.historySymmetryAxis.pop();
             this.currentPlayer = 3 - this.currentPlayer;
         }
-        if (this.historyBoards.length == 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+        if (this.historyBoards.length === 0)
+            this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
+        this.passCounter = this.moveCoords.at(-1)?.type === 'pass' && this.moveCoords.at(-2)?.type !== 'pass' ? 1 : 0;
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
         this._syncClockAfterTurnChange();
     }
@@ -775,7 +800,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
                 this.historyBoards.push(this.copyBoard(this.board));
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                 this.moveHistory.push(slot);
-                this.moveCoords.push({ type: 'pass', player: slot });
+                this.moveCoords.push({ type: 'pass', player: slot, symmetryAxis: this.symmetryAxis });
 
                 this.historySymmetryAxis.push(this.symmetryAxis);
                 const nextHandP = this.historyBoards.length + 1;

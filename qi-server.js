@@ -725,7 +725,8 @@ Express.get('/qi/tsumego-host.js', (request, response) => sendPublicFile(respons
 Express.get('/qi/tsumego-host.css', (request, response) => sendPublicFile(response, 'tsumego-host.css'));
 Express.get('/qi/tsumego-view', (request, response) => {
     const games = gameCatalog.games.filter((g) => g.enabled && g.category !== '其它').map((g) => g.id);
-    const game = games.includes(request.query.game) ? request.query.game : 'weiqi';
+    const requestedGame = gameCatalog.normalizeGameId(request.query.game);
+    const game = games.includes(requestedGame) ? requestedGame : 'weiqi';
     const injection = '<script>window.__qiTsumego=true;window.__qiTsumegoGameIds=' + JSON.stringify(games) + ';window.__qiRoomRoute=' + JSON.stringify({ gameType: game, roomId: '' }) +
         ';</script><link rel="stylesheet" href="/qi/tsumego.css"><script src="/qi/tsumego-rules/' + game +
         '.js"></script><script src="/qi/tsumego.js"></script>';

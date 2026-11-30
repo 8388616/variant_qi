@@ -264,6 +264,13 @@ body.qi-room .edit-checkbox {
     color: var(--qi-room-muted);
 }
 
+body.qi-room .stone-shape-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+}
+
 /* display 显式设置会覆盖 HTML hidden 属性的 display:none：hidden 时强制隐藏 */
 body.qi-room .show-numbers-label[hidden],
 body.qi-room .edit-checkbox[hidden],

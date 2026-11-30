@@ -15,22 +15,23 @@
             { id: 'che-style-weiqi', name: '车式围棋', randomLevel: 0, path: 'che-style-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '隔空紧气。' },
             { id: 'global-liberty-weiqi', name: '全气围棋', randomLevel: 0, path: 'global-liberty-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '全盘供气。' },
             { id: 'weight-weiqi', name: '权重围棋', randomLevel: 2, path: 'weight-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '棋盘上每个点的价值不同。' },
-			{ id: 'broken-line-weiqi', name: '断线围棋', randomLevel: 2, path: 'broken-line-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘上随机切断一些连线。' },
+			{ id: 'broken-line-weiqi', name: '断线围棋', randomLevel: 2, path: 'broken-line-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '棋盘上随机切断一些连线。' },
 	        { id: 'hole-weiqi', name: '洞围棋', randomLevel: 2, path: 'hole-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '棋盘上破了一些洞。' },
             { id: 'bridge-weiqi', name: '桥围棋', randomLevel: 2, path: 'bridge-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '棋盘上建了一些桥。' },
             { id: 'neutral-stone-weiqi', name: '中立子围棋', randomLevel: 2, path: 'neutral-stone-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘上有一些中立的棋子。' },
-			{ id: 'mirror-weiqi', name: '镜子围棋', randomLevel: 2, path: 'mirror-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '落子后会经过镜子反射在多处落子。' },
+			{ id: 'mirror-weiqi', name: '镜子围棋', randomLevel: 2, path: 'mirror-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '落子后会经过镜子反射在多处落子。' },
+            { id: 'directed-weiqi', name: '有向围棋', randomLevel: 2, path: 'directed-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘上有一些单向箭头。' },
 			{ id: 'greedy-weiqi', name: '贪吃围棋', randomLevel: 0, path: 'greedy-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '有提必提。' },
             { id: 'capture-weiqi', name: '吃子围棋', randomLevel: 0, path: 'capture-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '吃子即赢。' },
-			{ id: 'sharp-edge-evasion-weiqi', name: '避锋围棋', randomLevel: 0, path: 'sharp-edge-evasion-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '不能下在前一手旁边。' },
+			{ id: 'skip-adjacency-weiqi', name: '隔邻围棋', randomLevel: 0, path: 'skip-adjacency-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '不能下在前一手旁边。' },
 			{ id: 'travel-expense-weiqi', name: '路费围棋', randomLevel: 0, path: 'travel-expense-weiqi', enabled: false, recommended: false, category: '围棋/占地', intro: '距离前一手越远成本越高。' },
             { id: 'reversi-weiqi', name: '翻转围棋', randomLevel: 0, path: 'reversi-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '提子时翻转成己方棋子。' },
             { id: 'torus-fill-weiqi', name: '环面填满围棋', randomLevel: 0, path: 'torus-fill-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '环面棋盘，围住即填满。' },
 			{ id: 'ukrainian-weiqi', name: '乌克兰围棋', randomLevel: 0, path: 'ukrainian-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '一次下三颗子。' },
             { id: 'russian-weiqi', name: '俄罗斯围棋', randomLevel: 4, path: 'russian-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋子是俄罗斯方块的形状。' },
-            { id: 'rus-weiqi', name: '罗斯围棋', randomLevel: 0, path: 'rus-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '一次下三颗子，其中有一颗是对方的。' },
+            { id: 'rus-weiqi', name: '罗斯围棋', randomLevel: 0, path: 'rus-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '一次下三颗子，其中有一颗是对方的。' },
 			{ id: 'compound-stone-weiqi', name: '复合子围棋', randomLevel: 0, path: 'compound-stone-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '可落单子或复合子。' },
-            { id: 'symmetry-weiqi', name: '对称围棋', randomLevel: 4, path: 'symmetry-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '落子时会同时在对称位置落子。' },
+            { id: 'symmetry-weiqi', name: '对称围棋', randomLevel: 4, path: 'symmetry-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '落子时会同时在对称位置落子。' },
             { id: 'magnetism-weiqi', name: '磁性围棋', randomLevel: 0, path: 'magnetism-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '落子时会吸引或排斥附近的棋子。' },
 			{ id: 'rotation-weiqi', name: '旋转围棋', randomLevel: 0, path: 'rotation-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '落子后周围的棋子顺时针转一格。' },
 		    { id: 'translocation-weiqi', name: '易位围棋', randomLevel: 0, path: 'translocation-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '可以交换棋子的位置。' },
@@ -38,7 +39,8 @@
             { id: 'drift-weiqi', name: '漂移围棋', randomLevel: 0, path: 'drift-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '下着下着，棋盘漂移了。' },
             { id: 'instability-weiqi', name: '不稳定围棋', randomLevel: 0, path: 'instability-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋子落下后还会消失。' },
 			{ id: 'nogrid-weiqi', name: '无格线围棋', randomLevel: 0, path: 'nogrid-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘忘记画格线了。' },
-            { id: 'sync-weiqi', name: '同步围棋', randomLevel: 3, path: 'sync-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '双方同步落子。' },
+			{ id: 'coin-weiqi', name: '硬币围棋', randomLevel: 0, path: 'coin-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘又忘记画格线了。' },
+			{ id: 'sync-weiqi', name: '同步围棋', randomLevel: 3, path: 'sync-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '双方同步落子。' },
             { id: 'fog-weiqi', name: '迷雾围棋', randomLevel: 3, path: 'fog-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘上笼罩着迷雾。' },
             { id: 'invisible-stone-weiqi', name: '隐身子围棋', randomLevel: 3, path: 'invisible-stone-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '每第3手棋会隐身。' },
             { id: 'radar-weiqi', name: '雷达围棋', randomLevel: 3, path: 'radar-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '看不到对方的棋子，只能感知到距离。' },
@@ -46,12 +48,11 @@
             { id: 'twisted-space-weiqi', name: '扭曲空间围棋', randomLevel: 2, path: 'twisted-space-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋盘空间极度扭曲。' },
             { id: 'front-back-weiqi', name: '正反面围棋', randomLevel: 0, path: 'front-back-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '正反面一起下。' },
             { id: 'auction-weiqi', name: '竞叫围棋', randomLevel: 0, path: 'auction-weiqi', enabled: false, recommended: false, category: '围棋/占地', intro: '超级博弈论游戏，谁叫的分高谁下。' },
-            { id: 'continuous-weiqi', name: '连续围棋', randomLevel: 0, path: 'continuous-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '' },
             { id: 'bury-mine-weiqi', name: '埋雷围棋', randomLevel: 3, path: 'bury-mine-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '埋雷。' },
             { id: 'minesweeper-weiqi', name: '扫雷围棋', randomLevel: 4, path: 'minesweeper-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '一边下棋一边扫雷。' },
             { id: 'sudoku-weiqi', name: '数独围棋', randomLevel: 0, path: 'sudoku-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '一边下棋一边做数独。' },
             { id: 'real-time-weiqi', name: 'RealTime围棋', randomLevel: 0, path: 'real-time-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '拼手速。' },
-            { id: 'point-integration-weiqi', name: '点数积分围棋', randomLevel: 0, path: 'point-integration-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '点数积分。' },
+            { id: 'point-integration-weiqi', name: '点数积分围棋', randomLevel: 0, path: 'point-integration-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '点数积分。' },
             { id: 'fotte-weiqi', name: '先一各二围棋', randomLevel: 0, path: 'fotte-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '先一各二。' },
 			{ id: 'duo-quadricolour-weiqi', name: '双人四色围棋', randomLevel: 0, path: 'duo-quadricolour-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '' },
             { id: 'shizi-weiqi', name: '十子围棋', randomLevel: 0, path: 'shizi-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '连成十子即胜。' },
@@ -70,6 +71,7 @@
             { id: 'random-instability-wuziqi', name: '随机不稳定五子棋', randomLevel: 4, path: 'random-instability-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '每个棋子都有随机寿命。' },
             { id: 'match-wuziqi', name: '消除五子棋', randomLevel: 0, path: 'match-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '' },
             { id: 'drift-wuziqi', name: '漂移五子棋', randomLevel: 0, path: 'drift-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '' },
+            { id: 'sync-wuziqi', name: '同步五子棋', randomLevel: 3, path: 'sync-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '双方同步落子。' },
             { id: 'square-diagonal-four', name: '方斜四棋', randomLevel: 0, path: 'square-diagonal-four', enabled: true, recommended: true, category: '五子棋/成型', intro: '方四胜斜四负。' },
             { id: 'random-colour-wuziqi', name: '随机色五子棋', randomLevel: 4, path: 'random-colour-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '棋子颜色随机。' },
             { id: 'wuziqi', name: '五子棋', randomLevel: 0, path: 'wuziqi', enabled: true, recommended: true, category: '五子棋/成型', intro: '普通的五子棋有什么好玩的。' },
@@ -126,7 +128,7 @@
             { id: 'schulte-grid', name: '舒尔特方格', randomLevel: 0, path: 'schulte-grid', enabled: true, recommended: false, category: '其它', intro: '打谱练习。' },
             { id: 'versus-schulte-grid', name: '对战舒尔特方格', randomLevel: 0, path: 'versus-schulte-grid', enabled: true, recommended: false, category: '其它', intro: '打谱练习。' },
             { id: 'guess-number', name: '猜数字', randomLevel: 0, path: 'guess-number', enabled: true, recommended: false, category: '其它', intro: '' },
-            { id: 'dfw', name: 'DFW', randomLevel: 0, path: 'dfw', enabled: true, recommended: false, category: '其它', intro: '三对三城市桌游。占地收租、沿途布置事件，争夺队伍财富。' },
+            { id: 'dfw', name: 'DFW', randomLevel: 0, path: 'dfw', enabled: true, recommended: false, category: '其它', intro: '测试页面，无意义。' },
 		];
     const subGameNames = {
         'cylinder-weiqi': '柱面围棋',
@@ -141,8 +143,13 @@
         'custom-weiqi-triangle': '自定义围棋（三角）', 'custom-weiqi-snub': '自定义围棋（扭棱四角）',
         'custom-weiqi-cairo': '自定义围棋（开罗五角）', 'custom-weiqi-floret': '自定义围棋（花形五角）', 'custom-weiqi-hexagon': '自定义围棋（六角）'
     };
+    // 兼容旧棋谱和死活题链接。棋类目录始终使用当前 ID。
+    function normalizeGameId(id) {
+        return id === 'sharp-edge-evasion-weiqi' ? 'skip-adjacency-weiqi' : id;
+    }
     const catalog = { games, categories: ['围棋/占地', '五子棋/成型', '象棋/杀王', '不围棋/封锁', '国际跳棋/全歼', '跳达棋/到达', '结子棋/成型', '贯棋/连接', '其它'],
-        getGameName(id) { return subGameNames[id] || games.find(game => game.id === id)?.name || id; }
+        normalizeGameId,
+        getGameName(id) { return subGameNames[id] || games.find(game => game.id === normalizeGameId(id))?.name || id; }
     };
     if (typeof module === 'object' && module.exports) module.exports = catalog;
     else global.QiGameCatalog = catalog;

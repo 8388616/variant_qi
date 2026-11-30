@@ -158,17 +158,52 @@ async function writeMatch(database, record) {
 }
 
 async function readUserRatings(userId) {
-    const [overall, games] = await Promise.all([
+    const [overall, games, matches] = await Promise.all([
         pool.query('SELECT rating,rated_games,highest_rating,updated_at FROM user_ratings WHERE user_id=$1', [userId]),
-        pool.query('SELECT sub_game_id,rating,rated_games,highest_rating,updated_at FROM user_game_ratings WHERE user_id=$1 ORDER BY rating DESC,sub_game_id', [userId])
+        pool.query('SELECT sub_game_id,rating,rated_games,highest_rating,updated_at FROM user_game_ratings WHERE user_id=$1 ORDER BY rating DESC,sub_game_id', [userId]),
+        pool.query(`SELECT sub_game_id, COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE won IS TRUE) AS wins,
+                    COUNT(*) FILTER (WHERE won IS FALSE) AS losses
+            FROM (
+                SELECT COALESCE(NULLIF(sub_game_id, ''), game_type) AS sub_game_id,
+                    CASE
+                        WHEN winner_slot = 'draw' OR winner_id = -1 THEN NULL
+                        WHEN winner_slot = 'player1' THEN player1_id IS NOT DISTINCT FROM $1
+                        WHEN winner_slot = 'player2' THEN player2_id IS NOT DISTINCT FROM $1
+                        WHEN winner_id IS NOT NULL THEN winner_id = $1
+                        WHEN winner_role = player1_role AND winner_role IS DISTINCT FROM player2_role
+                            THEN player1_id IS NOT DISTINCT FROM $1
+                        WHEN winner_role = player2_role AND winner_role IS DISTINCT FROM player1_role
+                            THEN player2_id IS NOT DISTINCT FROM $1
+                    END AS won
+                FROM match_records
+                WHERE status = 'finished' AND is_local IS NOT TRUE
+                    AND (player1_id = $1 OR player2_id = $1)
+                    AND player1_id IS DISTINCT FROM player2_id
+            ) AS played
+            GROUP BY sub_game_id`, [userId])
     ]);
+    const totals = { total: 0, wins: 0, losses: 0 };
+    const matchStatsByGame = new Map();
+    for (const row of matches.rows) {
+        const stats = { total: Number(row.total), wins: Number(row.wins), losses: Number(row.losses) };
+        matchStatsByGame.set(row.sub_game_id, stats);
+        totals.total += stats.total;
+        totals.wins += stats.wins;
+        totals.losses += stats.losses;
+    }
     const format = row => ({ ...row, rating: Number(row.rating), highest_rating: Number(row.highest_rating), rank: rankOf(row.rating) });
     const initial = initialRating(userId);
     return {
         overall: overall.rows[0] ? format(overall.rows[0]) : {
             rating: initial, highest_rating: initial, rated_games: 0, updated_at: null, rank: rankOf(initial)
         },
-        games: games.rows.map(row => ({ ...format(row), game_name: gameCatalog.getGameName(row.sub_game_id) }))
+        match_stats: totals,
+        games: games.rows.map(row => ({
+            ...format(row),
+            game_name: gameCatalog.getGameName(row.sub_game_id),
+            match_stats: matchStatsByGame.get(row.sub_game_id) || { total: 0, wins: 0, losses: 0 }
+        }))
     };
 }
 

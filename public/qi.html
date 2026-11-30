@@ -1395,7 +1395,11 @@
                     return;
                 }
             }
-            const gameId = data && data.gameId;
+            const gameId = QiGameCatalog.normalizeGameId(data && data.gameId);
+            if (isSgf && gameId === 'directed-weiqi') {
+                qiAlert('SGF 无法保存单向线的位置和方向，请导入 JSON 棋谱。');
+                return;
+            }
             if (!gameId || typeof gameId !== 'string') {
                 qiAlert('无法识别棋类或该棋类未开放');
                 return;

@@ -67,6 +67,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
                 this._stopClockTicker();
                 this.gameOver = true;
                 this.winner = winnerSlot;
+                this.clearPending();
                 this.setTimeLossResultText(lostSlot);
                 this.broadcast({
                     type: 'broadcast',
@@ -103,6 +104,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
             : { timed: false };
         this.tcNego = null;
         this.matchStarted = true;
+        if (!this.historyBoards.length) this.historyBoards.push(this.copyBoard(this.board));
         const now = Date.now();
         this.tcClock = valid.timed ? qiMatchTimeControl.createSyncClock(this.tcSettings, now) : null;
         if (this.tcClock && this.tcClock.timed) {
@@ -138,6 +140,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
             this._stopClockTicker();
             this.gameOver = true;
             this.winner = r.winnerSlot;
+            this.clearPending();
             this.setTimeLossResultText(r.lostSlot);
             this.broadcast({
                 type: 'broadcast',
@@ -160,11 +163,13 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
 
     onResignResolved(resignSlot) {
         this.recordResultText = resignSlot === 'player1' ? '白中盘胜' : '黑中盘胜';
+        this.clearPending();
         this._stopClockTicker();
     }
 
     onDrawResolved() {
         this.recordResultText = '和棋';
+        this.clearPending();
         this._stopClockTicker();
     }
 
@@ -320,6 +325,13 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
         });
     }
 
+    markersFromMoves(board, blackMove, whiteMove) {
+        const markers = [];
+        if (blackMove && board[blackMove.row]?.[blackMove.col] === 1) markers.push({ ...blackMove, color: 1 });
+        if (whiteMove && board[whiteMove.row]?.[whiteMove.col] === 2) markers.push({ ...whiteMove, color: 2 });
+        return markers;
+    }
+
     resolveTurn() {
         const blackMove = this.pendingBlack?.move || null;
         const whiteMove = this.pendingWhite?.move || null;
@@ -328,8 +340,9 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
 
         if (blackPass && whitePass) {
             this.pushMoveCoord(null, null, true, true, true);
-            this.broadcastTurnResolved();
+            this.lastMoveMarkers = [];
             this.clearPending();
+            this.broadcastTurnResolved();
             const blackPlayer = this.room.getPlayerBySlot('player1');
             const whitePlayer = this.room.getPlayerBySlot('player2');
             if (blackPlayer && whitePlayer) {
@@ -354,8 +367,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
             success = false;
         } else {
             finalBoard = newBoard;
-            if (blackMove && !blackPass) lastMarkers.push({ row: blackMove.row, col: blackMove.col, color: 1 });
-            if (whiteMove && !whitePass) lastMarkers.push({ row: whiteMove.row, col: whiteMove.col, color: 2 });
+            lastMarkers = this.markersFromMoves(finalBoard, blackMove, whiteMove);
             success = true;
         }
 
@@ -379,6 +391,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
     clearPending() {
         this.pendingBlack = null;
         this.pendingWhite = null;
+        this.currentPlayer = 1;
     }
 
     broadcastTurnResolved() {
@@ -407,7 +420,8 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
             board: this.board,
             holes: this.holesArrayFromBoard(),
             numberOfHands: this.numberOfHands,
-            currentPlayer: 1,
+            currentPlayer: this.currentPlayer,
+            submitted: { player1: !!this.pendingBlack, player2: !!this.pendingWhite },
             lastMoveMarkers: this.lastMoveMarkers,
             moveCoords: this.moveCoords,
             gameOver: this.gameOver,
@@ -433,19 +447,39 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
     getStateForClient(ws) {
         const base = this.getState();
         const slot = this.room.getSlotByWs(ws);
-        let mySyncPending = null;
-        if (slot === 'player1' && this.pendingBlack) {
-            if (this.pendingBlack.pass) mySyncPending = { pass: true };
-            else if (this.pendingBlack.move) mySyncPending = { row: this.pendingBlack.move.row, col: this.pendingBlack.move.col };
-        } else if (slot === 'player2' && this.pendingWhite) {
-            if (this.pendingWhite.pass) mySyncPending = { pass: true };
-            else if (this.pendingWhite.move) mySyncPending = { row: this.pendingWhite.move.row, col: this.pendingWhite.move.col };
-        }
-        return { ...base, mySyncPending };
+        const choice = pending => pending?.pass ? { pass: true } : pending?.move ?? null;
+        const mine = slot === 'player1' ? this.pendingBlack : slot === 'player2' ? this.pendingWhite : null;
+        const local = !!this.room.localPlay && ws?.localPlay === this.room.localPlay;
+        return { ...base, mySyncPending: choice(mine), localSyncPending: local ? choice(this.pendingBlack) : null };
     }
 
     sendState(ws) {
         ws.send(JSON.stringify({ type: 'gameState', ...this.getStateForClient(ws) }));
+    }
+
+    submitChoice(ws, slot, choice, round) {
+        if (!slot) return;
+        if (this.gameOver || this.pendingScore || (slot === 'player1' ? this.pendingBlack : this.pendingWhite)
+            || (round != null && round !== this.moveCoords.length + 1)) {
+            this.sendState(ws);
+            return;
+        }
+        if (!this._syncTimeGateAllowsPlay(slot, ws)) return;
+        if (!choice.pass) {
+            const { row, col } = choice.move;
+            if (!Number.isInteger(row) || !Number.isInteger(col) || this.board[row]?.[col] !== 0) {
+                ws.send(JSON.stringify({ type: 'error', message: '请在空点落子。' }));
+                return;
+            }
+        }
+        if (!this._commitSyncSideIfTimed(slot).ok) return;
+        if (slot === 'player1') this.pendingBlack = choice;
+        else this.pendingWhite = choice;
+        if (this.pendingBlack && this.pendingWhite) this.resolveTurn();
+        else {
+            if (this.room.localPlay) this.currentPlayer = this.pendingBlack ? 2 : 1;
+            this.sendState(ws);
+        }
     }
 
     startScoreCounting(requester, opponent) {
@@ -624,6 +658,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
 
             if (blackPass && whitePass) {
                 this.pushMoveCoord(null, null, true, true, true);
+                this.lastMoveMarkers = [];
                 this.clearPending();
                 break;
             }
@@ -641,8 +676,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
                 success = false;
             } else {
                 finalBoard = newBoard;
-                if (blackMove && !blackPass) lastMarkers.push({ row: blackMove.row, col: blackMove.col, color: 1 });
-                if (whiteMove && !whitePass) lastMarkers.push({ row: whiteMove.row, col: whiteMove.col, color: 2 });
+                lastMarkers = this.markersFromMoves(finalBoard, blackMove, whiteMove);
                 success = true;
             }
 
@@ -706,7 +740,14 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
         while (this.moveCoords.length > 0 && !this.moveCoords[this.moveCoords.length - 1].applied) {
             this.moveCoords.pop();
         }
-        if (this.historyBoards.length <= 1) return;
+        if (this.historyBoards.length <= 1) {
+            if (this.pendingBlack || this.pendingWhite) {
+                this.clearPending();
+                this._openNextSyncWindowIfTimed();
+                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
+            }
+            return;
+        }
         const popped = this.historyBoards.pop();
         this.historyBoardSet.delete(this.boardToString(popped));
         if (this.moveCoords.length > 0) this.moveCoords.pop();
@@ -760,46 +801,18 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
                 break;
 
             case 'move':
-                if (this.gameOver || !slot) return;
-                if (!this._syncTimeGateAllowsPlay(slot, ws)) return;
-                if (slot === 'player1' && this.pendingBlack) return;
-                if (slot === 'player2' && this.pendingWhite) return;
-                { const { row, col } = msg;
-                if (row < 0 || row >= this.boardSize || col < 0 || col >= this.boardSize) return;
-                if (this.board[row][col] !== 0) return;
-                if (!this._commitSyncSideIfTimed(slot).ok) return;
-                const moveData = { move: { row, col } };
-                if (slot === 'player1') this.pendingBlack = moveData;
-                else this.pendingWhite = moveData;
-                const opponent = slot === 'player1' ? room.getPlayerBySlot('player2') : room.getPlayerBySlot('player1');
-                if (opponent) {
-                    opponent.send(JSON.stringify({ type: 'pendingUpdate', player: slot, move: true, pass: false }));
-                }
-                if (this.pendingBlack && this.pendingWhite) this.resolveTurn();
-                }
+                this.submitChoice(ws, slot, { move: { row: msg.row, col: msg.col } }, msg.round);
                 break;
 
             case 'pass':
-                if (this.gameOver || !slot) return;
-                if (!this._syncTimeGateAllowsPlay(slot, ws)) return;
-                if (slot === 'player1' && this.pendingBlack) return;
-                if (slot === 'player2' && this.pendingWhite) return;
-                if (!this._commitSyncSideIfTimed(slot).ok) return;
-                if (slot === 'player1') this.pendingBlack = { pass: true };
-                else this.pendingWhite = { pass: true };
-                { const passOpponent = slot === 'player1' ? room.getPlayerBySlot('player2') : room.getPlayerBySlot('player1');
-                if (passOpponent) {
-                    passOpponent.send(JSON.stringify({ type: 'pendingUpdate', player: slot, move: false, pass: true }));
-                }
-                if (this.pendingBlack && this.pendingWhite) this.resolveTurn();
-                }
+                this.submitChoice(ws, slot, { pass: true }, msg.round);
                 break;
 
             case 'requestUndo':
                 if (!slot || this.gameOver) return;
                 { const undoOpponent = room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1');
                 if (!undoOpponent) {
-                    if (this.historyBoards.length > 1) this.undoOneStep();
+                    this.undoOneStep();
                 } else {
                     this.pendingUndo = { requester: ws, opponent: undoOpponent };
                     undoOpponent.send(JSON.stringify({ type: 'undoRequest' }));
@@ -856,6 +869,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
                 if (!this.pendingScore || (ws !== this.pendingScore.requester && ws !== this.pendingScore.opponent)) break;
                 if (!msg.accept) {
                     if (this.tcClock && this.tcClock.timed) qiMatchTimeControl.setPaused(this.tcClock, false);
+                    if (!this.pendingBlack && !this.pendingWhite) this._openNextSyncWindowIfTimed();
                     this.broadcast({ type: 'scoreRejected' });
                     this.pendingScore = null;
                     this.scoreProposalData = null;
@@ -866,6 +880,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
                     const { lead } = this.scoreProposalData;
                     this.gameOver = true;
                     this.winner = lead > 0 ? 'player1' : (lead < 0 ? 'player2' : 'draw');
+                    this.clearPending();
                     this.setScoreResultTextByLead(lead);
                     this.broadcast({ type: 'scoreAgreed', winner: this.winner, lead });
                     this.pendingScore = null;

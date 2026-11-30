@@ -2,7 +2,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['sync-weiqi'] = {
     shell: {
         "title": "同步围棋",
-        "rulesHtml": "基本规则同围棋，贴目与路数规则与标准围棋一致。<br /><br />每回合双方同时落子（或虚着），同时亮出。<br />• 若落子位置不同，则按围棋规则同时生效并提子。<br />• 若双方落在同一空点，该点变为洞。洞不可落子、不提供气<br />• 若双方落子后局面与历史中某一成功局面全同（含洞位置），则本回合两手均无效，双方所选点均变为洞。<br /><br />双方连续虚着时对局结束。",
+        "rulesHtml": "基本规则同围棋。<br /><br />每回合双方同时落子，同时亮出。<br />• 若落子位置不同，则同时生效。<br />• 若双方落在同一空点，该点变为洞，不可落子、不提供气。<br />• 若双方落子后局面与历史中某一成功局面全同，则本回合两手均无效，双方所选点均变为洞。<br /><br />双方连续虚着时对局结束。<br /><br />",
         "defaultKomiText": "黑贴白3.25点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
@@ -90,6 +90,8 @@ const ps = {
             hoverCol: -1,
             isHoverValid: false,
             mySyncPending: null,
+            localSyncPending: null,
+            syncRound: 1,
             syncAwaitingOpponent: false,
             myPreviewMarker: null
         };
@@ -253,27 +255,18 @@ const scoreTitle = document.getElementById('scoreTitle');
                 finalBoard = applyFailedTurnHolesClient(curBoard, blackMove, whiteMove, n);
             } else {
                 finalBoard = nb;
-                if (blackMove && !blackPass) markers.push({ row: blackMove.row, col: blackMove.col, color: 1 });
-                if (whiteMove && !whitePass) markers.push({ row: whiteMove.row, col: whiteMove.col, color: 2 });
+                if (blackMove && finalBoard[blackMove.row]?.[blackMove.col] === 1) markers.push({ ...blackMove, color: 1 });
+                if (whiteMove && finalBoard[whiteMove.row]?.[whiteMove.col] === 2) markers.push({ ...whiteMove, color: 2 });
                 applied = true;
             }
             if (applied) histSet.add(boardToStringSync(finalBoard));
             return { board: finalBoard, markers, applied, gameEnd: false };
         }
 
-        function buildSyncMoveLog(coords) {
-            const log = [];
-            for (const t of coords || []) {
-                if (!t || !t.applied) continue;
-                if (!t.blackPass && t.black) log.push({ row: t.black.row, col: t.black.col });
-                if (!t.whitePass && t.white) log.push({ row: t.white.row, col: t.white.col });
-            }
-            return log;
-        }
-
-        function rebuildSyncLiveReplay(moveCoords) {
+        function rebuildSyncLiveReplay(moveCoords, openingBoard) {
             const n = ps.BOARD_SIZE;
-            let cur = QiSquareWeiqiCanvas.initBoardArray(n);
+            const opening = openingBoard || ps.liveOpeningBoard;
+            let cur = opening?.length === n ? QiSquareWeiqiCanvas.deepCopyBoard(opening) : QiSquareWeiqiCanvas.initBoardArray(n);
             const histSet = new Set([boardToStringSync(cur)]);
             const liveReplayBoards = [QiSquareWeiqiCanvas.deepCopyBoard(cur)];
             const liveReplayMarkers = [[]];
@@ -296,6 +289,17 @@ const scoreTitle = document.getElementById('scoreTitle');
                 boardBefore, row, col, playerVal, ps.BOARD_SIZE,
                 (b) => QiSquareWeiqiCanvas.deepCopyBoard(b), 1
             );
+        }
+
+        function pendingPreview() {
+            if (!ps.mySlot || ps.gameOver || ps.replayMode || ps.tryPlayMode
+                || ps.liveViewStep < ps.liveReplayBoards.length - 1) return null;
+            if (ps.localPlay && ps.localSyncPending && !ps.localSyncPending.pass)
+                return { ...ps.localSyncPending, color: 1 };
+            const point = ps.mySyncPending || ps.myPreviewMarker
+                || (ps.isMyTurn && ps.isHoverValid && mobileTwoStepPlacing()
+                    ? { row: ps.hoverRow, col: ps.hoverCol } : null);
+            return point && { ...point, color: ps.mySlot === 'player1' ? 1 : 2 };
         }
 
         function holeDrawBoard() {
@@ -321,18 +325,25 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (!lowerLastMoveMarker) {
                 d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
             }
+            const preview = pendingPreview();
             function isUserBoardMarkVisibleAt(br, bc) {
                 if (ps.showEstimateActive) return false;
                 if (br < 0 || br >= ps.BOARD_SIZE || bc < 0 || bc >= ps.BOARD_SIZE) return false;
                 if (ps.board[br][bc] !== 0) return false;
-                const hollow = ps.myPreviewMarker;
-                if (hollow && hollow.row === br && hollow.col === bc) return false;
+                if (preview?.row === br && preview.col === bc) return false;
                 return true;
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
             if (ps.showMoveNumbers && typeof computeStoneNumbers === 'function') {
-                const nums = computeStoneNumbers();
+                const nums = ps.tryPlayMode ? computeStoneNumbers() : QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
+                if (!ps.tryPlayMode) {
+                    const marks = ps.replayMode ? ps.replayMarkers : ps.liveReplayMarkers;
+                    const step = ps.replayMode ? ps.replayStep : ps.liveViewStep;
+                    for (let i = 1; i <= step; i++) {
+                        for (const { row, col } of marks[i] || []) nums[row][col] = i;
+                    }
+                }
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
             d.hoverPreviewStone(ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
@@ -347,33 +358,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 editModeEnabled: !!ps.editModeEnabled,
                 editTool: ps.editTool
             });
-            if (
-                ps.myPreviewMarker
-                && Number.isInteger(ps.myPreviewMarker.row)
-                && Number.isInteger(ps.myPreviewMarker.col)
-                && (ps.mySlot === 'player1' || ps.mySlot === 'player2')
-            ) {
-                const rr = ps.myPreviewMarker.row;
-                const cc = ps.myPreviewMarker.col;
-                if (
-                    rr >= 0 && rr < ps.BOARD_SIZE
-                    && cc >= 0 && cc < ps.BOARD_SIZE
-                    && ps.board[rr][cc] === 0
-                ) {
-                    const x = ps.PADDING + cc * cellSize;
-                    const y = ps.PADDING + (ps.BOARD_SIZE - 1 - rr) * cellSize;
-                    const r = cellSize * 0.4;
-                    ctx.save();
-                    ctx.lineWidth = 1.5;
-                    ctx.strokeStyle = ps.mySlot === 'player1' ? '#111111' : '#f8f8f8';
-                    ctx.shadowBlur = 6;
-                    ctx.shadowColor = 'rgba(0,0,0,0.35)';
-                    ctx.beginPath();
-                    ctx.arc(x, y, r, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.restore();
-                }
-            }
+            if (preview) d.syncPendingMoveRing(ctx, ps.board, preview, preview.color, ps.PADDING, cellSize, ps.BOARD_SIZE);
             if (ps.showEstimateActive && ps.cachedLiveBoard && ps.cachedTerritory) {
                 d.estimateOverlay(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, ps.cachedLiveBoard, ps.cachedTerritory);
             }
@@ -412,9 +397,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             isMouseDevice,
             tryPlaceStone: syncTryPlaceStone,
             drawBoard: holeDrawBoard,
-            rebuildLiveReplayFromMoveCoords(coords) {
-                rebuildSyncLiveReplay(coords);
-            },
+            rebuildLiveReplayFromMoveCoords: rebuildSyncLiveReplay,
             enterReplayMode(data) {
                 const n = ps.BOARD_SIZE;
                 let cur = QiSquareWeiqiCanvas.initBoardArray(n);
@@ -479,14 +462,11 @@ const scoreTitle = document.getElementById('scoreTitle');
             tryPlayMove,
             setTryPlayStep,
             updateTryPlayDisplay,
-            applyLiveViewBoard,
-            updateLiveReplayPanelUI,
             setLiveViewStep,
             connectWebSocket,
             initBoardArray,
             updateBoardGeometry,
             syncState: syncStateBase,
-            commitMove: commitMoveBase,
             getClosestIntersection,
             canvasCoordsFromClient,
             applyUserBoardMark,
@@ -502,7 +482,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             const browsingLive = ps.liveReplayBoards.length > 0 && ps.liveViewStep < total;
             if (browsingLive) {
                 if (ps.liveViewStep === 0) turnDisplay.innerText = '初始局面';
-                else turnDisplay.innerText = `第${ps.liveViewStep}手`;
+                else turnDisplay.innerText = `第${ps.liveViewStep}回合`;
                 drawBoard();
                 return;
             }
@@ -514,50 +494,38 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (ps.waitingScoreConfirm) {
                 turnDisplay.innerText = '等待数点确认';
             } else if (!ps.matchStarted) {
-                const bothSelected = !!(ps.slots && ps.slots.player1 && ps.slots.player2);
                 turnDisplay.innerText = QiWeiqiSquarePageRuntime.waitingSeatTurnText(ps.slots, ps.mySlot);
-            } else if (!ps.mySlot) {
-                turnDisplay.innerText = `第${Math.max(1, ps.numberOfHands)}手`;
-            } else if (ps.numberOfHands <= 1) {
-                turnDisplay.innerText = '初始局面';
+            } else if (ps.mySyncPending || ps.syncAwaitingOpponent) {
+                turnDisplay.innerText = '已提交，等待对方';
             } else {
-                turnDisplay.innerText = `第${ps.numberOfHands}手`;
+                const side = ps.localPlay && ps.mySlot ? (ps.mySlot === 'player1' ? ' · 黑方落子' : ' · 白方落子') : '';
+                turnDisplay.innerText = `第${ps.syncRound}回合${side}`;
             }
             drawBoard();
         }
 
-        function applySyncTurnUi(state) {
-            if (state && Object.prototype.hasOwnProperty.call(state, 'mySyncPending')) {
-                ps.mySyncPending = state.mySyncPending;
-            }
-            if (
-                ps.mySyncPending
-                && Number.isInteger(ps.mySyncPending.row)
-                && Number.isInteger(ps.mySyncPending.col)
-            ) {
-                ps.myPreviewMarker = { row: ps.mySyncPending.row, col: ps.mySyncPending.col };
-            }
+        function applySyncTurnUi() {
             const browsingLive = !ps.replayMode && ps.liveReplayBoards.length > 0
                 && ps.liveViewStep < Math.max(0, ps.liveReplayBoards.length - 1);
-            const pendingServer = !!(ps.mySyncPending && (
-                ps.mySyncPending.pass === true
-                || (Number.isInteger(ps.mySyncPending.row) && Number.isInteger(ps.mySyncPending.col))
-            ));
             ps.isMyTurn = !!(ps.mySlot && !ps.gameOver && !browsingLive && !ps.waitingScoreConfirm
-                && ps.matchStarted && !pendingServer && !ps.syncAwaitingOpponent);
-            if (state.moveCoords) ps.moveLog = buildSyncMoveLog(state.moveCoords);
+                && ps.matchStarted && !ps.replayMode && !ps.mySyncPending && !ps.syncAwaitingOpponent);
             if (ps.showEstimateActive) showEstimate();
             else renderSyncTurn();
         }
 
         function syncStateFull(state) {
+            if (state.submitted && !state.submitted[ps.mySlot]) ps.mySyncPending = null;
+            if (state.submitted && !state.submitted.player1) ps.localSyncPending = null;
+            if (Object.hasOwn(state, 'mySyncPending')) ps.mySyncPending = state.mySyncPending;
+            if (Object.hasOwn(state, 'localSyncPending')) ps.localSyncPending = state.localSyncPending;
+            if (state.moveCoords) ps.syncRound = state.moveCoords.length + 1;
             if (state.board) {
                 ps.board = QiSquareWeiqiCanvas.deepCopyBoard(state.board);
             }
             syncStateBase(state);
             ps.syncAwaitingOpponent = false;
             ps.myPreviewMarker = null;
-            applySyncTurnUi(state);
+            applySyncTurnUi();
         }
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
@@ -569,7 +537,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             enterTryPlay,
             setTryPlayStep,
             setReplayStep,
-            setLiveViewStep,
+            setLiveViewStep(step) {
+                setLiveViewStep(step);
+                applySyncTurnUi();
+            },
             getWs: () => ps.ws,
             getBoardSize: () => ps.BOARD_SIZE,
             setBoardSize: (n) => { ps.BOARD_SIZE = n; },
@@ -614,6 +585,7 @@ syncState: syncStateFull,
                 else if (ps.clearEditModeUi) ps.clearEditModeUi();
                 ps.syncAwaitingOpponent = false;
                 ps.mySyncPending = null;
+                ps.localSyncPending = null;
                 ps.myPreviewMarker = null;
             },
             standardWeiqiMatchTime,
@@ -621,24 +593,20 @@ syncState: syncStateFull,
         });
 
         function commitMove(row, col) {
-            if (ps.gameOver) return false;
-            if (!ps.isMyTurn) return false;
-            if (ps.board[row][col] !== 0) return false;
-            ps.myPreviewMarker = { row, col };
-            const ok = commitMoveBase(row, col);
-            if (ok) {
-                ps.syncAwaitingOpponent = true;
-                ps.isMyTurn = false;
-                renderSyncTurn();
-            }
-            return ok;
+            return ps.board[row]?.[col] === 0 && submitChoice('move', { row, col });
+        }
+
+        function submitChoice(type, point) {
+            if (!ps.isMyTurn || ps.ws?.readyState !== WebSocket.OPEN) return false;
+            ps.syncAwaitingOpponent = true;
+            ps.myPreviewMarker = point || null;
+            clearMobileMovePreview();
+            ps.ws.send(JSON.stringify({ type, ...point, round: ps.syncRound }));
+            applySyncTurnUi();
+            return true;
         }
 
         function handleMessage(msg) {
-            if (msg.type === 'pendingUpdate') {
-                renderSyncTurn();
-                return;
-            }
             if (msg.type === 'broadcast' && msg.action === 'turnResolved') {
                 const wasOver = ps.gameOver;
                 syncStateFull(msg);
@@ -654,23 +622,20 @@ syncState: syncStateFull,
                 scoreTitle.innerText = '官方数点（待确认）';
                 scoreBoard.innerText = `黑: ${Number(Number(msg.blackTotal).toFixed(2))}  白: ${Number(Number(msg.whiteTotal).toFixed(2))}`;
                 leadInfo.innerText = `黑${msg.lead >= 0 ? '+' : ''}${Number(msg.lead).toFixed(1)}点`;
-                applySyncTurnUi({});
+                applySyncTurnUi();
                 return;
             }
+            if (msg.type === 'error' || msg.type === 'colorAssigned') {
+                ps.syncAwaitingOpponent = false;
+                ps.myPreviewMarker = null;
+            }
             _weiqiBindings.handleMessage(msg);
-            applySyncTurnUi({});
+            if (msg.type !== 'clockUpdate') applySyncTurnUi();
         }
 
         const updateRadioStyles = _weiqiBindings.updateRadioStyles;
 
-        document.getElementById('passBtn').addEventListener('click', () => {
-            if (ps.mySlot && ps.isMyTurn && ps.matchStarted && !ps.gameOver && !ps.replayMode) {
-                ps.syncAwaitingOpponent = true;
-                ps.isMyTurn = false;
-                ps.myPreviewMarker = null;
-                renderSyncTurn();
-            }
-        }, true);
+        document.getElementById('passBtn').onclick = () => submitChoice('pass');
 
         let suppressCanvasClickAfterLongMark = false;
 
@@ -776,7 +741,6 @@ syncState: syncStateFull,
                     ps.hoverRow = row;
                     ps.hoverCol = col;
                     ps.isHoverValid = true;
-                    ps.myPreviewMarker = { row, col };
                     drawBoard();
                 }
                 return;

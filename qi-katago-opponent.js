@@ -12,6 +12,7 @@ const {
     acquireKatagoSession,
     releaseKatagoSession,
     isKatagoBusyError,
+    isRusPolicyError,
     isFixedTopologyEngine,
     KATAGO_BUSY_MESSAGE
 } = require('./katago-gtp');
@@ -187,6 +188,10 @@ function buildKatagoSetupOpts(self, board) {
         if (!Array.isArray(self.cellNumbers)) throw new Error('Twist-space cell numbers are missing');
         opts.cellNumbers = self.cellNumbers.map(row => row.slice());
     }
+    if (engineDirId(self) === 'broken-line-weiqi') {
+        if (!Array.isArray(self.brokenEdgeList)) throw new Error('Broken-edge topology is missing');
+        opts.brokenEdges = self.brokenEdgeList.map(edge => edge.slice());
+    }
     // 坐标系不同的棋盘（六角围棋：引擎是 4n−5×4n−4 的蜂窝细格，站点是显示网格）：
     // 由棋种给出双向换算，会话在 set_position/play/genmove 时套用
     if (typeof self.katagoCoordOf === 'function' && typeof self.katagoIndexAt === 'function') {
@@ -220,6 +225,11 @@ function buildKatagoSetupOpts(self, board) {
         }
         // 不 return：下面仍照常备好 opts.lastMove —— 重放成功时用不到它，重放失败退回快照同步时
         // 还靠它把引擎行棋方翻正（否则退回后轮到白会被引擎拒绝）。
+    }
+    if (typeof self.getKatagoSymmetryAxis === 'function') {
+        // 一手可能落两颗子并提子，对称围棋无法用「快照减掉末手」还原。
+        opts.symmetryAxis = self.getKatagoSymmetryAxis();
+        return opts;
     }
 
     // set_position 后引擎行棋方（presumedNextMovePla）恒为黑；当前轮到白（player2 座）时，
@@ -307,6 +317,7 @@ function buildReplayHistory(self) {
             console.warn(`[katago:${engineGameId(self)}] 着法表含无法重放的条目（type=${m && m.type}），本次仍用整盘快照同步`);
             return null;
         }
+        if (typeof self.getKatagoSymmetryAxis === 'function') e.symmetryAxis = self.getKatagoSymmetryAxis(m.symmetryAxis);
         entries.push(e);
     }
     return entries;
@@ -499,7 +510,7 @@ function prepareKatagoEngine(self, ws) {
                     try {
                         ws.send(JSON.stringify({
                             type: 'error',
-                            message: (err && err.message) || '电脑引擎启动失败。'
+                            message: engineFailureMessage(err) || err?.message || '电脑引擎启动失败。'
                         }));
                     } catch (_) { /* ignore */ }
                 }
@@ -516,9 +527,8 @@ function prepareKatagoEngine(self, ws) {
 
 /** 人机引擎失败：结束对局并停止继续拉起，避免反复 spawn 打满机器 */
 function abortVsComputerOnEngineFailure(self, ws, err) {
-    const msgText = isKatagoBusyError(err)
-        ? (err.message || KATAGO_BUSY_MESSAGE)
-        : '电脑引擎启动失败，已结束与电脑对战。';
+    const msgText = engineFailureMessage(err)
+        || '电脑引擎启动失败，已结束与电脑对战。';
     stopKatago(self);
     if (self.computerSlot || self.matchStarted) {
         self.computerSlot = null;
@@ -532,9 +542,17 @@ function abortVsComputerOnEngineFailure(self, ws, err) {
     }
 }
 
+function engineFailureMessage(err) {
+    if (isRusPolicyError(err)) return '罗斯围棋引擎无法读取 30 通道策略。请检查模型与引擎版本。';
+    return isKatagoBusyError(err)
+        ? (err.message || KATAGO_BUSY_MESSAGE)
+        : null;
+}
+
 function canRequestVsComputer(self, ws) {
     if (!supportsSquareWeiqiGtp(self)) return '该棋类暂不支持与电脑对战。';
     if (!self.katagoAvailable || !isKatagoAvailable(engineDirId(self))) return '该棋类暂不支持与电脑对战。';
+    if (engineGameId(self) === 'rus-weiqi' && self.boardSize > 19) return '罗斯围棋的电脑对战最多支持 19 路。';
     if (self.matchStarted || self.computerSlot || self.gameOver) return '对局已开始。';
     if (Array.isArray(self.moveHistory) && self.moveHistory.length > 0) return '对局已开始。';
     if (self.tcNego) return '请先完成限时协商。';
@@ -606,6 +624,7 @@ function applyComputerMove(self, row, col) {
     if (!self.computerSlot || self.gameOver) return false;
     const moveSlot = self.computerSlot;
     if (moveSlot !== seatToMove(self)) return false;
+    if (typeof self.applyKatagoMove === 'function') return self.applyKatagoMove(moveSlot, row, col);
     const playerVal = self.currentPlayer === 1 ? 1 : 2;
     // 提子判负类棋种（不围棋）：房间用 tryPlaceStoneResult 返回 { newBoard, capturedOpponent }；
     // 其余棋类走标准 tryPlaceStone（返回盘面或 null）
@@ -670,11 +689,19 @@ function applyComputerCompound(self, mv) {
     const moveSlot = self.computerSlot;
     if (moveSlot !== seatToMove(self)) return false;
     const playerVal = self.currentPlayer === 1 ? 1 : 2;
-    // 引擎 orient → 服务端 (rot, flip)：引擎 rot 可多圈（shape1-3 偏移 4、shape4 偏移 16）——取模 4
+    // 新版罗斯 GTP 使用形状内的朝向编号：orientation = rotation * 2 + flipped。
+    const rus = engineGameId(self) === 'rus-weiqi';
+    if (rus && (mv.orientIdx > 7 || self.lastUsedShapeByColor[playerVal] === mv.shapeIdx)) return false;
     const rot = (mv.orientIdx >> 1) % 4;
     const flipped = (mv.orientIdx & 1) === 1;
     const newBoard = self.tryPlaceShape(self.board, mv.shapeIdx, rot, flipped, mv.anchorRow, mv.anchorCol, playerVal);
     if (!newBoard) return false;
+    if (rus) {
+        const key = self.superKoKey(newBoard, self.shapeStateAfter(playerVal, mv.shapeIdx));
+        if (self.historyBoardSet.has(key)) return false;
+        self.commitCompoundMove(moveSlot, newBoard, mv.shapeIdx, rot, flipped, mv.anchorRow, mv.anchorCol);
+        return true;
+    }
     const newBoardStr = boardToString(self, newBoard);
     if (self.historyBoardSet && self.historyBoardSet.has(newBoardStr)) return false;
 
@@ -795,7 +822,9 @@ async function requestRatedEnd(self, ws) {
         const active = isCurrent;
         isCurrent = () => active() && gen === self._qiKatagoGen && self._qiKatago === session;
         // 查询实际行棋方，避免切换引擎行棋方而清掉禁全同历史。
-        const accepted = await session.canEndGame(colorOfSlot(turn), { isCurrent, canSearch: positionUnchanged });
+        const accepted = await session.canEndGame(colorOfSlot(turn), {
+            isCurrent, canSearch: positionUnchanged, symmetryAxis: self.getKatagoSymmetryAxis?.()
+        });
         if (!isCurrent()) return;
         if (!positionUnchanged()) {
             ws.send(JSON.stringify({ type: 'error', message: '局面已变化，请重新申请终局。' }));
@@ -814,7 +843,7 @@ async function requestRatedEnd(self, ws) {
     }
 }
 
-function startScoreVsComputer(self) {
+function startScoreVsComputer(self, rusPassEnd = false) {
     stopKatago(self);
     const human = humanWs(self);
     if (!human) {
@@ -824,7 +853,10 @@ function startScoreVsComputer(self) {
     }
     if (typeof self.startScoreCounting === 'function') {
         self.startScoreCounting(human, human);
-        if (self.pendingScore) self.pendingScore.singlePlayerConfirm = true;
+        if (self.pendingScore) {
+            self.pendingScore.singlePlayerConfirm = true;
+            if (rusPassEnd) self.pendingScore.rusPassEnd = true;
+        }
     } else {
         self.gameOver = true;
         self.broadcast({ type: 'broadcast', action: 'endAgreed', ...self.getState() });
@@ -853,6 +885,11 @@ function applyComputerPass(self) {
     if (!self.computerSlot || self.gameOver) return;
     const moveSlot = self.computerSlot;
     if (moveSlot !== seatToMove(self)) return;
+    if (engineGameId(self) === 'rus-weiqi') {
+        self.compoundPass(moveSlot, () => startScoreVsComputer(self, true));
+        if (!self.pendingScore) self._syncClockAfterTurnChange();
+        return;
+    }
     // 不允许虚着的棋种（不围棋）：棋盘走满 → 和棋；其它情况虚着 → 电脑判负
     if (typeof self.passIsIllegal === 'function' && self.passIsIllegal()) {
         if (typeof self.isBoardFull === 'function' && self.isBoardFull()) {
@@ -871,7 +908,7 @@ function applyComputerPass(self) {
     // 棋种自带虚着实现（先一各二围棋：虚着＝本回合剩下的一并虚掉、连两个「整回合虚着」才数点）：
     // 交给棋种自己走一遍——写历史/换手/判终局/广播都在它里面，别在这里另写一份规则。
     if (typeof self._resolvePass === 'function') {
-        self._resolvePass(moveSlot);
+        self._resolvePass(moveSlot, () => startScoreVsComputer(self));
         return;
     }
     if (Array.isArray(self.historyBoards)) self.historyBoards.push(copyBoard(self, self.board));
@@ -940,6 +977,8 @@ function flattenWeightsForEngine(self, weights, width, height) {
 async function verifyEngineState(self, session, gen, trigger) {
     if (!session || session.dead || typeof session.probeBoard !== 'function') return;
     if (gen !== self._qiKatagoGen || session !== self._qiKatago) return;
+    const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
+    const beforeProbe = symmetry ? self.moveCoords.length : null;
     const size = Number(self.boardSize);
     const width = Number(self.katagoBoardWidth) || size;
     const height = Number(self.katagoBoardHeight) || size;
@@ -951,6 +990,7 @@ async function verifyEngineState(self, session, gen, trigger) {
     }
     if (!probed) return;   // 不支持的引擎/特殊格棋盘：无法比对
     if (gen !== self._qiKatagoGen || session !== self._qiKatago || self.gameOver) return;
+    if (symmetry && beforeProbe !== self.moveCoords.length) return;
 
     // 站点盘面 = probed.stones 的比对：坐标系不同的棋盘（六角）要先把站点格换算成引擎格
     const coordOf = (typeof self.katagoCoordOf === 'function') ? self.katagoCoordOf.bind(self) : null;
@@ -998,6 +1038,10 @@ async function verifyEngineState(self, session, gen, trigger) {
     const reasons = [];
     if (stoneDiff) reasons.push(`棋盘有差异（${firstStoneDiff}）`);
     if (turnDiff) reasons.push(`行棋方 ${probed.nextPlayer}≠${expectPla}`);
+    if (probed.lastShapes && self.lastUsedShapeByColor
+        && [1, 2].some(color => probed.lastShapes[color] !== self.lastUsedShapeByColor[color])) {
+        reasons.push('双方上一手形状不同');
+    }
 
     // 引擎着法史手数（showboard 的 MoveNum = 引擎 BoardHistory::moveHistory.size()，即 set_position 之后
     // 引擎实际收到的着手数）：盘面与行棋方都「看着对」、手数却少了 = 引擎的禁全同/重复局面罚分历史丢了
@@ -1046,6 +1090,12 @@ async function verifyEngineState(self, session, gen, trigger) {
         self._qiKatagoBudgetProbedAt = moveCount;   // 仅供调试观察，不参与判断
     }
 
+    // 棋子一致不代表断线一致；纯文本回读拓扑，差异时用房间数据重建。
+    if (engineDirId(self) === 'broken-line-weiqi' && typeof session.verifyBrokenEdges === 'function') {
+        try { await session.verifyBrokenEdges(self.brokenEdgeList); }
+        catch (error) { reasons.push('断线校验失败：' + error.message); }
+        if (gen !== self._qiKatagoGen || session !== self._qiKatago) return;
+    }
     if (!reasons.length) return;
 
     console.warn(`[katago:${engineGameId(self)}] 引擎状态与服务端不一致（触发：${trigger}；`
@@ -1056,6 +1106,7 @@ async function verifyEngineState(self, session, gen, trigger) {
         await session.setupGame(buildKatagoSetupOpts(self, snap));
     } catch (err) {
         console.error('KataGo 自检后重同步失败', err && err.message ? err.message : err);
+        if (symmetry) session.destroy();
     }
 }
 
@@ -1089,6 +1140,7 @@ function maybeScheduleKatago(self) {
         const session = self._qiKatago;
         session.genMove(colorOfSlot(self.computerSlot), {
             confirmPass: self.aiLevel === 'novice',
+            symmetryAxis: self.getKatagoSymmetryAxis?.(),
             isCurrent: () => gen === self._qiKatagoGen && self._qiKatago === session
                 && !!humanWs(self) && humanWs(self).readyState === 1
         }).then((mv) => {
@@ -1136,6 +1188,16 @@ function maybeScheduleKatago(self) {
             if (gen !== self._qiKatagoGen || self.gameOver) return;
             if (!humanWs(self) || humanWs(self).readyState !== 1) {
                 stopKatago(self);
+                return;
+            }
+            if (engineGameId(self) === 'rus-weiqi' && isRusPolicyError(err)) {
+                session.destroy();
+                abortVsComputerOnEngineFailure(self, null, err);
+                return;
+            }
+            if (typeof self.getKatagoSymmetryAxis === 'function') {
+                session.destroy();
+                abortVsComputerOnEngineFailure(self, null, err);
                 return;
             }
             // 超时杀进程 / 引擎崩溃：结束人机，禁止落子后再拉起
@@ -1226,25 +1288,40 @@ async function ensureKatagoEngine(self, opts) {
             throw err;
         }
 
-        // 可能与人类落子并行：setup 后若盘面已变则重同步
+        const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
+        // 可能与人类落子并行：虚着也会改变对称变换和轮次，即使棋子位置没变也要重同步。
         for (let attempt = 0; attempt < 4; attempt++) {
             const snap = typeof self.copyBoard === 'function'
                 ? self.copyBoard(self.board)
                 : self.board.map((row) => row.slice());
             const snapKey = boardToString(self, snap);
-            await session.setupGame(buildKatagoSetupOpts(self, snap));
+            const syncOpts = buildKatagoSetupOpts(self, snap);
+            try {
+                await session.setupGame(syncOpts);
+                if (symmetry && gen === self._qiKatagoGen) await session.primeNn();
+            } catch (error) {
+                session.destroy();
+                throw error;
+            }
             if (gen !== self._qiKatagoGen) {
                 releaseSessionToPool(session);
                 return null;
             }
-            if (boardToString(self, self.board) === snapKey) break;
+            if (boardToString(self, self.board) === snapKey
+                && (!symmetry || (syncOpts.moveCount === self.moveCoords.length
+                    && syncOpts.symmetryAxis === self.getKatagoSymmetryAxis()))) break;
         }
 
         // 开局同步后再前向一次：把该路数首次推理从「电脑第一手」挪到这里
         // （若预热已是同路数则 primeNn 内部会跳过）
         try {
-            await session.primeNn();
-        } catch (_) { /* ignore */ }
+            if (!symmetry) await session.primeNn();
+        } catch (err) {
+            if (engineGameId(self) === 'rus-weiqi') {
+                session.destroy();
+                throw err;
+            }
+        }
         if (gen !== self._qiKatagoGen) {
             releaseSessionToPool(session);
             return null;
@@ -1287,7 +1364,7 @@ function startKatagoEngineInBackground(self, ws, opts) {
         }
         if (isKatagoBusyError(err)) notifyKatagoBusy(ws || humanWs(self), err);
         else if (ws) {
-            try { ws.send(JSON.stringify({ type: 'error', message: '电脑引擎启动失败。' })); } catch (_) { /* ignore */ }
+            try { ws.send(JSON.stringify({ type: 'error', message: engineFailureMessage(err) || '电脑引擎启动失败。' })); } catch (_) { /* ignore */ }
         }
     });
 }
@@ -1404,7 +1481,15 @@ function handleHumanPassVsComputer(self, ws, slot) {
     let scoring = false;
     // 棋种自带虚着实现（先一各二围棋：虚着＝本回合剩下的一并虚掉、连两个「整回合虚着」才数点）：
     // 交给棋种自己走一遍——写历史/换手/判终局/数点/广播都在它里面，别在这里另写一份规则。
-    if (typeof self._resolvePass === 'function') {
+    if (engineGameId(self) === 'rus-weiqi') {
+        self.compoundPass(slot, () => startScoreVsComputer(self, true));
+        if (self.pendingScore || self.gameOver) return;
+        self._syncClockAfterTurnChange();
+    } else if (typeof self.getKatagoSymmetryAxis === 'function') {
+        self._resolvePass(slot, () => { scoring = true; });
+        syncHumanSymmetryTurn(self, ws, self.moveCoords.at(-1), scoring);
+        return;
+    } else if (typeof self._resolvePass === 'function') {
         self._resolvePass(slot);
     } else {
         if (Array.isArray(self.historyBoards)) self.historyBoards.push(copyBoard(self, self.board));
@@ -1453,6 +1538,39 @@ function handleHumanPassVsComputer(self, ws, slot) {
     if (scoring) { startScoreVsComputer(self); return; }
     // 引擎未就绪：后台拉起；失败则结束人机
     startKatagoEngineInBackground(self, ws, { preferPrepared: true, abortMatchOnFail: true });
+}
+
+function syncHumanSymmetryTurn(self, ws, move, scoring = false) {
+    touchKatagoActivity(self);
+    const session = self._qiKatago;
+    if (!session || session.dead) {
+        if (scoring) startScoreVsComputer(self);
+        else startKatagoEngineInBackground(self, ws, { preferPrepared: true, abortMatchOnFail: true });
+        return;
+    }
+    const gen = self._qiKatagoGen;
+    const isCurrent = () => gen === self._qiKatagoGen && self._qiKatago === session;
+    self._qiKatagoBusy = true;
+    session.play(colorOfSlot(move.player), move.row ?? null, move.col ?? null,
+        { symmetryAxis: self.getKatagoSymmetryAxis(move.symmetryAxis), isCurrent })
+        .then(async () => {
+            if (!isCurrent()) return;
+            if (scoring) startScoreVsComputer(self);
+            else await verifyEngineState(self, session, gen, move.type === 'pass' ? '人类虚着' : '人类着法');
+        }).catch((err) => {
+            if (!isCurrent()) return;
+            console.error('对称围棋同步引擎着法失败', err);
+            session.destroy();
+            if (scoring) startScoreVsComputer(self);
+            else {
+                stopKatago(self);
+                startKatagoEngineInBackground(self, ws, { preferPrepared: false, abortMatchOnFail: true });
+            }
+        }).finally(() => {
+            if (!isCurrent()) return;
+            self._qiKatagoBusy = false;
+            maybeScheduleKatago(self);
+        });
 }
 
 /**
@@ -1627,13 +1745,16 @@ function install(self, gameId) {
                             stopKatago(this);
                         }
                     } else {
+                        const rusPassEnd = this.pendingScore.rusPassEnd;
                         const tc = getMatchTimeControl();
                         if (this.tcClock && this.tcClock.timed && tc) {
                             tc.setPaused(this.tcClock, false);
                         }
-                        this.broadcast({ type: 'scoreRejected' });
                         this.pendingScore = null;
                         this.scoreProposalData = null;
+                        // 罗斯引擎在第 4 手虚着后不能继续走。拒绝数点时退到真人最后一次虚着前。
+                        if (rusPassEnd) this.performUndo(seatToMove(this) === slot ? 2 : 1, ws);
+                        this.broadcast({ type: 'scoreRejected' });
                         maybeScheduleKatago(this);
                     }
                     return;
@@ -1665,6 +1786,16 @@ function install(self, gameId) {
                 if (typeof this.performUndo === 'function') this.performUndo(steps, ws);
                 if ((this.moveHistory || []).length >= beforeUndo) return;
                 if (rated) this._qiRatedUndoCount = (this._qiRatedUndoCount || 0) + 1;
+                if (typeof this.getKatagoSymmetryAxis === 'function') {
+                    const waking = this._qiKatagoWakePromise;
+                    stopKatago(this);
+                    const gen = this._qiKatagoGen;
+                    Promise.resolve(waking).catch(() => {}).then(() => {
+                        if (gen === this._qiKatagoGen)
+                            startKatagoEngineInBackground(this, ws, { preferPrepared: false, abortMatchOnFail: true });
+                    });
+                    return;
+                }
                 if (this._qiKatago && !this._qiKatago.dead) {
                     touchKatagoActivity(this);
                     // 作废进行中的 play/genmove 回调，避免悔棋后旧着法再写入引擎
@@ -1701,6 +1832,10 @@ function install(self, gameId) {
                 const handsBefore = (this.moveHistory && this.moveHistory.length) || 0;
                 if (origHM) origHM(ws, msg);
                 if (!(this.moveHistory && this.moveHistory.length > handsBefore)) return;
+                if (typeof this.getKatagoSymmetryAxis === 'function') {
+                    syncHumanSymmetryTurn(this, ws, this.moveCoords.at(-1));
+                    return;
+                }
                 touchKatagoActivity(this);
 
                 if (this._qiKatago && !this._qiKatago.dead) {

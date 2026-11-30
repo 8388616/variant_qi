@@ -459,37 +459,11 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
     /** 编辑棋盘后种「这一手局面」用的 key */
     superKoSeedKey() { return this.superKoKey(this.board, this.lastUsedShapeByColor); }
 
-    /** 悔棋删 key 用：按被撤那一手的着法条目 + 当时的形状快照，重建它记过的 key */
-    superKoKeyForUndo(board, coord, shapeBefore) {
-        const pre = shapeBefore || { 1: -1, 2: -1 };
-        const isSingle = coord && (coord.singleStone === true || (Array.isArray(coord.stones) && coord.stones.length === 1));
-        // 着法条目未必带 shapeIndex（russian/ukrainian 只记落点）→ 用落点反推形状
-        let shape = null;
-        if (coord && !isSingle) {
-            if (coord.shapeIndex != null) shape = coord.shapeIndex;
-            else if (Array.isArray(coord.stones)) {
-                const si = this.inferShapeIndexFromStones(coord.stones);
-                shape = si >= 0 ? si : null;
-            }
-        }
-        return this.superKoKey(board, this.shapeStateAfter(
-            coord && coord.player === 'player2' ? 2 : 1,
-            shape
-        ));
-    }
-
     performUndo(steps, requesterWs) {
         if (steps === 0 || steps > this.historyBoards.length) return;
+        const opening = this.openingBoard || Array.from({ length: this.boardSize }, () => Array(this.boardSize).fill(0));
         for (let i = 0; i < steps; i++) {
-            if (this.historyBoards.length > 0) {
-                const lastBoard = this.historyBoards[this.historyBoards.length - 1];
-                const lastCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                const lastShapeBefore = this.historyLastUsed.length > 0
-                    ? this.historyLastUsed[this.historyLastUsed.length - 1]
-                    : this.lastUsedShapeByColor;
-                this.historyBoardSet.delete(this.superKoKeyForUndo(lastBoard, lastCoord, lastShapeBefore));
-                this.historyBoards.pop();
-            }
+            this.historyBoards.pop();
             if (this.historyMarkers.length > 0) this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else this.lastMoveMarkers = [];
             if (this.historyLastUsed.length > 0) this.lastUsedShapeByColor = this.historyLastUsed.pop();
@@ -499,10 +473,15 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length === 0) {
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+            this.board = this.copyBoard(opening);
         } else {
             this.board = this.copyBoard(this.historyBoards[this.historyBoards.length - 1]);
         }
+        // 虚着可能重复记录同一个 key。按保留的历史重建，避免误删仍然有效的禁全同局面。
+        this.historyBoardSet = new Set([this.superKoKey(opening, { 1: -1, 2: -1 })]);
+        this.historyBoards.forEach((board, i) => {
+            this.historyBoardSet.add(this.superKoKey(board, this.historyLastUsed[i + 1] || this.lastUsedShapeByColor));
+        });
         this._syncPhaseFromMoveCoords();
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
         this._syncClockAfterTurnChange();
@@ -545,7 +524,28 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
         this.pendingScore = { requester, opponent, agreed: new Set() };
     }
 
-    compoundPass(slot) {
+    commitCompoundMove(slot, newBoard, shapeIndex, rotation, flipped, row, col) {
+        const playerVal = slot === 'player1' ? 1 : 2;
+        this.historyBoards.push(this.copyBoard(newBoard));
+        this.historyBoardSet.add(this.superKoKey(newBoard, this.shapeStateAfter(playerVal, shapeIndex)));
+        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+        this.historyLastUsed.push({ ...this.lastUsedShapeByColor });
+        this.moveHistory.push(slot);
+        this.board = newBoard;
+        const stones = this.generatePlacementCoords(shapeIndex, rotation, flipped, row, col);
+        const stoneOwners = [...this.SHAPE_STONE_OWNERS];
+        this.moveCoords.push({ type: 'move', player: slot, shapeIndex, rotation, flipped, row, col, stones, stoneOwners });
+        this.lastMoveMarkers = stones.map(([r, c], i) => ({
+            row: r, col: c, color: stoneOwners[i] === 'opp' ? 3 - playerVal : playerVal
+        }));
+        this.lastUsedShapeByColor[playerVal] = shapeIndex;
+        this.currentPlayer = 3 - this.currentPlayer;
+        this.passCounter = 0;
+        this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
+        this._syncClockAfterTurnChange();
+    }
+
+    compoundPass(slot, onEnd) {
         const room = this.room;
         const passPlayerVal = this.currentPlayer === 1 ? 1 : 2;
         this.historyBoards.push(this.copyBoard(this.board));
@@ -564,7 +564,9 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
             const blackPlayer = room.getPlayerBySlot('player1');
             const whitePlayer = room.getPlayerBySlot('player2');
             this.broadcast({ type: 'broadcast', action: 'pass', ...this.getState() });
-            if (blackPlayer && whitePlayer) {
+            if (onEnd) {
+                onEnd();
+            } else if (blackPlayer && whitePlayer) {
                 this.startScoreCounting(blackPlayer, whitePlayer);
             } else {
                 this.gameOver = true;
@@ -578,8 +580,6 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
     handleMessage(ws, msg) {
         const slot = this.room.getSlotByWs(ws);
         const room = this.room;
-        const owners = this.SHAPE_STONE_OWNERS;
-
         switch (msg.type) {
             case 'selectColor':
                 qiProtocol.selectColor(this, ws, msg);
@@ -645,35 +645,7 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
                 }
                 if (!this._drainClockBeforeMove(moveSlot)) return;
 
-                this.historyBoards.push(this.copyBoard(newBoard));
-                this.historyBoardSet.add(newBoardStr);
-                this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
-                this.historyLastUsed.push({ 1: this.lastUsedShapeByColor[1], 2: this.lastUsedShapeByColor[2] });
-                this.moveHistory.push(slot);
-                this.board = newBoard;
-                const coords = this.generatePlacementCoords(shapeIndex, rotation, flipped, row, col);
-                const stoneList = coords.map(([r, c]) => [r, c]);
-                this.moveCoords.push({
-                    type: 'move',
-                    player: slot,
-                    shapeIndex,
-                    rotation,
-                    flipped,
-                    row,
-                    col,
-                    stones: stoneList,
-                    stoneOwners: [...owners]
-                });
-                this.lastMoveMarkers = coords.map(([r, c], i) => ({
-                    row: r,
-                    col: c,
-                    color: owners[i] === 'opp' ? (3 - playerVal) : playerVal
-                }));
-                this.lastUsedShapeByColor[playerVal] = shapeIndex;
-                this.currentPlayer = 3 - this.currentPlayer;
-                this.passCounter = 0;
-                this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
-                this._syncClockAfterTurnChange();
+                this.commitCompoundMove(slot, newBoard, shapeIndex, rotation, flipped, row, col);
                 break;
             }
 

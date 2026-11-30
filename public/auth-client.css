@@ -34,33 +34,42 @@
 }
 .qi-account-menu[hidden] { display: none; }
 .qi-account-rating { margin: 4px 8px 8px; font-size: 13px; line-height: 1.6; white-space: pre-line; }
-.qi-account-menu--ratings { width: min(330px, calc(100vw - 16px)); box-sizing: border-box; }
+.qi-account-menu--ratings { width: min(380px, calc(100vw - 16px)); box-sizing: border-box; }
+.qi-account-rating-summary { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.qi-account-game-ratings, .qi-account-match-stats {
+    margin-top: 8px;
+    border-top: 1px solid #d5c4a7;
+}
+.qi-account-match-stats { padding-top: 6px; font-variant-numeric: tabular-nums; }
 .qi-account-game-ratings {
     --qi-rating-row-height: 28px;
-    height: min(calc(10 * var(--qi-rating-row-height) + 1px), calc(100dvh - 116px));
+    height: min(calc(11 * var(--qi-rating-row-height) + 1px), calc(100dvh - 116px));
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     scrollbar-color: #c6a57d #f5ecdd;
-    margin-top: 8px;
-    border-top: 1px solid #d5c4a7;
     white-space: normal;
 }
 .qi-account-game-ratings::-webkit-scrollbar { width: 7px; }
 .qi-account-game-ratings::-webkit-scrollbar-track { background: #f5ecdd; border-radius: 4px; }
 .qi-account-game-ratings::-webkit-scrollbar-thumb { background: #c6a57d; border-radius: 4px; }
-.qi-account-game-rating {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 12px;
+.qi-account-game-ratings table { width: 100%; table-layout: fixed; border-spacing: 0; }
+.qi-account-game-ratings thead { position: sticky; top: 0; background: #fffaf0; }
+.qi-account-game-ratings thead th { border-bottom: 1px solid #e3d6c1; }
+.qi-account-game-ratings thead th:nth-child(1) { width: 34%; }
+.qi-account-game-ratings thead th:nth-child(2) { width: 25%; }
+.qi-account-game-ratings thead th:nth-child(3) { width: 23%; }
+.qi-account-game-ratings thead th:nth-child(4) { width: 18%; }
+.qi-account-game-ratings th,
+.qi-account-game-ratings td {
+    box-sizing: border-box;
     height: var(--qi-rating-row-height);
-    align-items: center;
+    padding: 0 5px;
 }
-.qi-account-game-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qi-account-game-score, .qi-account-game-rank { text-align: right; font-variant-numeric: tabular-nums; }
-.qi-account-game-rank { min-width: 4ch; }
-.qi-account-ratings-empty { padding-top: 8px; color: #806350; }
+.qi-account-game-name { text-align: left; font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi-account-game-rating td { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qi-account-game-ratings .qi-account-ratings-empty { color: #806350; }
 .qi-account-menu button {
     display: block;
     width: 100%;

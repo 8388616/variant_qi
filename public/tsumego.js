@@ -22,9 +22,11 @@
         if (status) { status.textContent = text; status.dataset.result = result; }
     }
     function gameId(data) {
-        const catalog = window.QiGameCatalog.games.filter((g) => g.enabled && window.__qiTsumegoGameIds.includes(g.id));
-        const found = catalog.find((g) => g.id === data.gameId) || catalog.find((g) => g.id === data.gameType)
-            || catalog.find((g) => g.name === data.gameType);
+        const { games, normalizeGameId } = window.QiGameCatalog;
+        const catalog = games.filter((g) => g.enabled && window.__qiTsumegoGameIds.includes(g.id));
+        const id = normalizeGameId(data.gameId);
+        const type = normalizeGameId(data.gameType);
+        const found = catalog.find((g) => g.id === id) || catalog.find((g) => g.id === type || g.name === data.gameType);
         if (!found) throw new Error('棋谱中没有支持死活题的 gameId / gameType');
         return found.id;
     }
@@ -140,7 +142,7 @@
             this.gameType = data.gameId; this.roomId = ''; this.players = new Map();
             this.slotOccupancy = new Map(); this.observers = new Set(); this.maxPlayers = 2;
             this.messages = []; this.silent = true;
-            Rules.game.initRoom(this);
+            Rules.game.initRoom(this, data.boardSize);
             const game = this.gameLogic;
             if (typeof game.importRecord !== 'function' || typeof game.exportRecord !== 'function')
                 throw new Error('该棋类尚无棋谱导入规则');
@@ -166,6 +168,8 @@
             }
             const rawExport = game.exportRecord.bind(game);
             const defaults = rawExport();
+            if (data.directedEdges === undefined && defaults.directedEdges !== undefined)
+                data.directedEdges = defaults.directedEdges;
             game.exportRecord = () => {
                 const out = { ...rawExport(), gameId: data.gameId, firstPlayer: this.firstColor };
                 if (out.initialPosition === undefined && Array.isArray(game.openingBoard) && Array.isArray(game.openingBoard[0])) {
@@ -783,8 +787,12 @@
             event.stopImmediatePropagation(); const file = input.files[0]; if (!file || importing || changingQuestion) return;
             importing = true;
             try {
+                const isSgf = /\.sgf$/i.test(file.name);
+                if (isSgf && route.gameType === 'directed-weiqi') {
+                    throw new Error('SGF 无法保存单向线的位置和方向，请导入 JSON 棋谱。');
+                }
                 const text = await file.text();
-                const data = /\.sgf$/i.test(file.name) ? window.QiSgf.sgfToRecord(text, { gameId: route.gameType }).record : JSON.parse(text);
+                const data = isSgf ? window.QiSgf.sgfToRecord(text, { gameId: route.gameType }).record : JSON.parse(text);
                 await loadRecord(data, api.authoring);
             } catch (e) { report('导入失败：' + e.message, 'failure'); }
             finally { importing = false; input.value = ''; }

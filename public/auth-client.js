@@ -91,46 +91,71 @@
         const integerRating = rating => Math.floor(Number(rating));
         const label = row => row ? `${integerRating(row.rating)} (${row.rank})` : '1500 (1k)';
         ratingInfo.replaceChildren();
+        const summary = document.createElement('div');
+        summary.className = 'qi-account-rating-summary';
         const total = document.createElement('div');
         total.className = 'qi-account-rating-total';
         total.textContent = '总等级分：' + label(data.overall);
-        ratingInfo.append(total);
+        summary.append(total);
+        ratingInfo.append(summary);
         if (isRoom && subGameId) {
           const current = document.createElement('div');
           current.textContent = '本棋类：' + label(data.games.find(row => row.sub_game_id === subGameId));
-          ratingInfo.append(current);
+          summary.append(current);
+        }
+        if (isRoom) {
+          const stats = document.createElement('div');
+          stats.className = 'qi-account-match-stats';
+          for (const [title, key] of [['总对局场数', 'total'], ['胜场数', 'wins'], ['负场数', 'losses']]) {
+            const line = document.createElement('div');
+            line.textContent = `${title}：${data.match_stats?.[key] ?? '—'}`;
+            stats.append(line);
+          }
+          ratingInfo.append(stats);
         }
         if (isLobby) {
           const list = document.createElement('div');
           list.className = 'qi-account-game-ratings';
-          list.setAttribute('role', 'list');
-          list.setAttribute('aria-label', '棋类等级分，按等级分从高到低排列');
           list.tabIndex = 0;
+          const table = document.createElement('table');
+          table.setAttribute('aria-label', '棋类战绩，按等级分从高到低排列');
+          const header = table.createTHead().insertRow();
+          for (const label of ['', '胜场', '等级分', '段位']) {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = label;
+            if (!label) cell.setAttribute('aria-label', '棋类名称');
+            header.append(cell);
+          }
+          const body = table.createTBody();
           const games = [...data.games].sort((a, b) => Number(b.rating) - Number(a.rating) || a.sub_game_id.localeCompare(b.sub_game_id));
           for (const game of games) {
-            const row = document.createElement('div');
+            const row = body.insertRow();
             row.className = 'qi-account-game-rating';
-            row.setAttribute('role', 'listitem');
             row.dataset.game = game.sub_game_id;
-            const name = document.createElement('span');
+            const name = document.createElement('th');
+            name.scope = 'row';
             name.className = 'qi-account-game-name';
             name.textContent = game.game_name || window.QiGameCatalog?.getGameName(game.sub_game_id) || game.sub_game_id;
             name.title = name.textContent;
-            const score = document.createElement('span');
+            row.append(name);
+            const wins = row.insertCell();
+            wins.className = 'qi-account-game-wins';
+            wins.textContent = `${game.match_stats?.wins ?? '—'}/${game.match_stats?.total ?? '—'}`;
+            const score = row.insertCell();
             score.className = 'qi-account-game-score';
             score.textContent = String(integerRating(game.rating));
-            const rank = document.createElement('span');
+            const rank = row.insertCell();
             rank.className = 'qi-account-game-rank';
             rank.textContent = game.rank;
-            row.append(name, score, rank);
-            list.append(row);
           }
           if (!games.length) {
-            const empty = document.createElement('div');
+            const empty = body.insertRow().insertCell();
+            empty.colSpan = 4;
             empty.className = 'qi-account-ratings-empty';
             empty.textContent = '暂无棋类评分记录';
-            list.append(empty);
           }
+          list.append(table);
           ratingInfo.append(list);
         }
       } catch (_) {

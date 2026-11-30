@@ -2,13 +2,13 @@
     qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 /**
- * 避锋围棋（sharp-edge-evasion-weiqi）：一个棋种，四个子棋类。
+ * 隔邻围棋（skip-adjacency-weiqi）：一个棋种，四个子棋类。
  *   no-adjacent-prev-weiqi       不邻前手    ：不能落在「前一手」的上下左右四格
  *   no-adjacent-own-prev-weiqi   不邻己方前手：不能落在「己方前一手」的上下左右四格
  *   no-near-prev-weiqi           不近前手    ：不能落在「前一手」的上下左右 + 四个斜角（八格）
  *   no-near-own-prev-weiqi       不近己方前手：不能落在「己方前一手」的上下左右 + 四个斜角
  *
- * 判定口径（客户端插件里有一份必须逐字一致的实现，见 public/room-plugins/sharp-edge-evasion-weiqi-room.js）：
+ * 判定口径（客户端插件里有一份必须逐字一致的实现，见 public/room-plugins/skip-adjacency-weiqi-room.js）：
  *   - 「前一手」= **全局的最后一手**（双方轮走，实际上就是对方的上一手）：第 N 手只与第 N−1 手比较，
  *     不往前找更早的棋（第 N−2 手无关）；「己方前一手」= 该方最近一次自己走的那一手；
  *   - 参考的是那一手的**落子点**（该子后来是否被提掉不影响禁点）；
@@ -19,6 +19,9 @@
  * 人机对战：引擎目录 = katagos/{subGameId}/（四个子棋类各用各的引擎与模型；
  * 缺 katago / model.bin.gz / gtp.cfg 时该子棋类不显示「对电脑对战」，走的是 qi-katago-opponent.js 的公共逻辑）。
  */
+
+const GAME_ID = 'skip-adjacency-weiqi';
+const LEGACY_GAME_ID = 'sharp-edge-evasion-weiqi';
 
 /** 子棋类清单（顺序即下拉框顺序） */
 const SUB_GAMES = ['no-adjacent-prev-weiqi', 'no-adjacent-own-prev-weiqi', 'no-near-prev-weiqi', 'no-near-own-prev-weiqi'];
@@ -37,7 +40,7 @@ function komiForSize(boardSize) {
     return boardSize <= 8 ? 4.25 : 3.25;
 }
 
-class SharpEdgeEvasionWeiqiRoom extends QiTwoPlayerRoomBase
+class SkipAdjacencyWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19, subGameId = DEFAULT_SUB_GAME) {
         super(room);
@@ -633,7 +636,7 @@ class SharpEdgeEvasionWeiqiRoom extends QiTwoPlayerRoomBase
             format: 'muzei',
             version: 2,
             gameType: this._meta().name,
-            gameId: 'sharp-edge-evasion-weiqi',
+            gameId: GAME_ID,
             subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: this._komi(),
@@ -690,9 +693,8 @@ class SharpEdgeEvasionWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     importRecord(data, requesterWs) {
-        // 棋谱统一用 gameId=sharp-edge-evasion-weiqi，用 subGameId 区分四种子棋类
-        if (!data || data.gameId !== 'sharp-edge-evasion-weiqi') {
-            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要避锋围棋棋谱）。' }));
+        if (!data || (data.gameId !== GAME_ID && data.gameId !== LEGACY_GAME_ID)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要隔邻围棋棋谱）。' }));
             return;
         }
         this.subGameId = SUB_GAMES.includes(data.subGameId) ? data.subGameId : DEFAULT_SUB_GAME;
@@ -709,7 +711,7 @@ class SharpEdgeEvasionWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
 
         const rawMoves = data.moves || [];
-        const moves = rawMoves.map(SharpEdgeEvasionWeiqiRoom.parseMove);
+        const moves = rawMoves.map(SkipAdjacencyWeiqiRoom.parseMove);
         for (let i = 0; i < moves.length; i++) {
             const move = moves[i];
             const slot = move.player;
@@ -814,9 +816,9 @@ module.exports = {
     SUB_GAMES,
     SUB_META,
     DEFAULT_SUB_GAME,
-    SharpEdgeEvasionWeiqiRoom,
+    SkipAdjacencyWeiqiRoom,
     initRoom(room) {
-        room.gameLogic = new SharpEdgeEvasionWeiqiRoom(room);
+        room.gameLogic = new SkipAdjacencyWeiqiRoom(room);
         qiBoardSeatOverlay.install(room.gameLogic);
         if (typeof qiProtocol.installStandardEditBoard === 'function') qiProtocol.installStandardEditBoard(room.gameLogic);
         room.maxPlayers = 2;
