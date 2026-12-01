@@ -901,7 +901,7 @@ const scoreBoard = document.getElementById('scoreBoard');
                     }
                     ctx.fillStyle = grd;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad, undefined, black ? 1 : 2);
                     ctx.fill();
                 }
 
@@ -938,7 +938,7 @@ const scoreBoard = document.getElementById('scoreBoard');
                         ? (ps.hoverPawnValid ? 'rgba(0,0,0,0.5)' : 'rgba(200,0,0,0.35)')
                         : (ps.hoverPawnValid ? 'rgba(255,255,255,0.65)' : 'rgba(200,0,0,0.35)');
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad, undefined, moveSlot === 'player2' ? 1 : 2);
                     ctx.fill();
                     ctx.restore();
                 }

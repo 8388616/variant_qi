@@ -286,7 +286,7 @@ const scoreTitle = document.getElementById('scoreTitle');
          *  高光更柔、外圈更接近棋子自身的暗部色），阴影也取棋子暗部色而不是纯黑，让亮部→暗部→阴影过渡自然；
          *  没有颜色时回退成原本的黑/白子（含原本的高光点）。 */
         function drawOneStone(context, x, y, radius, val, colour, showMoveNumbers, shInv) {
-            const glossOffset = 3 * shInv;
+            const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3 * shInv, val);
             const rgb = labToRgb(colour);
             const shade = rgb ? mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.45) : null;
             const strength = QiSquareWeiqiCanvas.stoneShadeStrength();
@@ -312,7 +312,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             context.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(context, x, y, radius);
+            QiSquareWeiqiCanvas.traceStoneOutline(context, x, y, radius, undefined, val);
             context.fillStyle = grad;
             context.fill();
             context.restore();
@@ -395,7 +395,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.save();
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, ps.tryPlayMode ? ps.tryPlayCurrentPlayer : (ps.mySlot === 'player1' ? 1 : 2));
                     ctx.fillStyle = rgb ? rgbCss(rgb) : (ps.tryPlayCurrentPlayer === 1 ? '#222' : '#fff');
                     ctx.fill();
                     ctx.restore();

@@ -3230,28 +3230,105 @@
         return curves;
     })();
 
+    const petalRingContours = (() => {
+        // 内外轮廓沿半径保持等宽，只保留轻微起伏。
+        const bandWidth = 0.575;
+        const outer = [], inner = [];
+        for (let i = 0; i < 24; i++) {
+            const angle = i * Math.PI / 12;
+            const edge = 1.068 + 0.013 * Math.cos(3 * angle + 0.42) + 0.006 * Math.sin(2 * angle - 0.7);
+            const x = Math.cos(angle), y = Math.sin(angle);
+            outer.push([x * edge, y * edge]);
+            inner.push([x * (edge - bandWidth), y * (edge - bandWidth)]);
+        }
+        // 内轮廓反向，使用普通 fill() 时也能留出中空。
+        return [outer, inner.reverse()];
+    })();
+
     let currentStoneShape = 'round';
 
+    function resolveStoneShape(shape, color) {
+        if (shape === 'petal-ring') return color === 2 ? 'ring' : 'four-lobed';
+        return shape;
+    }
+
+    function stoneHighlightOffset(radius, offset, color, shape = currentStoneShape) {
+        return resolveStoneShape(shape, color) === 'ring' ? radius * 0.49 : offset;
+    }
+
+    function stoneMarkerPlacement(x, y, radius, markLen, color, shape = currentStoneShape) {
+        const outline = resolveStoneShape(shape, color);
+        const ring = outline === 'ring';
+        const offset = ring ? radius * 0.375 : 0;
+        const size = ring || outline === 'four-lobed' ? Math.min(markLen, radius * FOUR_LOBED_VALLEY) : markLen;
+        return { x: x + offset, y: y + offset, size };
+    }
+
     function stoneShadeStrength(shape = currentStoneShape) {
-        return shape === 'four-lobed' ? 0.5 : 1;
+        return shape === 'four-lobed' || shape === 'petal-ring' || shape === 'ring' ? 0.5 : 1;
     }
 
     function stoneShadowColor(opacity = 0.5, shape = currentStoneShape) {
         return `rgba(0,0,0,${opacity * stoneShadeStrength(shape)})`;
     }
 
-    function stoneRimColor(dark, middle, shape = currentStoneShape) {
+    function fourLobedStoneTone(color, shape = currentStoneShape, middle = color) {
         const strength = stoneShadeStrength(shape);
-        if (strength === 1) return dark;
+        if (strength === 1) return color;
         const rgb = hex => parseInt(hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3').slice(1), 16);
-        const edge = rgb(dark), mid = rgb(middle);
-        const channels = [16, 8, 0].map(shift =>
-            Math.round((edge >> shift & 255) * strength + (mid >> shift & 255) * (1 - strength)));
-        return `rgb(${channels.join(',')})`;
+        const face = rgb(color), mid = rgb(middle);
+        const lift = 0.08;
+        const channels = [16, 8, 0].map(shift => {
+            const shaded = (face >> shift & 255) * strength + (mid >> shift & 255) * (1 - strength);
+            return Math.round(shaded + (255 - shaded) * lift);
+        });
+        return 'rgb(' + channels.join(',') + ')';
     }
 
-    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape) {
-        if (shape !== 'four-lobed') {
+    function stoneRimColor(dark, middle, shape = currentStoneShape) {
+        // 公共和自绘棋盘的白子共用较浅的正方形边色。
+        if (shape === 'square' && (middle === '#eee' || middle === '#e8e8e8')) return mixStoneMidpoint(dark, middle);
+        return fourLobedStoneTone(dark, shape, middle);
+    }
+
+    function stoneToneMidpoint(color, anchor, shape = currentStoneShape) {
+        return stoneShadeStrength(shape) === 1 ? color : mixStoneMidpoint(color, anchor);
+    }
+
+    function mixStoneMidpoint(color, anchor) {
+        const channels = value => {
+            if (value.startsWith('rgb(')) return value.slice(4, -1).split(',').map(Number);
+            const hex = value.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+            return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+        };
+        const target = channels(anchor);
+        const midpoint = channels(color).map((channel, i) => Math.round((channel + target[i]) / 2));
+        return 'rgb(' + midpoint.join(',') + ')';
+    }
+
+    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape, color = 1) {
+        const outline = resolveStoneShape(shape, color);
+        if (outline === 'square') {
+            const half = radius * 0.9;
+            ctx.rect(x - half, y - half, 2 * half, 2 * half);
+            return;
+        }
+        if (outline === 'ring') {
+            for (const contour of petalRingContours) {
+                const [firstX, firstY] = contour[0];
+                const [lastX, lastY] = contour[contour.length - 1];
+                ctx.moveTo(x + radius * (lastX + firstX) / 2, y + radius * (lastY + firstY) / 2);
+                for (let i = 0; i < contour.length; i++) {
+                    const [px, py] = contour[i];
+                    const [nx, ny] = contour[(i + 1) % contour.length];
+                    ctx.quadraticCurveTo(x + radius * px, y + radius * py,
+                        x + radius * (px + nx) / 2, y + radius * (py + ny) / 2);
+                }
+                ctx.closePath();
+            }
+            return;
+        }
+        if (outline !== 'four-lobed') {
             ctx.arc(x, y, radius, 0, 2 * Math.PI);
             return;
         }
@@ -3273,7 +3350,9 @@
         select.className = 'board-size-select';
         select.setAttribute('aria-label', '棋子形状');
         select.add(new Option('圆形', 'round'));
+        select.add(new Option('方形', 'square'));
         select.add(new Option('四瓣形', 'four-lobed'));
+        select.add(new Option('瓣环组合', 'petal-ring'));
         currentStoneShape = defaultShape;
         select.value = defaultShape;
         select.addEventListener('change', () => {
@@ -3705,8 +3784,12 @@
 
         stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale, stoneShape = currentStoneShape) {
             const shInv = shadowInvScale != null && shadowInvScale > 0 ? shadowInvScale : 1;
-            const glossOffset = 3 * shInv;
-            const fourLobed = stoneShape === 'four-lobed';
+            const sculpted = stoneShadeStrength(stoneShape) < 1;
+            const blackRim = stoneRimColor(sculpted ? '#191919' : '#111', '#222', stoneShape);
+            const blackHighlight = stoneToneMidpoint(fourLobedStoneTone('#444', stoneShape), blackRim, stoneShape);
+            const blackMiddle = stoneToneMidpoint(fourLobedStoneTone('#222', stoneShape), blackRim, stoneShape);
+            const whiteMiddle = stoneToneMidpoint(fourLobedStoneTone('#eee', stoneShape), '#fff', stoneShape);
+            const whiteRim = sculpted ? stoneToneMidpoint('#e4e4e4', '#fff', stoneShape) : stoneRimColor('#aaa', '#eee', stoneShape);
             for (let r = 0; r < boardSize; r++) {
                 for (let c = 0; c < boardSize; c++) {
                     const val = board[r][c];
@@ -3714,29 +3797,30 @@
                     const x = padding + c * cellSize;
                     const y = padding + (boardSize - 1 - r) * cellSize;
                     const radius = stoneRadius;
+                    const glossOffset = stoneHighlightOffset(radius, 3 * shInv, val, stoneShape);
                     ctx.save();
                     ctx.shadowBlur = 6 * shInv;
-                    ctx.shadowColor = stoneShadowColor(fourLobed ? 0.4 : 0.5, stoneShape);
+                    ctx.shadowColor = stoneShadowColor(sculpted ? 0.4 : 0.5, stoneShape);
                     ctx.shadowOffsetY = 2 * shInv;
                     const grad = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
                     if (val === 1) {
-                        grad.addColorStop(0, '#444');
-                        grad.addColorStop(0.6, '#222');
-                        grad.addColorStop(1, stoneRimColor(fourLobed ? '#191919' : '#111', '#222', stoneShape));
+                        grad.addColorStop(0, blackHighlight);
+                        grad.addColorStop(0.6, blackMiddle);
+                        grad.addColorStop(1, blackRim);
                     } else {
                         grad.addColorStop(0, '#fff');
-                        grad.addColorStop(0.5, '#eee');
-                        grad.addColorStop(1, stoneRimColor(fourLobed ? '#b7b7b7' : '#aaa', '#eee', stoneShape));
+                        grad.addColorStop(0.5, whiteMiddle);
+                        grad.addColorStop(1, whiteRim);
                     }
                     ctx.beginPath();
-                    traceStoneOutline(ctx, x, y, radius, stoneShape);
+                    traceStoneOutline(ctx, x, y, radius, stoneShape, val);
                     ctx.fillStyle = grad;
                     ctx.fill();
                     ctx.restore();
                     if (!showMoveNumbers) {
                         ctx.beginPath();
                         ctx.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
-                        ctx.fillStyle = val === 1 ? '#444' : '#fff';
+                        ctx.fillStyle = val === 1 ? blackHighlight : '#fff';
                         ctx.fill();
                     }
                 }
@@ -3747,14 +3831,15 @@
         colourStone(ctx, x, y, radius, color, invScale = 1) {
             ctx.save();
             ctx.shadowBlur = 6 * invScale;
-            ctx.shadowColor = stoneShadowColor(currentStoneShape === 'four-lobed' ? 0.4 : 0.5);
+            ctx.shadowColor = stoneShadowColor(stoneShadeStrength() < 1 ? 0.4 : 0.5);
             ctx.shadowOffsetY = 2 * invScale;
             const gloss = 3 * invScale;
             const grad = ctx.createRadialGradient(x - gloss, y - gloss, radius * 0.2, x, y, radius * 1.2);
-            const palette = color === 3 ? ['#aa3630', '#912723', '#6e1d1a'] : ['#3a5baf', '#2c4295', '#101d6e'];
-            grad.addColorStop(0, palette[0]);
-            grad.addColorStop(0.6, palette[1]);
-            grad.addColorStop(1, stoneRimColor(palette[2], palette[1]));
+            const palette = color === 3 ? ['#b32e27', '#98201c', '#731815'] : ['#3a5baf', '#2c4295', '#101d6e'];
+            const highlight = fourLobedStoneTone(palette[0]);
+            grad.addColorStop(0, highlight);
+            grad.addColorStop(0.6, stoneToneMidpoint(fourLobedStoneTone(palette[1]), highlight));
+            grad.addColorStop(1, stoneToneMidpoint(stoneRimColor(palette[2], palette[1]), highlight));
             ctx.beginPath();
             traceStoneOutline(ctx, x, y, radius);
             ctx.fillStyle = grad;
@@ -3764,19 +3849,22 @@
 
         /** 直角三角形最后落子标记（棋子之上） */
         lastMoveMarkersUpper(ctx, lastMoveMarkers, padding, cellSize, markLen, boardSize, stoneShape = currentStoneShape) {
-            // 四瓣形在横纵轴上内收，最后一手的标记随轮廓缩进。
-            const size = stoneShape === 'four-lobed' ? Math.min(markLen, cellSize * 0.44 * FOUR_LOBED_VALLEY) : markLen;
-            for (let { row, col, color } of lastMoveMarkers) {
-                const x = padding + col * cellSize;
-                const y = padding + (boardSize - 1 - row) * cellSize;
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(x + size, y);
-                ctx.lineTo(x, y + size);
-                ctx.closePath();
-                ctx.fillStyle = color === 2 ? '#222' : '#fff';
-                ctx.fill();
+            for (const { row, col, color } of lastMoveMarkers) {
+                const px = padding + col * cellSize;
+                const py = padding + (boardSize - 1 - row) * cellSize;
+                draw.lastMoveMarkerUpper(ctx, px, py, cellSize * 0.44, markLen, color, stoneShape);
             }
+        },
+
+        lastMoveMarkerUpper(ctx, px, py, radius, markLen, color, stoneShape = currentStoneShape) {
+            const { x, y, size } = stoneMarkerPlacement(px, py, radius, markLen, color, stoneShape);
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + size, y);
+            ctx.lineTo(x, y + size);
+            ctx.closePath();
+            ctx.fillStyle = color === 2 ? '#222' : '#fff';
+            ctx.fill();
         },
 
         syncPendingMoveRing(ctx, board, point, color, padding, cellSize, boardSize) {
@@ -3922,7 +4010,7 @@
                 ctx.globalAlpha = 0.45;
                 if (cellVal >= 1 && cellVal <= 4) {
                     ctx.beginPath();
-                    traceStoneOutline(ctx, x, y, cellSize * 0.44, ps?.stoneShape);
+                    traceStoneOutline(ctx, x, y, cellSize * 0.44, ps?.stoneShape, cellVal);
                     ctx.fillStyle = ['#222', '#fff', '#aa2620', '#2a4baf'][cellVal - 1];
                     ctx.fill();
                 } else if (cellVal === -1 && RT) {
@@ -3954,13 +4042,11 @@
 
             ctx.globalAlpha = 0.45;
             const bsHover = (board && board.length) || 19;
+            const color = options.previewStoneColor ?? (tryPlayMode ? (tryPlayCurrentPlayer === 1 ? 1 : 2) : (mySlot === 'player1' ? 1 : 2));
             ctx.beginPath();
             traceStoneOutline(ctx, padding + hoverCol * cellSize, padding + (bsHover - 1 - hoverRow) * cellSize,
-                cellSize * 0.44, ps?.stoneShape);
-            const hoverColor = tryPlayMode
-                ? (tryPlayCurrentPlayer === 1 ? '#222' : '#fff')
-                : (mySlot === 'player1' ? '#222' : '#fff');
-            ctx.fillStyle = hoverColor;
+                cellSize * 0.44, ps?.stoneShape, color);
+            ctx.fillStyle = ['#222', '#fff', '#aa2620', '#2a4baf'][color - 1];
             ctx.fill();
             ctx.globalAlpha = 1.0;
         },
@@ -4689,8 +4775,11 @@
         GRID_LINE_COLOR,
         bindStoneShapeSelect,
         traceStoneOutline,
+        stoneHighlightOffset,
         stoneShadeStrength,
         stoneShadowColor,
+        fourLobedStoneTone,
+        stoneToneMidpoint,
         stoneRimColor,
         getStarPoints,
         initBoardArray,
@@ -5259,6 +5348,7 @@
                 mySlot: ps.mySlot,
                 isHoverValid: ps.isHoverValid,
                 hoverCapture: !!ps.hoverCapture,
+                previewStoneColor: opts.getPreviewStoneColor?.(),
                 pageState: ps,
                 editModeEnabled: !!ps.editModeEnabled,
                 editTool: ps.editTool,
@@ -7825,9 +7915,11 @@ function bensonCoreGraph(opts) {
         ctx.shadowColor = global.QiSquareWeiqiCanvas.stoneShadowColor();
         ctx.shadowOffsetY = 2;
         const grad = ctx.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
-        grad.addColorStop(0, '#70b080');
-        grad.addColorStop(0.5, '#509060');
-        grad.addColorStop(1, global.QiSquareWeiqiCanvas.stoneRimColor('#307040', '#509060'));
+        const { fourLobedStoneTone, stoneToneMidpoint, stoneRimColor } = global.QiSquareWeiqiCanvas;
+        const highlight = fourLobedStoneTone('#70b080');
+        grad.addColorStop(0, highlight);
+        grad.addColorStop(0.5, stoneToneMidpoint(fourLobedStoneTone('#509060'), highlight));
+        grad.addColorStop(1, stoneToneMidpoint(stoneRimColor('#307040', '#509060'), highlight));
         ctx.beginPath();
         global.QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius);
         ctx.fillStyle = grad;

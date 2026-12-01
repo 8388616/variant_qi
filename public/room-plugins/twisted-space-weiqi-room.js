@@ -528,7 +528,7 @@ if (sizeSelect) {
                     if (v === 0) continue;
                     const p = triCellCenter(r, c);
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, v);
                     const g = ctx.createRadialGradient(p.x - 2, p.y - 2, stoneRadius * 0.2, p.x, p.y, stoneRadius * 1.2);
                     // 与公共 stonesBlackWhite 保持一致的渐变停靠点
                     if (v === 1) { g.addColorStop(0, '#444'); g.addColorStop(0.6, '#222'); g.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222')); }
@@ -625,7 +625,7 @@ if (sizeSelect) {
                     ctx.save();
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.restore();

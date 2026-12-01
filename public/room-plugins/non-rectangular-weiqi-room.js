@@ -1463,7 +1463,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
                 grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             c2.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(c2, x, y, radius);
+            QiSquareWeiqiCanvas.traceStoneOutline(c2, x, y, radius, undefined, color);
             c2.fillStyle = grad;
             c2.fill();
         }
@@ -2045,13 +2045,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 for (let { vertex, color } of lastMoveMarkers) {
                     if (vertex === undefined) continue;
                     const { x, y } = VIEW.pos[vertex];
-                    ctx.beginPath();
-                    ctx.moveTo(x, y);
-                    ctx.lineTo(x + markSize, y);
-                    ctx.lineTo(x, y + markSize);
-                    ctx.closePath();
-                    ctx.fillStyle = color === 1 ? '#fff' : '#222';
-                    ctx.fill();
+                    QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, stoneRadius, markSize, color);
                 }
             }
             for (const key of Object.keys(userBoardMarks)) {
@@ -2096,7 +2090,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.globalAlpha = VIEW.hoverAlpha;
                     ctx.beginPath();
                     // 悬停预览与棋子同径（三角五子棋/围棋一致）
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;

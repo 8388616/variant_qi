@@ -568,7 +568,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             const stoneRadius = cell * 0.44;
             const markLen = cell * 0.352;
             const lowerMarker = ps.showMoveNumbers || ps.showEstimateActive;
-            const gloss = 3 * invZ;
             const shInv = invZ > 0 ? invZ : 1;
 
             // ---- 最后落子标记（棋子之下：显示序号或形势判断时） ----
@@ -604,6 +603,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                             ctx.shadowBlur = 6 * shInv;
                             ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                             ctx.shadowOffsetY = 2 * shInv;
+                            const gloss = QiSquareWeiqiCanvas.stoneHighlightOffset(stoneRadius, 3 * invZ, val);
                             const grad = ctx.createRadialGradient(x - gloss, y - gloss, stoneRadius * 0.2, x, y, stoneRadius * 1.2);
                             if (val === 1) {
                                 grad.addColorStop(0, '#444');
@@ -615,7 +615,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                                 grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                             }
                             ctx.beginPath();
-                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
+                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, val);
                             ctx.fillStyle = grad;
                             ctx.fill();
                             ctx.restore();
@@ -638,13 +638,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                         for (const cc of columnImages(m.col, n, s, D)) {
                             const x = lineX(cc, g);
                             const y = lineY(rr, g);
-                            ctx.beginPath();
-                            ctx.moveTo(x, y);
-                            ctx.lineTo(x + markLen, y);
-                            ctx.lineTo(x, y + markLen);
-                            ctx.closePath();
-                            ctx.fillStyle = m.color === 2 ? '#222' : '#fff';
-                            ctx.fill();
+                            QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, stoneRadius, markLen, m.color);
                         }
                     }
                 }
@@ -753,7 +747,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                     for (const rr of torusImages(hr, n, s, D, ps.torusOffsetRow)) {
                         for (const cc of columnImages(hc, n, s, D)) {
                             ctx.beginPath();
-                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius);
+                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
                             ctx.fillStyle = hoverColor;
                             ctx.fill();
                         }

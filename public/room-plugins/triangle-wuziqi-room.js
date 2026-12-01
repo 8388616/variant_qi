@@ -344,7 +344,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 } else {
                     grad.addColorStop(0, '#fff'); grad.addColorStop(0.5, '#eee'); grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                 }
-                ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
+                ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, val);
                 ctx.fillStyle = grad; ctx.fill(); ctx.restore();
             }
 
@@ -365,13 +365,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (!isValidCoord(m.row, m.col)) continue;
                 const p = triCoordToPixel(m.row, m.col);
                 const l = DX * 0.34;
-                ctx.beginPath();
-                ctx.moveTo(p.x, p.y);
-                ctx.lineTo(p.x + l, p.y);
-                ctx.lineTo(p.x, p.y + l);
-                ctx.closePath();
-                ctx.fillStyle = m.color === 1 ? '#ffffff' : '#222222';
-                ctx.fill();
+                QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, p.x, p.y, stoneRadius, l, m.color);
             }
 
             for (const key of Object.keys(userBoardMarks)) {
@@ -415,7 +409,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
                     // 悬停预览与棋子同径（与三角围棋一致）
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;

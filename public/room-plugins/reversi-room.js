@@ -341,7 +341,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                         ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                         ctx.shadowOffsetY = 2;
                         ctx.beginPath();
-                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, v);
                         ctx.fillStyle = grad;
                         ctx.fill();
                         ctx.restore();
@@ -351,13 +351,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 if (!ps.showMoveNumbers) {
                     for (const marker of ps.lastMoveMarkers) {
                         const p = boardCenterOfCell(marker.row, marker.col);
-                        ctx.beginPath();
-                        ctx.moveTo(p.x, p.y);
-                        ctx.lineTo(p.x + markLen, p.y);
-                        ctx.lineTo(p.x, p.y + markLen);
-                        ctx.closePath();
-                        ctx.fillStyle = marker.color === 1 ? '#fff' : '#222';
-                        ctx.fill();
+                        QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, p.x, p.y, stoneRadius, markLen, marker.color);
                     }
                 }
 
@@ -416,7 +410,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                         ctx.save();
                         ctx.globalAlpha = 0.42;
                         ctx.beginPath();
-                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
                         ctx.fillStyle = hoverColor;
                         ctx.fill();
                         ctx.restore();

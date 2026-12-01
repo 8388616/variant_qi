@@ -470,7 +470,7 @@ return {
             g.scale(scale, scale);
             const cx = radius + pad;
             const cy = radius + pad;
-            const glossOffset = radius * 0.35;
+            const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, radius * 0.35, isWhite ? 2 : 1);
             g.save();
             g.shadowBlur = radius * 0.4;
             g.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
@@ -486,7 +486,7 @@ return {
                 grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             }
             g.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(g, cx, cy, radius);
+            QiSquareWeiqiCanvas.traceStoneOutline(g, cx, cy, radius, undefined, isWhite ? 2 : 1);
             g.fillStyle = grad;
             g.fill();
             g.restore();

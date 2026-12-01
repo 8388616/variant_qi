@@ -484,7 +484,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (hoverColor) {
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44, undefined, hoverColor === '#fff' ? 2 : 1);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;
@@ -496,7 +496,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (phase === 'select' && (isMouseDevice || mobileTwoStepPlacing()) && isHoverValid && hoverRow >= 0 && hoverCol >= 0 && board[hoverRow][hoverCol] === 0) {
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44, undefined, mySlot === 'player1' ? 1 : 2);
                     ctx.fillStyle = mySlot === 'player1' ? '#222' : '#fff';
                     ctx.fill();
                     ctx.globalAlpha = 1.0;
@@ -514,7 +514,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if ((isMouseDevice || mobileTwoStepPlacing()) && tryPlayMode && replayMode && !gameOver && isHoverValid && hoverRow >= 0 && hoverCol >= 0 && board[hoverRow][hoverCol] === 0) {
                 ctx.globalAlpha = 0.45;
                 ctx.beginPath();
-                QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44);
+                QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44, undefined, tryPlayCurrentPlayer === 'player1' ? 1 : 2);
                 ctx.fillStyle = tryPlayCurrentPlayer === 'player1' ? '#222' : '#fff';
                 ctx.fill();
                 ctx.globalAlpha = 1.0;

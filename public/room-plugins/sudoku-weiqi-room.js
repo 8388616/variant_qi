@@ -731,7 +731,8 @@ window.RoomPlugins['sudoku-weiqi'] = {
             ctx2.shadowBlur = 6;
             ctx2.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
             ctx2.shadowOffsetY = 2;
-            const grad = ctx2.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
+            const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3, color);
+            const grad = ctx2.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
             if (color === 1) {
                 grad.addColorStop(0, '#444');
                 grad.addColorStop(0.6, '#222');
@@ -742,13 +743,13 @@ window.RoomPlugins['sudoku-weiqi'] = {
                 grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             ctx2.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(ctx2, x, y, radius);
+            QiSquareWeiqiCanvas.traceStoneOutline(ctx2, x, y, radius, undefined, color);
             ctx2.fillStyle = grad;
             ctx2.fill();
             ctx2.restore();
             if (!showNum) {
                 ctx2.beginPath();
-                ctx2.arc(x - 3, y - 3, radius * 0.15, 0, 2 * Math.PI);
+                ctx2.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
                 ctx2.fillStyle = color === 1 ? '#444' : '#fff';
                 ctx2.fill();
             }
@@ -834,13 +835,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
             if (!lowerLastMoveMarker) {
                 for (const m of ps.lastMoveMarkers) {
                     const { x, y } = cellCenter(padding, cellSize, m.row, m.col, ps.BOARD_SIZE);
-                    ctx.beginPath();
-                    ctx.moveTo(x, y);
-                    ctx.lineTo(x + markLenDefault, y);
-                    ctx.lineTo(x, y + markLenDefault);
-                    ctx.closePath();
-                    ctx.fillStyle = m.color === 2 ? '#222' : '#fff';
-                    ctx.fill();
+                    QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, stoneRadius, markLenDefault, m.color);
                 }
             }
 
@@ -890,7 +885,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
                         : (ps.mySlot === 'player1' ? '#222' : '#fff');
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     if (ps.selectedDigit > 0) {

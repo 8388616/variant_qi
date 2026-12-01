@@ -410,7 +410,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (showPreview) {
                 ctx.globalAlpha = 0.45;
                 ctx.beginPath();
-                QiSquareWeiqiCanvas.traceStoneOutline(ctx, ps.PADDING + ps.hoverCol * cellSize, ps.PADDING + (ps.BOARD_SIZE - 1 - ps.hoverRow) * cellSize, cellSize * 0.44);
+                QiSquareWeiqiCanvas.traceStoneOutline(ctx, ps.PADDING + ps.hoverCol * cellSize, ps.PADDING + (ps.BOARD_SIZE - 1 - ps.hoverRow) * cellSize, cellSize * 0.44, undefined, previewColor === '#fff' ? 2 : 1);
                 ctx.fillStyle = previewColor;
                 ctx.fill();
                 ctx.globalAlpha = 1.0;

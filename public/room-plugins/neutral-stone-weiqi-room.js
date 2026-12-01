@@ -240,12 +240,16 @@ const scoreTitle = document.getElementById('scoreTitle');
                     if (ps.board[row][col] === NEUTRAL) continue;
                     const x = ps.PADDING + col * cellSize;
                     const y = ps.PADDING + (ps.BOARD_SIZE - 1 - row) * cellSize;
+                    if (color === 1 || color === 2) {
+                        d.lastMoveMarkerUpper(ctx, x, y, stoneRadius, markLenDefault, color);
+                        continue;
+                    }
                     ctx.beginPath();
                     ctx.moveTo(x, y);
                     ctx.lineTo(x + markLenDefault, y);
                     ctx.lineTo(x, y + markLenDefault);
                     ctx.closePath();
-                    ctx.fillStyle = color === 1 ? '#fff' : '#222';
+                    ctx.fillStyle = '#222';
                     ctx.fill();
                 }
             }

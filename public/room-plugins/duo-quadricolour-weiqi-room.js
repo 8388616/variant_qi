@@ -393,6 +393,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             tryPlayMove: fourTryPlayMove,
             rebuildLiveReplayFromMoveCoords: fourRebuildLiveReplay,
             updateTryPlayDisplay: fourTryPlayDisplayUpdate,
+            getPreviewStoneColor: () => (ps.tryPlayMode ? ps.tryPlayLocalColor : ps.turnColor) || undefined,
             editToolValues: { red: 3, blue: 4 }
         };
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, fourPageOpts);
@@ -471,34 +472,9 @@ const BOARD_MARK_CHAR_LIST = (() => {
             // 红/蓝最后落子标记:与公共一致 —— 显示序号/形势判断时用外侧标记(公共已画,
             // 石头盖住内部、露出外侧角),否则补画石头内部的白色三角
             if (!(ps.showMoveNumbers || ps.showEstimateActive)) {
-                const markLen = cell * 0.352;
-                const lm2 = ps.lastMoveMarkers || [];
-                for (const m of lm2) {
-                    if (!m || m.row < 0 || m.col < 0 || (m.color !== 3 && m.color !== 4)) continue;
-                    const mx = pad + m.col * cell;
-                    const my = pad + (N - 1 - m.row) * cell;
-                    ctx.beginPath();
-                    ctx.moveTo(mx, my);
-                    ctx.lineTo(mx + markLen, my);
-                    ctx.lineTo(mx, my + markLen);
-                    ctx.closePath();
-                    ctx.fillStyle = '#fff';
-                    ctx.fill();
-                }
-            }
-            // 红/蓝回合悬停预览:公共只画黑/白半透明,此处按回合色重画(样式同公共:alpha 0.45 半透明)。
-            // 仅当轮到本方可悬停(与公共 canHover 一致):试下中放行,对局中须 isMyTurn。
-            const hoverColVal = ps.tryPlayMode ? (ps.tryPlayLocalColor || ps.turnColor) : ps.turnColor;
-            const hoverColor = hoverColVal === 3 ? '#aa2620' : (hoverColVal === 4 ? '#2a4baf' : '');
-            const hoverAllowed = ps.tryPlayMode || (isMyTurnNow() && !ps.gameOver);
-            if (hoverColor && hoverAllowed && ps.isHoverValid && ps.hoverRow >= 0 && ps.hoverCol >= 0) {
-                ctx.save();
-                ctx.globalAlpha = 0.45;
-                ctx.beginPath();
-                QiSquareWeiqiCanvas.traceStoneOutline(ctx, pad + ps.hoverCol * cell, pad + (N - 1 - ps.hoverRow) * cell, cell * 0.44);
-                ctx.fillStyle = hoverColor;
-                ctx.fill();
-                ctx.restore();
+                const markers = (ps.lastMoveMarkers || []).filter(m =>
+                    m && m.row >= 0 && m.col >= 0 && (m.color === 3 || m.color === 4));
+                QiSquareWeiqiCanvas.draw.lastMoveMarkersUpper(ctx, markers, pad, cell, cell * 0.352, N, ps.stoneShape);
             }
             // 形势判断领地小方块(样式同公共 estimateOverlay:dotRadius=cell*0.18;四色分别着色)
             if (ps.showEstimateActive && ps.fourTerritoryCache) {
@@ -552,6 +528,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
             onNewGameStarted() {
+                ps.tryPlayLocalColor = null;
                 if (page && page.clearEditModeUi) page.clearEditModeUi();
             },
             roomId,
@@ -800,10 +777,12 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         function handleMessage(msg) {
             const mkBefore = lastMoveMarkerKey();
+            // 同步服务器的下一手颜色，再交给公共逻辑同步棋盘及绘制。
+            const turnColor = msg?.state?.turnColor ?? msg?.turnColor;
+            if (Number.isInteger(turnColor) && turnColor >= 1 && turnColor <= 4) ps.turnColor = turnColor;
+            else if (msg?.type === 'newGameStarted') ps.turnColor = 1;
             weiqiHandleMessageInner(msg);
             maybeCenterViewOnOpponentMove(msg, mkBefore);
-            if (msg && msg.type === 'broadcast' && typeof msg.turnColor === 'number') ps.turnColor = msg.turnColor;
-            if (msg && msg.state && typeof msg.state.turnColor === 'number') ps.turnColor = msg.state.turnColor;
             if (msg && msg.type === 'timeControlNegotiation') {
                 // 对局设置弹窗称呼(执黑/执白等)
                 const modal = document.querySelector('.qi-time-control-modal');

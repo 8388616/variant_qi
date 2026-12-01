@@ -335,7 +335,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.shadowBlur = 6;
                     ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                     ctx.shadowOffsetY = 2;
-                    const grad = ctx.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
+                    const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3, val);
+                    const grad = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
                     if (val === 1) {
                         grad.addColorStop(0, '#444');
                         grad.addColorStop(0.6, '#222');
@@ -346,13 +347,13 @@ const scoreTitle = document.getElementById('scoreTitle');
                         grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                     }
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius, undefined, val);
                     ctx.fillStyle = grad;
                     ctx.fill();
                     ctx.restore();
                     if (!ps.showMoveNumbers) {
                         ctx.beginPath();
-                        ctx.arc(x - 3, y - 3, radius * 0.15, 0, 2 * Math.PI);
+                        ctx.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
                         ctx.fillStyle = val === 1 ? '#444' : '#fff';
                         ctx.fill();
                     }
@@ -459,7 +460,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     // 行 0 在底：悬停 y 需与落子/棋子绘制同一反转，否则悬停显示到上下对称格
                     const y = PADDING + (ps.BOARD_SIZE - 1 - ps.hoverRow) * CELL_SIZE + CELL_SIZE / 2;
                     ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, CELL_SIZE * 0.38);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, CELL_SIZE * 0.38, undefined, hoverColor === '#ddd' || hoverColor === '#fff' ? 2 : 1);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;

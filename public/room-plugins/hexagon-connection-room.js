@@ -227,7 +227,8 @@ const scoreTitle = document.getElementById('scoreTitle');
         function pickCell(x, y) { return ensureLayout().pick(x, y); }
         function drawStone(x, y, color, alpha = 1) {
             const g = ensureLayout(), radius = g.stoneRadius;
-            const scale = radius / (g.cell * 0.44), gloss = 3 * scale;
+            const scale = radius / (g.cell * 0.44);
+            const gloss = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3 * scale, color);
             ctx.save(); ctx.globalAlpha = alpha;
             ctx.shadowBlur = 6 * scale; ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor(); ctx.shadowOffsetY = 2 * scale;
             const gradient = ctx.createRadialGradient(x - gloss, y - gloss, radius * 0.2, x, y, radius * 1.2);
@@ -235,7 +236,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             gradient.addColorStop(0, light);
             gradient.addColorStop(color === 1 ? 0.6 : 0.5, middle);
             gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor(rim, middle));
-            ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius); ctx.fillStyle = gradient; ctx.fill();
+            ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius, undefined, color); ctx.fillStyle = gradient; ctx.fill();
             ctx.restore();
         }
         function paintBoard() {
@@ -275,8 +276,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                         ctx.moveTo(p.x + stoneRadius, p.y + stoneRadius);
                         ctx.lineTo(p.x, p.y + stoneRadius); ctx.lineTo(p.x + stoneRadius, p.y);
                     } else {
-                        ctx.moveTo(p.x, p.y);
-                        ctx.lineTo(p.x + len, p.y); ctx.lineTo(p.x, p.y + len);
+                        QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, p.x, p.y, stoneRadius, len, m.color);
+                        continue;
                     }
                     ctx.closePath(); ctx.fillStyle = m.color === 1 ? '#fff' : '#222'; ctx.fill();
                 }
