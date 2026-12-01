@@ -554,20 +554,20 @@ return {
             const glossOffset = radius * 0.35;
             g.save();
             g.shadowBlur = radius * 0.4;
-            g.shadowColor = 'rgba(0,0,0,0.5)';
+            g.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
             g.shadowOffsetY = radius * 0.14;
             const grad = g.createRadialGradient(cx - glossOffset, cy - glossOffset, radius * 0.2, cx, cy, radius * 1.2);
             if (isWhite) {
                 grad.addColorStop(0, '#fff');
                 grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, '#aaa');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             } else {
                 grad.addColorStop(0, '#444');
                 grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, '#111');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             }
             g.beginPath();
-            g.arc(cx, cy, radius, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(g, cx, cy, radius);
             g.fillStyle = grad;
             g.fill();
             g.restore();
@@ -1281,6 +1281,10 @@ return {
             };
         }
 
+        window.addEventListener('qiStoneAppearanceChanged', () => {
+            for (const key of Object.keys(pieceSprites)) delete pieceSprites[key];
+            drawBoard();
+        });
         connectWebSocket();
 
         canvas.addEventListener('click', (e) => handleBoardClick(e.clientX, e.clientY));

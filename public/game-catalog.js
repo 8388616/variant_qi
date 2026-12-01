@@ -67,7 +67,7 @@
             { id: 'guess-wuziqi', name: '猜点五子棋', randomLevel: 4, path: 'guess-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '猜对方的选点，并且让对方猜错。' },
             { id: 'triangle-wuziqi', name: '三角五子棋', randomLevel: 0, path: 'triangle-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '三角形棋盘。' },
             { id: 'magnetism-wuziqi', name: '磁性五子棋', randomLevel: 0, path: 'magnetism-wuziqi', enabled: true, recommended: true, category: '五子棋/成型', intro: '落子时会吸引或排斥附近的棋子。' },
-            { id: 'rotation-wuziqi', name: '旋转五子棋', randomLevel: 0, path: 'rotation-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '落子后周围的棋子顺时针转一格。' },
+            { id: 'rotation-wuziqi', name: '旋转五子棋', randomLevel: 0, path: 'rotation-wuziqi', enabled: true, recommended: true, category: '五子棋/成型', intro: '落子后周围的棋子顺时针转一格。' },
             { id: 'random-instability-wuziqi', name: '随机不稳定五子棋', randomLevel: 4, path: 'random-instability-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '每个棋子都有随机寿命。' },
             { id: 'match-wuziqi', name: '消除五子棋', randomLevel: 0, path: 'match-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '' },
             { id: 'drift-wuziqi', name: '漂移五子棋', randomLevel: 0, path: 'drift-wuziqi', enabled: true, recommended: false, category: '五子棋/成型', intro: '' },

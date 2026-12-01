@@ -42,7 +42,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new Set([this.boardToString(this.board)]);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -304,6 +304,30 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
     /** 下发给客户端的断线（外层数组是新的一份，内层数组只读共享） */
     _brokenEdgesForState() {
         return this.brokenEdgeList.slice();
+    }
+
+    prepareEditedTopology({ brokenEdges }) {
+        if (brokenEdges === undefined) return;
+        const n = this.boardSize;
+        if (!Array.isArray(brokenEdges) || brokenEdges.length > 2 * n * (n - 1)) {
+            throw new Error('无效的断线数据。');
+        }
+        const seen = new Set();
+        for (const edge of brokenEdges) {
+            if (!Array.isArray(edge) || edge.length !== 4 || !edge.every(Number.isInteger)) {
+                throw new Error('无效的断线坐标。');
+            }
+            const [r1, c1, r2, c2] = edge;
+            if (!this._isValidPoint(r1, c1) || !this._isValidPoint(r2, c2)
+                || Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) {
+                throw new Error('断线必须连接棋盘上相邻的两个点。');
+            }
+            const a = r1 * n + c1, b = r2 * n + c2;
+            const key = Math.min(a, b) * n * n + Math.max(a, b);
+            if (seen.has(key)) throw new Error('不能重复设置同一条断线。');
+            seen.add(key);
+        }
+        return () => this._setBrokenEdgesFromList(brokenEdges);
     }
 
     /* ---------- 规则：全部走公共层 gridGraphWeiqiRules（邻接 = 断线后的四邻） ---------- */
@@ -636,7 +660,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length == 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+            this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -662,9 +686,11 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         this.brokenEdgeList = [];
         this._generateBrokenEdges();
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+        this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();
+        this.historyBoardSet.add(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -742,9 +768,10 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         this.brokenEdgeList = [];
         this._generateBrokenEdges();
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+        this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new Set([this.boardToString(this.board)]);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -787,6 +814,8 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         this._setBrokenEdgesFromList(data.brokenEdges);   // 断线以棋谱记录为准
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
+        this.openingBoard = this.copyBoard(this.board);
+        this.historyBoardSet = new Set([this.boardToString(this.board)]);
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(BrokenLineWeiqiRoom.parseMove);

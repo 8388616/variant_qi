@@ -333,20 +333,20 @@ const scoreTitle = document.getElementById('scoreTitle');
                     const radius = stoneRadius;
                     ctx.save();
                     ctx.shadowBlur = 6;
-                    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                    ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                     ctx.shadowOffsetY = 2;
                     const grad = ctx.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
                     if (val === 1) {
                         grad.addColorStop(0, '#444');
                         grad.addColorStop(0.6, '#222');
-                        grad.addColorStop(1, '#111');
+                        grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
                     } else {
                         grad.addColorStop(0, '#fff');
                         grad.addColorStop(0.5, '#eee');
-                        grad.addColorStop(1, '#aaa');
+                        grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                     }
                     ctx.beginPath();
-                    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius);
                     ctx.fillStyle = grad;
                     ctx.fill();
                     ctx.restore();
@@ -459,7 +459,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     // 行 0 在底：悬停 y 需与落子/棋子绘制同一反转，否则悬停显示到上下对称格
                     const y = PADDING + (ps.BOARD_SIZE - 1 - ps.hoverRow) * CELL_SIZE + CELL_SIZE / 2;
                     ctx.beginPath();
-                    ctx.arc(x, y, CELL_SIZE * 0.38, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, CELL_SIZE * 0.38);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;

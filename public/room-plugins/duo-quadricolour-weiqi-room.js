@@ -456,7 +456,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ctx.translate(-(ps.viewCenterX || cs / 2), -(ps.viewCenterY || cs / 2));
             }
             const sr = cell * 0.44;
-            const gloss = 3 * invZ;
             const b = ps.board || [];
             for (let r = 0; r < N; r++) {
                 const rowArr = b[r];
@@ -466,20 +465,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                     if (v !== 3 && v !== 4) continue;
                     const x = pad + c * cell;
                     const y = pad + (N - 1 - r) * cell;
-                    ctx.save();
-                    ctx.shadowBlur = 6 * invZ;
-                    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-                    ctx.shadowOffsetY = 2 * invZ;
-                    const grad = ctx.createRadialGradient(x - gloss, y - gloss, sr * 0.2, x, y, sr * 1.2);
-                    // 与公共黑子样式一致(三层 #444/#222/#111 结构),仅换深红/深蓝
-                    if (v === 3) { grad.addColorStop(0, '#aa3630'); grad.addColorStop(0.6, '#912723'); grad.addColorStop(1, '#6e1d1a'); }
-                    else { grad.addColorStop(0, '#3a5baf'); grad.addColorStop(0.6, '#2c4295'); grad.addColorStop(1, '#101d6e'); }
-                    ctx.beginPath();
-                    ctx.arc(x, y, sr, 0, Math.PI * 2);
-                    ctx.fillStyle = grad;
-                    ctx.fill();
-                    ctx.restore();
-                    // 无高光小点(与黑子观感一致:黑子高光点与本体同色不可见)
+                    QiSquareWeiqiCanvas.draw.colourStone(ctx, x, y, sr, v, invZ);
                 }
             }
             // 红/蓝最后落子标记:与公共一致 —— 显示序号/形势判断时用外侧标记(公共已画,
@@ -509,7 +495,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ctx.save();
                 ctx.globalAlpha = 0.45;
                 ctx.beginPath();
-                ctx.arc(pad + ps.hoverCol * cell, pad + (N - 1 - ps.hoverRow) * cell, cell * 0.44, 0, Math.PI * 2);
+                QiSquareWeiqiCanvas.traceStoneOutline(ctx, pad + ps.hoverCol * cell, pad + (N - 1 - ps.hoverRow) * cell, cell * 0.44);
                 ctx.fillStyle = hoverColor;
                 ctx.fill();
                 ctx.restore();

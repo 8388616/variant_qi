@@ -602,20 +602,20 @@ const BOARD_MARK_CHAR_LIST = (() => {
                             const y = lineY(rr, g);
                             ctx.save();
                             ctx.shadowBlur = 6 * shInv;
-                            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                            ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                             ctx.shadowOffsetY = 2 * shInv;
                             const grad = ctx.createRadialGradient(x - gloss, y - gloss, stoneRadius * 0.2, x, y, stoneRadius * 1.2);
                             if (val === 1) {
                                 grad.addColorStop(0, '#444');
                                 grad.addColorStop(0.6, '#222');
-                                grad.addColorStop(1, '#111');
+                                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
                             } else {
                                 grad.addColorStop(0, '#fff');
                                 grad.addColorStop(0.5, '#eee');
-                                grad.addColorStop(1, '#aaa');
+                                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                             }
                             ctx.beginPath();
-                            ctx.arc(x, y, stoneRadius, 0, 2 * Math.PI);
+                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
                             ctx.fillStyle = grad;
                             ctx.fill();
                             ctx.restore();
@@ -753,7 +753,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                     for (const rr of torusImages(hr, n, s, D, ps.torusOffsetRow)) {
                         for (const cc of columnImages(hc, n, s, D)) {
                             ctx.beginPath();
-                            ctx.arc(lineX(cc, g), lineY(rr, g), stoneRadius, 0, 2 * Math.PI);
+                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius);
                             ctx.fillStyle = hoverColor;
                             ctx.fill();
                         }

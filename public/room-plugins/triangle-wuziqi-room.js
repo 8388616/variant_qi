@@ -336,15 +336,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                 const p = triCoordToPixel(r, c);
                 ctx.save();
                 ctx.shadowBlur = 6;
-                ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                 ctx.shadowOffsetY = 2;
                 const grad = ctx.createRadialGradient(p.x - 3, p.y - 3, stoneRadius * 0.2, p.x, p.y, stoneRadius * 1.2);
                 if (val === 1) {
-                    grad.addColorStop(0, '#444'); grad.addColorStop(0.6, '#222'); grad.addColorStop(1, '#111');
+                    grad.addColorStop(0, '#444'); grad.addColorStop(0.6, '#222'); grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
                 } else {
-                    grad.addColorStop(0, '#fff'); grad.addColorStop(0.5, '#eee'); grad.addColorStop(1, '#aaa');
+                    grad.addColorStop(0, '#fff'); grad.addColorStop(0.5, '#eee'); grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                 }
-                ctx.beginPath(); ctx.arc(p.x, p.y, stoneRadius, 0, 2 * Math.PI);
+                ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
                 ctx.fillStyle = grad; ctx.fill(); ctx.restore();
             }
 
@@ -415,7 +415,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
                     // 悬停预览与棋子同径（与三角围棋一致）
-                    ctx.arc(p.x, p.y, stoneRadius, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;
@@ -1089,6 +1089,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
         }
 
+        window.addEventListener('qiStoneAppearanceChanged', drawBoard);
         connectWebSocket();
         })();
     }

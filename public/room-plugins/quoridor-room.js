@@ -893,15 +893,15 @@ const scoreBoard = document.getElementById('scoreBoard');
                     if (black) {
                         grd.addColorStop(0, '#666');
                         grd.addColorStop(0.55, '#111');
-                        grd.addColorStop(1, '#000');
+                        grd.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#000', '#111'));
                     } else {
                         grd.addColorStop(0, '#fff');
                         grd.addColorStop(0.55, '#e8e8e8');
-                        grd.addColorStop(1, '#bbb');
+                        grd.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#bbb', '#e8e8e8'));
                     }
                     ctx.fillStyle = grd;
                     ctx.beginPath();
-                    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad);
                     ctx.fill();
                 }
 
@@ -938,7 +938,7 @@ const scoreBoard = document.getElementById('scoreBoard');
                         ? (ps.hoverPawnValid ? 'rgba(0,0,0,0.5)' : 'rgba(200,0,0,0.35)')
                         : (ps.hoverPawnValid ? 'rgba(255,255,255,0.65)' : 'rgba(200,0,0,0.35)');
                     ctx.beginPath();
-                    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad);
                     ctx.fill();
                     ctx.restore();
                 }
@@ -1677,6 +1677,7 @@ const scoreBoard = document.getElementById('scoreBoard');
             syncFromState(Q.initialState());
             window.__qd = { ps, cellOriginY, cellOrigin, nearestWallPlacement, N };
             updateRadioStyles();
+            window.addEventListener('qiStoneAppearanceChanged', drawBoard);
             connectWebSocket();
         })();
         })();

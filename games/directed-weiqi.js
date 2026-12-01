@@ -34,7 +34,6 @@ function createTopology(size, directedEdges, scoringOps) {
     const outgoing = adjacent.map((neighbors, from) => neighbors.filter(to => supplies(from, to)));
     const ordinary = adjacent.map((neighbors, from) =>
         neighbors.filter(to => supplies(from, to) && supplies(to, from)));
-    if (ordinary.some(neighbors => neighbors.length === 0)) throw new Error('每个点至少需要一条没有箭头的连线。');
     const physical = adjacent.map(neighbors => neighbors.map(i => points[i]));
     const ops = scoringOps(size, size, (r, c) => physical[point(r, c)], valid);
 
@@ -297,6 +296,16 @@ function isBoardSize(size) {
 
 class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
 {
+    prepareEditedTopology({ directedEdges }) {
+        if (directedEdges === undefined) return;
+        const n = this.boardSize;
+        if (!Array.isArray(directedEdges) || directedEdges.length > 2 * n * (n - 1)) {
+            throw new Error('无效的单向线数据。');
+        }
+        const topology = createTopology(n, directedEdges, gridGraphWeiqiScoringOps);
+        return () => { this.topology = topology; };
+    }
+
     constructor(room, initialSize = 19) {
         super(room);
         this.boardSize = initialSize;

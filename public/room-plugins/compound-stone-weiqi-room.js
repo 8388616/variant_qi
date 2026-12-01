@@ -219,7 +219,7 @@ window.RoomPlugins['compound-stone-weiqi'] = {
                 const points=Rules.coords(selectionMove(ps.hoverRow,ps.hoverCol),pieces);
                 if(points && Rules.geometryValid(ps.board,points)){
                     painter.save();painter.globalAlpha=.45;painter.fillStyle=sideToMove()===1?'#222':'#fff';
-                    for(const [r,c] of points){painter.beginPath();painter.arc(ps.PADDING+c*cell,ps.PADDING+(ps.BOARD_SIZE-1-r)*cell,radius,0,Math.PI*2);painter.fill();}
+                    for(const [r,c] of points){painter.beginPath();QiSquareWeiqiCanvas.traceStoneOutline(painter, ps.PADDING+c*cell,ps.PADDING+(ps.BOARD_SIZE-1-r)*cell,radius);painter.fill();}
                     painter.restore();
                 }
             }

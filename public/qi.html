@@ -1395,6 +1395,10 @@
                     return;
                 }
             }
+            const coinRecord = !isSgf && data && !data.gameId && !data.gameType && Number.isInteger(data.L)
+                && Array.isArray(data.moves) && data.moves.every(move => move === null
+                    || Array.isArray(move) && move.length === 2 && move.every(Number.isFinite));
+            if (coinRecord) data = { ...data, gameId: 'coin-weiqi' };
             const gameId = QiGameCatalog.normalizeGameId(data && data.gameId);
             if (isSgf && gameId === 'directed-weiqi') {
                 qiAlert('SGF 无法保存单向线的位置和方向，请导入 JSON 棋谱。');
@@ -1606,6 +1610,75 @@
             });
         }
 
+        function createGameCategory(label, games, titleId) {
+            const section = document.createElement('section');
+            section.className = 'game-category-row';
+            section.setAttribute('aria-labelledby', titleId);
+
+            const head = document.createElement('div');
+            head.className = 'game-category-head';
+            const title = document.createElement('h2');
+            title.className = 'game-category-title';
+            title.id = titleId;
+            title.textContent = label;
+            const divider = document.createElement('span');
+            divider.className = 'game-category-divider';
+            divider.setAttribute('aria-hidden', 'true');
+            head.append(title, divider);
+
+            const cards = document.createElement('div');
+            cards.className = 'game-category-cards';
+            cards.append(...games.map(createGameCard));
+            section.append(head, cards);
+            return { section, head };
+        }
+
+        function renderRecentGames(gameIds) {
+            const games = [...new Set(gameIds)]
+                .map(id => GAMES_DATA.find(game => game.enabled && game.id === id))
+                .filter(Boolean)
+                .slice(0, 5);
+            const previous = document.getElementById('recent-games-category');
+            if (!games.length) {
+                previous?.remove();
+                return;
+            }
+            const key = games.map(game => game.id).join(',');
+            if (previous?.dataset.gameIds === key) return;
+            const { section } = createGameCategory('最近游玩', games, 'recent-games-title');
+            section.id = 'recent-games-category';
+            section.dataset.gameIds = key;
+            if (previous) previous.replaceWith(section);
+            else document.getElementById('platform-games-grid').prepend(section);
+            applyGameSearchFilter();
+        }
+
+        let recentAccountId = null;
+        let recentRequest = null;
+        async function refreshRecentGames() {
+            const accountId = window.qiLobbyAccountId ?? null;
+            if (accountId !== recentAccountId) {
+                recentAccountId = accountId;
+                recentRequest?.abort();
+                recentRequest = null;
+                renderRecentGames([]);
+            }
+            if (accountId === null || recentRequest) return;
+            const request = new AbortController();
+            recentRequest = request;
+            try {
+                const response = await fetch('/qi/auth/recent-games', {
+                    cache: 'no-store', signal: request.signal
+                });
+                if (!response.ok) return;
+                const { games } = await response.json();
+                if (request === recentRequest && Array.isArray(games)) renderRecentGames(games);
+            } catch (_) { /* 账户下次刷新时重试 */ }
+            finally {
+                if (request === recentRequest) recentRequest = null;
+            }
+        }
+
         function renderGamesCatalog() {
             const gridContainer = document.getElementById('platform-games-grid');
             const prevQuery = document.getElementById('gameSearchInput')?.value || '';
@@ -1620,24 +1693,7 @@
                 const catGames = GAMES_DATA.filter(g => g.category === cat);
                 if (!catGames.length) continue;
 
-                const section = document.createElement('section');
-                section.className = 'game-category-row';
-                const titleId = `game-category-title-${catIdx}`;
-                section.setAttribute('aria-labelledby', titleId);
-
-                const head = document.createElement('div');
-                head.className = 'game-category-head';
-
-                const title = document.createElement('h2');
-                title.className = 'game-category-title';
-                title.id = titleId;
-                title.textContent = cat;
-
-                const divider = document.createElement('span');
-                divider.className = 'game-category-divider';
-                divider.setAttribute('aria-hidden', 'true');
-
-                head.append(title, divider);
+                const { section, head } = createGameCategory(cat, catGames, `game-category-title-${catIdx}`);
 
                 if (!firstCategoryRendered) {
                     firstCategoryRendered = true;
@@ -1689,13 +1745,6 @@
                     head.appendChild(tools);
                 }
 
-                const cards = document.createElement('div');
-                cards.className = 'game-category-cards';
-                catGames.forEach((game) => {
-                    cards.appendChild(createGameCard(game));
-                });
-
-                section.append(head, cards);
                 fragment.appendChild(section);
             }
 
@@ -1928,6 +1977,8 @@
         })();
 
         renderGamesCatalog();
+        window.addEventListener('qiLobbyAccountRefreshed', refreshRecentGames);
+        refreshRecentGames();
         refreshRoomList();
         setInterval(() => {
             refreshRoomList();

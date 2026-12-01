@@ -305,7 +305,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
             ctx.globalAlpha = 0.45;
             ctx.beginPath();
-            ctx.arc(PADDING + c * CELL_SIZE, PADDING + (BOARD_SIZE - 1 - r) * CELL_SIZE, CELL_SIZE * 0.44, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + c * CELL_SIZE, PADDING + (BOARD_SIZE - 1 - r) * CELL_SIZE, CELL_SIZE * 0.44);
             ctx.fillStyle = ps.mySlot === 'player1' ? '#222' : '#fff';
             ctx.fill();
             ctx.globalAlpha = 1;
@@ -377,7 +377,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     const y = PADDING + ps.hoverRow * CELL_SIZE;
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    ctx.arc(x, y, CELL_SIZE * 0.44, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, CELL_SIZE * 0.44);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1;
@@ -1732,6 +1732,7 @@ syncState,
             }
         }
 
+        window.addEventListener('qiStoneAppearanceChanged', drawAllBoards);
         connectWebSocket();
         })();
     }

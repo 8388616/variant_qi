@@ -1,5 +1,31 @@
 window.RoomPlugins = window.RoomPlugins || {};
-window.RoomPlugins['directed-weiqi'] = {
+window.RoomPlugins['directed-weiqi'] = (() => {
+    const edgeEditTools = [
+        { value: 'cycleEdge', label: '切换方向', icon: false },
+        { value: 'clearArrow', label: '无箭头', icon: false },
+        { value: 'arrowLeft', label: '左箭头', direction: [0, -1] },
+        { value: 'arrowRight', label: '右箭头', direction: [0, 1] },
+        { value: 'arrowUp', label: '上箭头', direction: [1, 0] },
+        { value: 'arrowDown', label: '下箭头', direction: [-1, 0] }
+    ];
+    const arrowArmLength = Math.hypot(0.058 + 0.05, 0.13) * 1.2;
+    const arrowBack = arrowArmLength * Math.cos(Math.PI / 4);
+    const arrowSide = arrowArmLength * Math.sin(Math.PI / 4);
+
+    function traceArrowBetween(path, from, to) {
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        // 两翼各自的中点连线以格线中点为中心。
+        const midX = (from.x + to.x) / 2;
+        const midY = (from.y + to.y) / 2;
+        const halfBackX = dx * arrowBack / 2;
+        const halfBackY = dy * arrowBack / 2;
+        path.moveTo(midX - halfBackX - dy * arrowSide, midY - halfBackY + dx * arrowSide);
+        path.lineTo(midX + halfBackX, midY + halfBackY);
+        path.lineTo(midX - halfBackX + dy * arrowSide, midY - halfBackY - dx * arrowSide);
+    }
+
+return {
     shell: {
         "title": "有向围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机出现带箭头的单向线，气不能从逆箭头方向取得。<br /><br />",
@@ -31,8 +57,22 @@ window.RoomPlugins['directed-weiqi'] = {
             {
                 "value": "white",
                 "label": "白子"
-            }
-        ]
+            },
+            ...edgeEditTools
+        ],
+        drawEditToolIcon(ctx, tool, x, y, cellSize) {
+            if (!tool.direction) return false;
+            const [dr, dc] = tool.direction;
+            const dx = dc * cellSize * 0.7, dy = -dr * cellSize * 0.7;
+            const path = new Path2D();
+            traceArrowBetween(path, { x: x - dx, y: y - dy }, { x: x + dx, y: y + dy });
+            ctx.lineWidth = 1.4;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = QiSquareWeiqiCanvas.GRID_LINE_COLOR;
+            ctx.stroke(path);
+            return true;
+        }
     },
     mount: function (ctx) {
         var gameType = ctx.gameType;
@@ -75,7 +115,6 @@ window.RoomPlugins['directed-weiqi'] = {
             const outgoing = adjacent.map((neighbors, from) => neighbors.filter(to => supplies(from, to)));
             const ordinary = adjacent.map((neighbors, from) =>
                 neighbors.filter(to => supplies(from, to) && supplies(to, from)));
-            if (ordinary.some(neighbors => neighbors.length === 0)) throw new Error('每个点至少需要一条没有箭头的连线。');
             const physical = adjacent.map(neighbors => neighbors.map(i => points[i]));
             const ops = scoringOps(size, size, (r, c) => physical[point(r, c)], valid);
 
@@ -283,7 +322,6 @@ window.RoomPlugins['directed-weiqi'] = {
             replayStep: 0,
             replayTotalSteps: 0,
             showMoveNumbers: false,
-            stoneShape: 'four-lobed',
             moveLog: [],
             tryPlayMode: false,
             tryPlayBaseStep: 0,
@@ -435,38 +473,81 @@ const BOARD_MARK_CHAR_LIST = (() => {
         const scoringOps = QiWeiqiSquarePageRuntime.gridGraphWeiqiScoringOps;
         let topology = createTopology(ps.BOARD_SIZE, [], scoringOps);
         let topologyKey = '';
-        const arrowArmLength = Math.hypot(0.058 + 0.05, 0.13) * 1.2;
-        const arrowBack = arrowArmLength * Math.cos(Math.PI / 4);
-        const arrowSide = arrowArmLength * Math.sin(Math.PI / 4);
+        function arrowIndex(edges, [r1, c1, r2, c2]) {
+            return edges.findIndex(([a, b, c, d]) => (a === r1 && b === c1 && c === r2 && d === c2)
+                || (a === r2 && b === c2 && c === r1 && d === c1));
+        }
+
+        // undefined 表示无需改动，null 表示移除已有箭头。
+        function targetArrow(tool, edge, current) {
+            const [r1, c1, r2, c2] = edge;
+            // 边命中结果按行/列升序，棋盘箭头显示方向与记录的供气方向相反。
+            if (tool === 'cycleEdge') {
+                if (!current) return [r2, c2, r1, c1];
+                return current[0] === r1 && current[1] === c1 ? null : edge;
+            }
+            if (tool === 'clearArrow') return current ? null : undefined;
+            const [dr, dc] = edgeEditTools.find(item => item.value === tool).direction;
+            if (dr ? r1 === r2 : c1 === c2) return;
+            const arrow = dr > 0 || dc > 0 ? [r2, c2, r1, c1] : edge;
+            if (current?.[0] === arrow[0] && current[1] === arrow[1]) return;
+            return arrow;
+        }
+
+        function traceArrow(path, [r1, c1, r2, c2]) {
+            // 棋谱仍记录供气方向，棋盘箭头则指向供气的点。
+            const from = ps.recordPointToCanvas(r2, c2);
+            const to = ps.recordPointToCanvas(r1, c1);
+            traceArrowBetween(path, from, to);
+        }
 
         function drawArrows() {
-            if (!topology.edges.length) return;
+            const edges = topology.edges;
+            const hovered = ps.editModeEnabled ? ps.hoverEditEdge : null;
+            const index = hovered ? arrowIndex(edges, hovered) : -1;
+            const current = edges[index];
+            const target = hovered ? targetArrow(ps.editTool, hovered, current) : undefined;
+            // 下一步移除箭头时，先将当前箭头淡化。
+            const preview = target === null ? current : target;
+            if (!edges.length && !preview) return;
             const arrows = new Path2D();
-            for (const [r1, c1, r2, c2] of topology.edges) {
-                // 棋谱仍记录供气方向，棋盘箭头则指向供气的点。
-                const from = ps.recordPointToCanvas(r2, c2);
-                const to = ps.recordPointToCanvas(r1, c1);
-                const dx = to.x - from.x;
-                const dy = to.y - from.y;
-                // 两翼各自的中点连线以格线中点为中心。
-                const midX = (from.x + to.x) / 2;
-                const midY = (from.y + to.y) / 2;
-                const halfBackX = dx * arrowBack / 2;
-                const halfBackY = dy * arrowBack / 2;
-                arrows.moveTo(midX - halfBackX - dy * arrowSide, midY - halfBackY + dx * arrowSide);
-                arrows.lineTo(midX + halfBackX, midY + halfBackY);
-                arrows.lineTo(midX - halfBackX + dy * arrowSide, midY - halfBackY - dx * arrowSide);
-            }
+            edges.forEach((edge, i) => {
+                if (!preview || i !== index) traceArrow(arrows, edge);
+            });
             ctx.save();
             ctx.lineWidth = 1.5;
             ctx.lineJoin = 'round';
             ctx.strokeStyle = QiSquareWeiqiCanvas.GRID_LINE_COLOR;
             ctx.stroke(arrows);
+            if (preview) {
+                const path = new Path2D();
+                traceArrow(path, preview);
+                ctx.globalAlpha = 0.45;
+                ctx.stroke(path);
+            }
             ctx.restore();
         }
 
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
+            enforceTryPlaySuperko: true,
+            editEdges: {
+                field: 'directedEdges',
+                tools: edgeEditTools.map(tool => tool.value),
+                read: () => topology.edges,
+                write(edges) {
+                    topology = createTopology(ps.BOARD_SIZE, edges, scoringOps);
+                    topologyKey = ps.BOARD_SIZE + ':' + JSON.stringify(edges);
+                },
+                change(tool, edge, edges) {
+                    const index = arrowIndex(edges, edge);
+                    const arrow = targetArrow(tool, edge, edges[index]);
+                    if (arrow === undefined) return null;
+                    if (index < 0) return [...edges, arrow];
+                    if (arrow) return edges.map((existing, i) => i === index ? arrow : existing);
+                    return edges.filter((_, i) => i !== index);
+                }
+            },
             recordDownloadPrefix,
             minLib,
             maxWeakLiberties: 2,
@@ -864,7 +945,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
         if (isMouseDevice)
         {
             canvas.addEventListener('mousemove', (e) => {
-                if (boardMousePanning) return;
+                if (boardMousePanning || (ps.editModeEnabled && ps.editEdgeTool)) return;
                 if (ps.waitingScoreConfirm) {
                     if (ps.isHoverValid) { ps.isHoverValid = false; ps.hoverRow = -1; ps.hoverCol = -1; drawBoardCore(); }
                     return;
@@ -904,8 +985,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ps.waitingScoreConfirm = false;
             };
         }
-        QiSquareWeiqiCanvas.bindStoneShapeSelect(ps, drawBoardCore);
         connectWebSocket(handleMessage);
         })();
     }
 };
+})();

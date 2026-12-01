@@ -1,5 +1,83 @@
 window.RoomPlugins = window.RoomPlugins || {};
-window.RoomPlugins['mirror-weiqi'] = {
+window.RoomPlugins['mirror-weiqi'] = (() => {
+    function drawMirrorPiece(ctx, x, y, cellSize, direction, preview) {
+        const a = cellSize * 0.37;
+        // The right angle is opposite the facing direction; the hypotenuse faces it.
+        const sx = direction.includes('L') ? 1 : -1;
+        const sy = direction.includes('U') ? 1 : -1;
+        const corners = [
+            { x: sx * a, y: sy * a },
+            { x: sx * a, y: -sy * a },
+            { x: -sx * a, y: sy * a }
+        ];
+        function triangle(points, dx = 0, dy = 0) {
+            ctx.beginPath();
+            ctx.moveTo(points[0].x + dx, points[0].y + dy);
+            for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x + dx, points[i].y + dy);
+            ctx.closePath();
+        }
+        ctx.save();
+        if (preview) ctx.globalAlpha = 0.6;
+        ctx.translate(x, y);
+        ctx.lineJoin = 'round';
+        // One fixed light source above the board: backing and shadow extend straight down.
+        const depth = cellSize * 0.065;
+        ctx.shadowColor = 'rgba(25, 20, 16, 0.42)';
+        ctx.shadowBlur = cellSize * 0.13;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = cellSize * 0.07;
+        triangle(corners, 0, depth);
+        ctx.fillStyle = '#414b55';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+
+        const frame = ctx.createLinearGradient(0, -a, 0, a);
+        frame.addColorStop(0, '#f5f7f9');
+        frame.addColorStop(1, '#7b8791');
+        triangle(corners);
+        ctx.fillStyle = frame;
+        ctx.fill();
+        ctx.strokeStyle = '#727d86';
+        ctx.lineWidth = cellSize * 0.025;
+        ctx.stroke();
+
+        // Inset about the triangle's incenter to keep an even silver rim.
+        const insetCenter = a * (Math.SQRT2 - 1);
+        const glass = corners.map(p => ({
+            x: sx * insetCenter + (p.x - sx * insetCenter) * 0.79,
+            y: sy * insetCenter + (p.y - sy * insetCenter) * 0.79
+        }));
+        triangle(glass);
+        // The glass also fades vertically, independent of the mirror's facing direction.
+        const reflection = ctx.createLinearGradient(0, -a, 0, a);
+        reflection.addColorStop(0, '#f4f7f9');
+        reflection.addColorStop(1, '#9daab3');
+        ctx.fillStyle = reflection;
+        ctx.fill();
+
+        // Bevels facing upward catch the light; downward-facing edges stay darker.
+        const center = { x: sx * a / 3, y: sy * a / 3 };
+        for (let i = 0; i < corners.length; i++) {
+            const p = corners[i], q = corners[(i + 1) % corners.length];
+            const dx = q.x - p.x, dy = q.y - p.y;
+            let nx = dy, ny = -dx;
+            if (nx * ((p.x + q.x) / 2 - center.x) + ny * ((p.y + q.y) / 2 - center.y) < 0) {
+                nx = -nx;
+                ny = -ny;
+            }
+            const lighting = -ny / Math.hypot(dx, dy);
+            const silver = Math.round(153 + 100 * Math.max(0, lighting) - 65 * Math.max(0, -lighting));
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(q.x, q.y);
+            ctx.strokeStyle = `rgb(${silver}, ${Math.min(255, silver + 4)}, ${Math.min(255, silver + 8)})`;
+            ctx.lineWidth = cellSize * 0.035;
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+return {
     shell: {
         "title": "镜子围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />开局随机布置镜子，数量约为棋盘总点数的8.3%。镜子提供气，也可以落子；被棋子覆盖后永久消失。<br /><br />镜子的斜边是镜子的方向。落子时，会经过上下左右四个方向面向落子的点的镜子反射，在反射点同时落子；如果在反射途中又遇到其它镜子，则继续反射。若遇到背对的镜子，则穿过。<br /><br />若反射点已经有棋子，则不再落子；若反射点有镜子，则落子同时清除镜子。<br /><br />",
@@ -17,6 +95,11 @@ window.RoomPlugins['mirror-weiqi'] = {
             "compoundPalette": false,
             "zoomScroll": false,
             "holeStyle": false
+        },
+        drawEditToolIcon(ctx, tool, x, y, cellSize) {
+            if (!tool.value.startsWith('mirror')) return false;
+            drawMirrorPiece(ctx, x, y, cellSize, tool.value.slice(-2));
+            return true;
         },
         "editTools": [
             {
@@ -282,80 +365,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (!mirrorRules.DIRECTIONS.includes(direction)) return;
             const x = ps.PADDING + col * ps.CELL_SIZE;
             const y = ps.PADDING + (ps.BOARD_SIZE - 1 - row) * ps.CELL_SIZE;
-            const a = ps.CELL_SIZE * 0.37;
-            // The right angle is opposite the facing direction; the hypotenuse faces it.
-            const sx = direction.includes('L') ? 1 : -1;
-            const sy = direction.includes('U') ? 1 : -1;
-            const corners = [
-                { x: sx * a, y: sy * a },
-                { x: sx * a, y: -sy * a },
-                { x: -sx * a, y: sy * a }
-            ];
-            function triangle(points, dx = 0, dy = 0) {
-                ctx.beginPath();
-                ctx.moveTo(points[0].x + dx, points[0].y + dy);
-                for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x + dx, points[i].y + dy);
-                ctx.closePath();
-            }
-            ctx.save();
-            if (preview) ctx.globalAlpha = 0.6;
-            ctx.translate(x, y);
-            ctx.lineJoin = 'round';
-            // One fixed light source above the board: backing and shadow extend straight down.
-            const depth = ps.CELL_SIZE * 0.065;
-            ctx.shadowColor = 'rgba(25, 20, 16, 0.42)';
-            ctx.shadowBlur = ps.CELL_SIZE * 0.13;
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = ps.CELL_SIZE * 0.07;
-            triangle(corners, 0, depth);
-            ctx.fillStyle = '#414b55';
-            ctx.fill();
-            ctx.shadowColor = 'transparent';
-
-            const frame = ctx.createLinearGradient(0, -a, 0, a);
-            frame.addColorStop(0, '#f5f7f9');
-            frame.addColorStop(1, '#7b8791');
-            triangle(corners);
-            ctx.fillStyle = frame;
-            ctx.fill();
-            ctx.strokeStyle = '#727d86';
-            ctx.lineWidth = ps.CELL_SIZE * 0.025;
-            ctx.stroke();
-
-            // Inset about the triangle's incenter to keep an even silver rim.
-            const insetCenter = a * (Math.SQRT2 - 1);
-            const glass = corners.map(p => ({
-                x: sx * insetCenter + (p.x - sx * insetCenter) * 0.79,
-                y: sy * insetCenter + (p.y - sy * insetCenter) * 0.79
-            }));
-            triangle(glass);
-            // The glass also fades vertically, independent of the mirror's facing direction.
-            const reflection = ctx.createLinearGradient(0, -a, 0, a);
-            reflection.addColorStop(0, '#f4f7f9');
-            reflection.addColorStop(1, '#9daab3');
-            ctx.fillStyle = reflection;
-            ctx.fill();
-
-            // Bevels facing upward catch the light; downward-facing edges stay darker.
-            const center = { x: sx * a / 3, y: sy * a / 3 };
-            for (let i = 0; i < corners.length; i++) {
-                const p = corners[i], q = corners[(i + 1) % corners.length];
-                const dx = q.x - p.x, dy = q.y - p.y;
-                let nx = dy, ny = -dx;
-                if (nx * ((p.x + q.x) / 2 - center.x) + ny * ((p.y + q.y) / 2 - center.y) < 0) {
-                    nx = -nx;
-                    ny = -ny;
-                }
-                const lighting = -ny / Math.hypot(dx, dy);
-                const silver = Math.round(153 + 100 * Math.max(0, lighting) - 65 * Math.max(0, -lighting));
-                ctx.beginPath();
-                ctx.moveTo(p.x, p.y);
-                ctx.lineTo(q.x, q.y);
-                ctx.strokeStyle = `rgb(${silver}, ${Math.min(255, silver + 4)}, ${Math.min(255, silver + 8)})`;
-                ctx.lineWidth = ps.CELL_SIZE * 0.035;
-                ctx.stroke();
-            }
-            ctx.restore();
+            drawMirrorPiece(ctx, x, y, ps.CELL_SIZE, direction, preview);
         }
 
         function mirrorDrawBoard() {
@@ -841,3 +851,4 @@ syncState,
         })();
     }
 };
+})();

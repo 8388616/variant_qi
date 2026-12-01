@@ -5,6 +5,8 @@ const path = require("path");
 const { pool } = require("./qi-accounts");
 const { qiMatchTimeControl, qiForcedFriendlyMatch } = require("./common");
 const ratings = require('./qi-ratings');
+const { games } = require('./public/game-catalog');
+const enabledGameIds = new Set(games.filter(game => game.enabled).map(game => game.id));
 const pending = new Map();
 const spoolPath = path.resolve(
   process.env.MATCH_RECORD_SPOOL ||
@@ -142,6 +144,33 @@ async function flush() {
   }
 }
 setInterval(flush, 5000).unref();
+
+async function readRecentGames(userId) {
+  const id = String(userId);
+  // 对局异步落库，在下一次写入前返回大厅也能看到刚开局的棋类。
+  const queued = [...pending.values()].filter(record =>
+    String(record.player1_id) === id || String(record.player2_id) === id);
+  const { rows } = await pool.query(
+    `SELECT game_type, MAX(started_at) AS played_at
+       FROM match_records
+      WHERE (player1_id = $1 OR player2_id = $1)
+        AND game_type = ANY($2::text[]) AND started_at IS NOT NULL
+      GROUP BY game_type
+      ORDER BY played_at DESC, game_type
+      LIMIT 5`,
+    [userId, [...enabledGameIds]],
+  );
+  const playedAt = new Map(rows.map(row => [row.game_type, new Date(row.played_at).getTime()]));
+  for (const { game_type, started_at } of queued) {
+    if (!enabledGameIds.has(game_type)) continue;
+    const time = new Date(started_at).getTime();
+    if (time > (playedAt.get(game_type) ?? -Infinity)) playedAt.set(game_type, time);
+  }
+  return [...playedAt.keys()]
+    .sort((a, b) => playedAt.get(b) - playedAt.get(a) || a.localeCompare(b))
+    .slice(0, 5);
+}
+
 function inspect(room, event = {}) {
   if (!room.roomId || room.retired || room._recordImporting) return;
   const logic = room.gameLogic;
@@ -317,4 +346,4 @@ function install(room) {
 function refreshIdentity(room, client) {
   syncMatchPlayers(room, client);
 }
-module.exports = { install, inspect, close, identities, flush, refreshIdentity };
+module.exports = { install, inspect, close, identities, flush, refreshIdentity, readRecentGames };

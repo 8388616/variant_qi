@@ -582,20 +582,20 @@ const scoreTitle = document.getElementById('scoreTitle');
             const radius = cellSize * 0.44;
             ctx.save();
             ctx.shadowBlur = 6;
-            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
             ctx.shadowOffsetY = 2;
             const gradient = ctx.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
             if (val === 1) {
                 gradient.addColorStop(0, '#444');
                 gradient.addColorStop(0.6, '#222');
-                gradient.addColorStop(1, '#111');
+                gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             } else {
                 gradient.addColorStop(0, '#fff');
                 gradient.addColorStop(0.5, '#eee');
-                gradient.addColorStop(1, '#aaa');
+                gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             ctx.beginPath();
-            ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius);
             ctx.fillStyle = gradient;
             ctx.fill();
             ctx.restore();

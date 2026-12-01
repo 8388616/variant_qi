@@ -289,9 +289,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             const glossOffset = 3 * shInv;
             const rgb = labToRgb(colour);
             const shade = rgb ? mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.45) : null;
+            const strength = QiSquareWeiqiCanvas.stoneShadeStrength();
             context.save();
             context.shadowBlur = (rgb ? 7 : 6) * shInv;
-            context.shadowColor = shade ? `rgba(${shade.r},${shade.g},${shade.b},0.45)` : 'rgba(0,0,0,0.5)';
+            context.shadowColor = shade ? `rgba(${shade.r},${shade.g},${shade.b},${0.45 * strength})` : QiSquareWeiqiCanvas.stoneShadowColor();
             context.shadowOffsetY = 2 * shInv;
             const grad = context.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, rgb ? radius * 1.15 : radius * 1.2);
             if (rgb) {
@@ -299,19 +300,19 @@ const scoreTitle = document.getElementById('scoreTitle');
                 grad.addColorStop(0, rgbCss(mixRgb(rgb, { r: 255, g: 255, b: 255 }, 0.12)));
                 grad.addColorStop(0.3, rgbCss(mixRgb(rgb, { r: 255, g: 255, b: 255 }, 0.04)));
                 grad.addColorStop(0.58, rgbCss(rgb));
-                grad.addColorStop(0.82, rgbCss(mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.12)));
-                grad.addColorStop(1, rgbCss(mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.30)));
+                grad.addColorStop(0.82, rgbCss(mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.12 * strength)));
+                grad.addColorStop(1, rgbCss(mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.30 * strength)));
             } else if (val === 1) {
                 grad.addColorStop(0, '#444');
                 grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, '#111');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             } else {
                 grad.addColorStop(0, '#fff');
                 grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, '#aaa');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             context.beginPath();
-            context.arc(x, y, radius, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(context, x, y, radius);
             context.fillStyle = grad;
             context.fill();
             context.restore();
@@ -394,7 +395,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.save();
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    ctx.arc(x, y, stoneRadius, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
                     ctx.fillStyle = rgb ? rgbCss(rgb) : (ps.tryPlayCurrentPlayer === 1 ? '#222' : '#fff');
                     ctx.fill();
                     ctx.restore();

@@ -69,6 +69,10 @@
         login.removeAttribute("aria-controls");
       }
       closeMenu(false);
+      if (isLobby) {
+        window.qiLobbyAccountId = user?.id ?? null;
+        window.dispatchEvent(new Event("qiLobbyAccountRefreshed"));
+      }
     }
     function announce() {
       try { localStorage.setItem("qiAuthChanged", Date.now() + ":" + Math.random()); } catch (_) {}

@@ -367,14 +367,14 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
             if (color === 1) {
                 grad.addColorStop(0, '#444');
                 grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, '#111');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             } else {
                 grad.addColorStop(0, '#fff');
                 grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, '#aaa');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             c2.beginPath();
-            c2.arc(x, y, radius, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(c2, x, y, radius);
             c2.fillStyle = grad;
             c2.fill();
         }
@@ -972,7 +972,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 const radius = stoneRadius;
                 const { x, y } = VIEW.pos[v];
                 ctx.shadowBlur = 6;
-                ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                 ctx.shadowOffsetY = 2;
                 VIEW.drawStone(ctx, x, y, radius, board[v]);
                 ctx.shadowBlur = 0;
@@ -1054,7 +1054,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.globalAlpha = VIEW.hoverAlpha;
                     ctx.beginPath();
                     // 悬停预览与棋子同径（三角五子棋/围棋一致）
-                    ctx.arc(x, y, stoneRadius, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;
@@ -2101,6 +2101,7 @@ komiInfo,
             applySubShellChrome();
         })();
 
+        window.addEventListener('qiStoneAppearanceChanged', drawBoard);
         connectWebSocket();
         })();
     }

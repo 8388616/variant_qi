@@ -544,6 +544,32 @@ body.qi-room .go-timer-count {
     letter-spacing: 0.02em;
 }
 
+body.qi-room .go-timer-block.is-byoyomi-urgent .go-timer-count {
+    color: #b71c1c;
+}
+
+body.qi-room .go-timer-block.is-byoyomi-urgent {
+    position: relative;
+    border-color: #c62828;
+}
+
+body.qi-room .go-timer-block.is-byoyomi-urgent::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 14px rgba(198, 40, 40, 0.48),
+                0 0 16px 3px rgba(198, 40, 40, 0.32);
+    opacity: var(--qi-byoyomi-glow, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.qi-room .go-timer-block.is-byoyomi-urgent::after {
+        opacity: 0.7;
+    }
+}
+
 body.qi-room .go-timer-over {
     color: var(--qi-room-muted);
     font-family: var(--qi-room-font);
@@ -2383,11 +2409,15 @@ body.qi-room .qi-edit-tool-picker {
 body.qi-room .qi-edit-tool-picker.hidden {
     display: none !important;
 }
+body.qi-room .qi-edit-tool-current,
+body.qi-room .qi-edit-tool-item {
+    font-family: var(--qi-room-font);
+}
 body.qi-room .qi-edit-tool-current {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* 与确定/取消/清空按钮高度恒等（21px），棋子字形较大时向外溢出而不撑高 */
+    gap: 4px;
     height: 21px;
     box-sizing: border-box;
     overflow: visible;
@@ -2403,18 +2433,55 @@ body.qi-room .qi-edit-tool-current {
     white-space: nowrap;
     cursor: pointer;
 }
-/* 棋子文字（矢量渲染）：当前按钮适中、面板大号；「空」用普通字体（与围棋一致） */
+body.qi-room .qi-edit-tool-icon,
 body.qi-room .qi-edit-tool-glyph {
-    /* 象棋棋子用 XiangqiPiece；国际象棋 unicode 符号回退 Segoe UI Symbol / 系统字体 */
-    font-family: 'XiangqiPiece', 'Segoe UI Symbol', var(--qi-room-font);
-    line-height: 1;
-    display: inline-block;
+    width: 26px;
+    height: 26px;
+    flex: none;
 }
-body.qi-room .qi-edit-tool-glyph.is-empty {
-    font-family: var(--qi-room-font);
+body.qi-room .qi-edit-tool-glyph {
+    font-family: 'XiangqiPiece', 'Segoe UI Symbol', var(--qi-room-font);
+    font-size: 23px;
+    line-height: 1;
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+}
+body.qi-room .qi-edit-tool-glyph.is-xiangqi-piece,
+body.qi-room .qi-edit-tool-glyph.is-janggi-piece {
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 28%, #ffe9b9 40%, #fbdea5 72%, #c8a068);
+    border: 1px solid #c8a068;
+    font-size: 16px;
+    box-shadow: 0 1px 2px #0004;
+}
+body.qi-room .qi-edit-tool-glyph.is-janggi-piece {
+    border-radius: 0;
+    clip-path: polygon(29% 0, 71% 0, 100% 29%, 100% 71%, 71% 100%, 29% 100%, 0 71%, 0 29%);
+}
+body.qi-room .qi-edit-tool-glyph.is-inverted {
+    transform: rotate(180deg);
+}
+body.qi-room .qi-edit-tool-glyph.is-stacked span {
+    position: absolute;
+    font-size: 0.88em;
+    transform: translate(-1px, -3px);
+}
+body.qi-room .qi-edit-tool-glyph.is-stacked span + span {
+    transform: translate(1px, 2px);
+}
+body.qi-room .qi-edit-tool-current .qi-edit-tool-icon,
+body.qi-room .qi-edit-tool-current .qi-edit-tool-glyph {
+    width: 17px;
+    height: 17px;
 }
 body.qi-room .qi-edit-tool-current .qi-edit-tool-glyph {
-    font-size: 16px;
+    font-size: 15px;
+}
+body.qi-room .qi-edit-tool-current .is-xiangqi-piece,
+body.qi-room .qi-edit-tool-current .is-janggi-piece {
+    font-size: 10px;
 }
 body.qi-room .qi-edit-tool-panel {
     position: fixed;
@@ -2435,13 +2502,16 @@ body.qi-room .qi-edit-tool-panel.hidden {
 body.qi-room .qi-edit-tool-item {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
+    gap: 4px;
     min-width: 44px;
     min-height: 36px;
-    padding: 2px;
+    padding: 2px 7px;
     border: none;
     background: transparent;
     border-radius: 6px;
+    color: var(--qi-room-ink);
+    white-space: nowrap;
     cursor: pointer;
 }
 body.qi-room .qi-edit-tool-item.is-empty {
@@ -2452,15 +2522,6 @@ body.qi-room .qi-edit-tool-item.is-empty {
 body.qi-room .qi-edit-tool-item:hover {
     background: rgba(184, 110, 52, 0.12);
 }
-body.qi-room .qi-edit-tool-item .qi-edit-tool-glyph {
-    /* 棋子字符 26px；非棋子文字（空/黑子/白子）由 JS 行内设 16px，此处为回退 */
-    font-size: 26px;
-}
-body.qi-room .qi-edit-tool-item .qi-edit-tool-glyph.is-empty {
-    font-size: 16px;
-    color: var(--qi-room-ink);
-}
-
 body.qi-room .board-container {
     display: flex;
     flex-direction: column;

@@ -729,20 +729,20 @@ window.RoomPlugins['sudoku-weiqi'] = {
         function drawStoneAt(ctx2, x, y, color, radius, digit, showNum) {
             ctx2.save();
             ctx2.shadowBlur = 6;
-            ctx2.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx2.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
             ctx2.shadowOffsetY = 2;
             const grad = ctx2.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
             if (color === 1) {
                 grad.addColorStop(0, '#444');
                 grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, '#111');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             } else {
                 grad.addColorStop(0, '#fff');
                 grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, '#aaa');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             ctx2.beginPath();
-            ctx2.arc(x, y, radius, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(ctx2, x, y, radius);
             ctx2.fillStyle = grad;
             ctx2.fill();
             ctx2.restore();
@@ -890,7 +890,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
                         : (ps.mySlot === 'player1' ? '#222' : '#fff');
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    ctx.arc(x, y, stoneRadius, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     if (ps.selectedDigit > 0) {

@@ -484,7 +484,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (hoverColor) {
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    ctx.arc(PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;
@@ -496,7 +496,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (phase === 'select' && (isMouseDevice || mobileTwoStepPlacing()) && isHoverValid && hoverRow >= 0 && hoverCol >= 0 && board[hoverRow][hoverCol] === 0) {
                     ctx.globalAlpha = 0.45;
                     ctx.beginPath();
-                    ctx.arc(PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44, 0, 2 * Math.PI);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44);
                     ctx.fillStyle = mySlot === 'player1' ? '#222' : '#fff';
                     ctx.fill();
                     ctx.globalAlpha = 1.0;
@@ -514,7 +514,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if ((isMouseDevice || mobileTwoStepPlacing()) && tryPlayMode && replayMode && !gameOver && isHoverValid && hoverRow >= 0 && hoverCol >= 0 && board[hoverRow][hoverCol] === 0) {
                 ctx.globalAlpha = 0.45;
                 ctx.beginPath();
-                ctx.arc(PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44, 0, 2 * Math.PI);
+                QiSquareWeiqiCanvas.traceStoneOutline(ctx, PADDING + hoverCol * cellSize, rowToY(hoverRow, cellSize), cellSize * 0.44);
                 ctx.fillStyle = tryPlayCurrentPlayer === 'player1' ? '#222' : '#fff';
                 ctx.fill();
                 ctx.globalAlpha = 1.0;
@@ -1442,6 +1442,7 @@ syncState,
             }
         }
 
+        window.addEventListener('qiStoneAppearanceChanged', drawBoard);
         connectWebSocket();
         })();
     }

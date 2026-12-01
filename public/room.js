@@ -264,6 +264,12 @@
         let ui = null;
         let rafId = 0;
         let adjustMode = false;
+        let observedClock = null;
+        let clockReceivedAt = 0;
+        let clockSocket = null;
+        let clockSample = null;
+        let clockProbeId = 0;
+        let clockProbeSentAt = -Infinity;
 
         function getDefaultTimeControlByBoardSize(boardSize) {
             if (typeof ctx.getTimeControlDefaults === 'function') {
@@ -402,14 +408,16 @@
             const friendlyMatch = wrap.querySelector('#qiTcFriendlyMatch');
             let friendlyReadonly = false, friendlyForced = false, friendlyBeforeForce = false;
             function syncFriendlyMatch() {
-                const forced = !!S._openingEdited || currentHandicap() > 0;
+                const localPlay = !!S.localPlay;
+                const forced = localPlay || !!S._openingEdited || currentHandicap() > 0;
                 if (forced) {
                     if (!friendlyForced) friendlyBeforeForce = friendlyMatch.checked;
                     friendlyMatch.checked = true;
                 } else if (friendlyForced) friendlyMatch.checked = friendlyBeforeForce;
                 friendlyForced = forced;
                 friendlyMatch.disabled = forced || friendlyReadonly || wrap.classList.contains('qi-time-control-readonly');
-                friendlyMatch.title = forced ? '让子棋和编辑过的棋盘固定为友谊赛。' : '';
+                friendlyMatch.title = localPlay ? '本地对弈固定为友谊赛。'
+                    : (forced ? '让子棋和编辑过的棋盘固定为友谊赛。' : '');
             }
             function setFriendlyMatch(checked, readonly) {
                 friendlyForced = false;
@@ -1050,11 +1058,72 @@
             titleEl.appendChild(document.createTextNode(text));
         }
 
+        function setByoyomiWarning(block, remainingMs) {
+            const urgent = Number.isFinite(remainingMs) && remainingMs <= 10000;
+            block.classList.toggle('is-byoyomi-urgent', urgent);
+            if (!urgent) {
+                block.style.removeProperty('--qi-byoyomi-glow');
+                return;
+            }
+            // 从每秒半次脉动起步，按倒计时连续加速，避免变速时跳变。
+            const elapsed = 10 - Math.max(0, remainingMs) / 1000;
+            const cycles = elapsed * (0.5 + 0.04 * elapsed);
+            const opacity = 0.35 + 0.65 * (1 - Math.cos(2 * Math.PI * cycles)) / 2;
+            block.style.setProperty('--qi-byoyomi-glow', opacity.toFixed(3));
+        }
+
+        function clearByoyomiWarning(panel) {
+            panel?.querySelectorAll('.is-byoyomi-urgent').forEach(el => setByoyomiWarning(el, null));
+        }
+
+        function receiveClockSync(event) {
+            if (typeof event.data !== 'string' || !event.data.includes('"clockSync"')) return;
+            let reply;
+            try { reply = JSON.parse(event.data); } catch (_) { return; }
+            if (reply?.type !== 'clockSync' || reply.id !== clockProbeId || !Number.isFinite(reply.serverNow)) return;
+            const receivedAt = performance.now();
+            const roundTrip = receivedAt - clockProbeSentAt;
+            // 选近期往返最快的样本，降低网络排队和页面卡顿对校时的影响。
+            if (!clockSample || roundTrip <= clockSample.roundTrip || receivedAt - clockSample.receivedAt >= 60000) {
+                const offset = reply.serverNow - (clockProbeSentAt + roundTrip / 2);
+                clockSample = { offset, roundTrip, receivedAt };
+            }
+        }
+
+        function setClockSocket(socket) {
+            if (socket === clockSocket) return;
+            clockSocket?.removeEventListener('message', receiveClockSync);
+            clockSocket = socket;
+            clockSample = null;
+            clockProbeSentAt = -Infinity;
+            clockSocket?.addEventListener('message', receiveClockSync);
+        }
+
+        function elapsedSinceClockUpdate(clock) {
+            const now = performance.now();
+            if (clock !== observedClock) {
+                observedClock = clock;
+                clockReceivedAt = now;
+            }
+            setClockSocket(ctx.getWs?.() || null);
+            if (clockSocket?.readyState === 1 && now - clockProbeSentAt >= 15000) {
+                clockProbeSentAt = now;
+                try { clockSocket.send(JSON.stringify({ type: 'clockSync', id: ++clockProbeId })); } catch (_) { /* 连接已断开 */ }
+            }
+            if (!Number.isFinite(clock.serverNow)) return now - clockReceivedAt;
+            const clockUpdatedAt = clock.clockUpdatedAt ?? clock.serverNow;
+            // 校时完成前，从收到快照的时刻起用单调时钟计时。
+            const receivedServerNow = clock.serverNow + (now - clockReceivedAt);
+            const estimatedServerNow = clockSample ? Math.max(receivedServerNow, now + clockSample.offset) : receivedServerNow;
+            return Math.max(0, estimatedServerNow - clockUpdatedAt);
+        }
+
         function updateTimerPanel() {
             const panel = document.getElementById('goTimerPanel');
-            if (!panel) return;
             const mt = S.matchTime;
+            if (!panel) return;
             if (!mt || !mt.settings) {
+                clearByoyomiWarning(panel);
                 // 对局已开始但有人退出：时间框保持可见，把「已退出」写进 goTimerBlackTitle/goTimerWhiteTitle（与围棋一致）
                 const slotsNow = (ctx.getSlots && ctx.getSlots()) || S.slots || {};
                 const startedNow = !!(S.matchStarted || (mt && mt.settings));
@@ -1087,33 +1156,28 @@
             const matchStarted = !!(S.matchStarted || mt.settings);
             const absentBlack = !!(matchStarted && !slots.player1);
             const absentWhite = !!(matchStarted && !slots.player2);
+            const isTimed = mt.settings.timed;
+            const clk = mt.clock;
+            const syncMode = clk?.display?.syncMode;
+            const gameOver = ctx.getGameOver ? ctx.getGameOver() : S.gameOver;
+            const elapsed = isTimed && clk && !gameOver ? elapsedSinceClockUpdate(clk) : 0;
+            const mySlot = ctx.getMySlot ? ctx.getMySlot() : S.mySlot;
 
             function line(slot) {
-                const isTimed = mt.settings && mt.settings.timed;
-                const clk = mt.clock;
+                const active = isTimed && (syncMode ? !!clk.display[slot + 'Live'] : clk?.activeSlot === slot);
+                const running = active && !gameOver && !clk.paused;
                 let countdown = '—';
                 let ox = '—';
-                if (isTimed && clk && clk.player1 && clk.player2) {
-                    const serverSkew = (clk.serverNow != null) ? (Date.now() - clk.serverNow) : 0;
-                    const p = slot === 'player1' ? clk.player1 : clk.player2;
-                    let ms = 0;
-                    if (clk.display && clk.display.syncMode) {
-                        const live = slot === 'player1' ? clk.display.player1Live : clk.display.player2Live;
-                        if (live) {
-                            const base = slot === 'player1' ? clk.display.player1CountdownMs : clk.display.player2CountdownMs;
-                            ms = Math.max(0, (base || 0) - serverSkew);
-                        } else {
-                            ms = p.inByo ? p.byoMs : p.mainMs;
-                        }
-                    } else {
-                        const active = clk.activeSlot === slot;
-                        if (active && clk.display && clk.display.slot === slot) {
-                            ms = Math.max(0, (clk.display.countdownMs || 0) - serverSkew);
-                        } else if (p) {
-                            ms = p.inByo ? p.byoMs : p.mainMs;
-                        }
+                let byoyomiMs = null;
+                if (isTimed && clk?.player1 && clk.player2) {
+                    const p = clk[slot];
+                    let ms = p.inByo ? p.byoMs : p.mainMs;
+                    if (running && (syncMode || clk.display?.slot === slot)) {
+                        const base = syncMode ? clk.display[slot + 'CountdownMs'] : clk.display.countdownMs;
+                        ms = Math.max(0, base - elapsed);
                     }
                     countdown = formatHMS(ms);
+                    if (slot === mySlot && running && p.inByo) byoyomiMs = ms;
                     const rem = Math.max(0, (mt.settings.maxTimeouts || 0) - (p.timeoutsUsed || 0));
                     const tot = mt.settings.maxTimeouts || 0;
                     ox = `${rem}/${tot}`;
@@ -1122,21 +1186,11 @@
                 if (el) {
                     el.querySelector('.go-timer-count').textContent = countdown;
                     el.querySelector('.go-timer-over').textContent = ox;
-                    let activeClass = false;
-                    if (mt.settings && mt.settings.timed && mt.clock) {
-                        if (mt.clock.display && mt.clock.display.syncMode)
-                            activeClass = (slot === 'player1' ? mt.clock.display.player1Live : mt.clock.display.player2Live);
-                        else
-                            activeClass = mt.clock.activeSlot === slot;
-                    } else if (mt.settings && mt.settings.timed === false) {
-                        // 不限时：没有时钟可跟，就用状态里的 currentPlayer 把落子方的框也点出来
-                        const cur = S._timerPanelCurrentPlayer;
-                        activeClass = (cur === 1 && slot === 'player1') || (cur === 2 && slot === 'player2');
-                    }
-                    if (activeClass)
-                        el.classList.add('is-active');
-                    else
-                        el.classList.remove('is-active');
+                    // 不限时：按状态里的 currentPlayer 高亮行棋方。
+                    const cur = S._timerPanelCurrentPlayer;
+                    const untimedActive = isTimed === false && slot === (cur === 1 ? 'player1' : cur === 2 ? 'player2' : null);
+                    el.classList.toggle('is-active', !!active || untimedActive);
+                    setByoyomiWarning(el, byoyomiMs);
                     const ruleEl = el.querySelector('.go-timer-rule');
                     if (ruleEl) ruleEl.textContent = rule;
                     const titleEl = el.querySelector('.go-timer-title');
@@ -1190,6 +1244,7 @@
 
         function resetTimerPanelToInitial() {
             const panel = document.getElementById('goTimerPanel');
+            clearByoyomiWarning(panel);
             if (!panel) return;
             const blocks = panel.querySelectorAll('.go-timer-block');
             blocks.forEach((el) => {
@@ -1259,6 +1314,7 @@
                 tickRaf();
             } else {
                 const panel = document.getElementById('goTimerPanel');
+                clearByoyomiWarning(panel);
                 if (panel) panel.hidden = true;
             }
         }
@@ -1266,6 +1322,8 @@
         function stop() {
             cancelAnimationFrame(rafId);
             rafId = 0;
+            setClockSocket(null);
+            observedClock = null;
             closeModal();
             S.matchTime = null;
             resetTimerPanelToInitial();
@@ -2235,9 +2293,9 @@
                 syncSoloRoomState(msg);
                 const localState = msg.type === 'joined' ? msg.state : msg;
                 if (localState && localState.localPlay !== undefined) S.localPlay = !!localState.localPlay;
-                if (localState && localState.openingEdited !== undefined) {
-                    S._openingEdited = !!localState.openingEdited;
-                    if (mtCtl && mtCtl.refreshFriendlyMatch) mtCtl.refreshFriendlyMatch();
+                if (localState && (localState.localPlay !== undefined || localState.openingEdited !== undefined)) {
+                    if (localState.openingEdited !== undefined) S._openingEdited = !!localState.openingEdited;
+                    mtCtl?.refreshFriendlyMatch();
                 }
                 // 让子：服务端在当前路数上算出的上限，与当前设置（对话框据此建下拉框/预选）
                 if (Number.isFinite(Number(msg.maxHandicap))) S._maxHandicap = Number(msg.maxHandicap);
@@ -3172,7 +3230,27 @@
         return curves;
     })();
 
-    function traceStoneOutline(ctx, x, y, radius, shape) {
+    let currentStoneShape = 'round';
+
+    function stoneShadeStrength(shape = currentStoneShape) {
+        return shape === 'four-lobed' ? 0.5 : 1;
+    }
+
+    function stoneShadowColor(opacity = 0.5, shape = currentStoneShape) {
+        return `rgba(0,0,0,${opacity * stoneShadeStrength(shape)})`;
+    }
+
+    function stoneRimColor(dark, middle, shape = currentStoneShape) {
+        const strength = stoneShadeStrength(shape);
+        if (strength === 1) return dark;
+        const rgb = hex => parseInt(hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3').slice(1), 16);
+        const edge = rgb(dark), mid = rgb(middle);
+        const channels = [16, 8, 0].map(shift =>
+            Math.round((edge >> shift & 255) * strength + (mid >> shift & 255) * (1 - strength)));
+        return `rgb(${channels.join(',')})`;
+    }
+
+    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape) {
         if (shape !== 'four-lobed') {
             ctx.arc(x, y, radius, 0, 2 * Math.PI);
             return;
@@ -3185,7 +3263,7 @@
         ctx.closePath();
     }
 
-    function bindStoneShapeSelect(pageState, redraw) {
+    function bindStoneShapeSelect(defaultShape) {
         const label = document.getElementById('showNumbersCheck')?.closest('label');
         if (!label) return;
         const group = document.createElement('span');
@@ -3196,10 +3274,11 @@
         select.setAttribute('aria-label', '棋子形状');
         select.add(new Option('圆形', 'round'));
         select.add(new Option('四瓣形', 'four-lobed'));
-        select.value = pageState.stoneShape;
+        currentStoneShape = defaultShape;
+        select.value = defaultShape;
         select.addEventListener('change', () => {
-            pageState.stoneShape = select.value;
-            redraw();
+            currentStoneShape = select.value;
+            global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
         });
         label.before(group);
         group.append(label, select);
@@ -3624,7 +3703,7 @@
             }
         },
 
-        stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale, stoneShape) {
+        stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale, stoneShape = currentStoneShape) {
             const shInv = shadowInvScale != null && shadowInvScale > 0 ? shadowInvScale : 1;
             const glossOffset = 3 * shInv;
             const fourLobed = stoneShape === 'four-lobed';
@@ -3637,17 +3716,17 @@
                     const radius = stoneRadius;
                     ctx.save();
                     ctx.shadowBlur = 6 * shInv;
-                    ctx.shadowColor = fourLobed ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.5)';
+                    ctx.shadowColor = stoneShadowColor(fourLobed ? 0.4 : 0.5, stoneShape);
                     ctx.shadowOffsetY = 2 * shInv;
                     const grad = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
                     if (val === 1) {
                         grad.addColorStop(0, '#444');
                         grad.addColorStop(0.6, '#222');
-                        grad.addColorStop(1, fourLobed ? '#191919' : '#111');
+                        grad.addColorStop(1, stoneRimColor(fourLobed ? '#191919' : '#111', '#222', stoneShape));
                     } else {
                         grad.addColorStop(0, '#fff');
                         grad.addColorStop(0.5, '#eee');
-                        grad.addColorStop(1, fourLobed ? '#b7b7b7' : '#aaa');
+                        grad.addColorStop(1, stoneRimColor(fourLobed ? '#b7b7b7' : '#aaa', '#eee', stoneShape));
                     }
                     ctx.beginPath();
                     traceStoneOutline(ctx, x, y, radius, stoneShape);
@@ -3664,8 +3743,27 @@
             }
         },
 
+        /** 双人四色围棋的红子、蓝子，供棋盘和编辑工具共用。 */
+        colourStone(ctx, x, y, radius, color, invScale = 1) {
+            ctx.save();
+            ctx.shadowBlur = 6 * invScale;
+            ctx.shadowColor = stoneShadowColor(currentStoneShape === 'four-lobed' ? 0.4 : 0.5);
+            ctx.shadowOffsetY = 2 * invScale;
+            const gloss = 3 * invScale;
+            const grad = ctx.createRadialGradient(x - gloss, y - gloss, radius * 0.2, x, y, radius * 1.2);
+            const palette = color === 3 ? ['#aa3630', '#912723', '#6e1d1a'] : ['#3a5baf', '#2c4295', '#101d6e'];
+            grad.addColorStop(0, palette[0]);
+            grad.addColorStop(0.6, palette[1]);
+            grad.addColorStop(1, stoneRimColor(palette[2], palette[1]));
+            ctx.beginPath();
+            traceStoneOutline(ctx, x, y, radius);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.restore();
+        },
+
         /** 直角三角形最后落子标记（棋子之上） */
-        lastMoveMarkersUpper(ctx, lastMoveMarkers, padding, cellSize, markLen, boardSize, stoneShape) {
+        lastMoveMarkersUpper(ctx, lastMoveMarkers, padding, cellSize, markLen, boardSize, stoneShape = currentStoneShape) {
             // 四瓣形在横纵轴上内收，最后一手的标记随轮廓缩进。
             const size = stoneShape === 'four-lobed' ? Math.min(markLen, cellSize * 0.44 * FOUR_LOBED_VALLEY) : markLen;
             for (let { row, col, color } of lastMoveMarkers) {
@@ -3797,6 +3895,7 @@
             if (!editMode && options.hoverCapture) return;
 
             if (editMode) {
+                if (ps?.editEdgeTool) return;
                 const RT = global.QiWeiqiSquarePageRuntime;
                 const tool = (options.editTool != null
                     ? options.editTool
@@ -3821,10 +3920,10 @@
                 const y = padding + (boardSize - 1 - hoverRow) * cellSize;
                 ctx.save();
                 ctx.globalAlpha = 0.45;
-                if (cellVal === 1 || cellVal === 2) {
+                if (cellVal >= 1 && cellVal <= 4) {
                     ctx.beginPath();
                     traceStoneOutline(ctx, x, y, cellSize * 0.44, ps?.stoneShape);
-                    ctx.fillStyle = cellVal === 1 ? '#222' : '#fff';
+                    ctx.fillStyle = ['#222', '#fff', '#aa2620', '#2a4baf'][cellVal - 1];
                     ctx.fill();
                 } else if (cellVal === -1 && RT) {
                     if (holeStyle === 'void' && RT.drawVoidHole)
@@ -4589,6 +4688,10 @@
         DEFAULT_CANVAS_SIZE,
         GRID_LINE_COLOR,
         bindStoneShapeSelect,
+        traceStoneOutline,
+        stoneShadeStrength,
+        stoneShadowColor,
+        stoneRimColor,
         getStarPoints,
         initBoardArray,
         deepCopyBoard,
@@ -4746,6 +4849,7 @@
      *   roomPassword: string|null,
      *   isMouseDevice: boolean,
      *   tryPlaceStone?: (boardBefore: number[][], row: number, col: number, playerVal: number) => number[][]|null,
+     *   enforceTryPlaySuperko?: boolean,
      *   drawBoard?: () => void,
      *   afterDrawBoard?: () => void,
      *   syncState?: (state: any) => void,
@@ -5487,6 +5591,15 @@
             const playerVal = ps.tryPlayCurrentPlayer;
             const newBoard = tryPlaceStone(ps.board, row, col, playerVal);
             if (!newBoard) return false;
+            if (opts.enforceTryPlaySuperko) {
+                const repeats = (boards, step) => boards.some((board, i) => i <= step
+                    && board.length === newBoard.length
+                    && board.every((row, r) => row.length === newBoard[r].length
+                        && row.every((value, c) => value === newBoard[r][c])));
+                const history = ps.tryPlayFromLive ? ps.liveReplayBoards : ps.replayBoards;
+                const historyStep = ps.tryPlayFromLive ? ps.tryPlayFromLiveStep : ps.tryPlayBaseStep;
+                if (repeats(ps.tryPlayBoards, ps.tryPlayStep) || repeats(history, historyStep)) return false;
+            }
 
             if (ps.tryPlayStep < ps.tryPlayTotalSteps) {
                 ps.tryPlayBoards.length = ps.tryPlayStep + 1;
@@ -5748,6 +5861,10 @@
         }
 
         function syncState(state) {
+            if (opts.editEdges && ps.editModeEnabled) {
+                if (state.boardSize && state.boardSize !== ps.BOARD_SIZE) editApi.clearEditModeUi();
+                else editApi.noteServerEdges(state[opts.editEdges.field]);
+            }
             // 子层标记跟随/剪枝的兜底（绕过 createWeiqiMessageBindings 直调 syncState 的路径也会走到；同一消息重复调用是幂等的）
             syncStoneMarksWithState(ps, state);
             // 终局结果文案（棋谱记录原文，导入棋谱以记录为准）：随状态下发，比分区显示用
@@ -5807,8 +5924,10 @@
                 if (state.matchStarted !== undefined) ps.matchStarted = !!state.matchStarted;
                 if (state.mySlot !== undefined) ps.mySlot = state.mySlot;
                 updateEditModeUI();
-                if (editApi) editApi.restoreLocalEditAfterSync();
-                return;
+                if (ps.editModeEnabled) {
+                    if (editApi) editApi.restoreLocalEditAfterSync();
+                    return;
+                }
             }
             const prevMatchStarted = !!ps.matchStarted;
             // 勿在每次 gameState 广播时无条件清除触摸预览：桌面端下一帧 mousemove 会重画红圈，
@@ -5949,6 +6068,11 @@
                 mode: 'grid2d',
                 editTools: opts.editTools,
                 editToolValues: opts.editToolValues,
+                editEdges: opts.editEdges,
+                pickEdgeAtClient(clientX, clientY) {
+                    const { x, y } = canvasCoordsFromClient(clientX, clientY);
+                    return pickSquareGridEdge(x, y, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
+                },
                 deepCopyBoard,
                 drawBoard: () => drawBoard(),
                 emptyBoard: () => initBoardArray(ps.BOARD_SIZE),
@@ -6016,6 +6140,7 @@
         // 挂载即写贴点条：入房时尺寸/贴目与默认一致的话几何路径可能永不触发，
         // 公共默认文本（shell defaultKomiText）就会一直停留在旧格式；这里与 applyShellChrome 同 tick 覆盖。
         if (dom.komiInfo) dom.komiInfo.innerText = resolveKomiInfoText();
+        global.addEventListener('qiStoneAppearanceChanged', drawBoard);
 
         return {
             mobileTwoStepPlacing,
@@ -6076,8 +6201,97 @@
         };
     }
 
+    function bindBoardEditDrag(canvas, { isEditing, sampleSpacing, apply, onEnd }) {
+        let stroke = null;
+        let suppressClick = false;
+
+        function finish() {
+            if (!stroke) return;
+            const { id } = stroke;
+            stroke = null;
+            if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+            onEnd?.();
+        }
+
+        function extend(event) {
+            const rect = canvas.getBoundingClientRect();
+            const spacing = sampleSpacing(rect);
+            const samples = [];
+            // 浏览器可能合并移动事件。沿实际路径补取中间坐标，快速拖动也能命中经过的点和边。
+            for (const { clientX, clientY } of [...(event.getCoalescedEvents?.() || []), event]) {
+                const dx = clientX - stroke.x, dy = clientY - stroke.y;
+                const count = Math.ceil(Math.hypot(dx, dy) / spacing);
+                for (let i = 1; i <= count; i++) {
+                    const x = stroke.x + dx * i / count, y = stroke.y + dy * i / count;
+                    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                        samples.push([x, y]);
+                    }
+                }
+                stroke.x = clientX;
+                stroke.y = clientY;
+            }
+            if (samples.length) apply(samples, stroke.visited);
+        }
+
+        canvas.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            suppressClick = false;
+            if (!isEditing()) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
+            stroke = { id: event.pointerId, x: event.clientX, y: event.clientY, visited: new Set() };
+            suppressClick = true;
+            apply([[stroke.x, stroke.y]], stroke.visited);
+        }, true);
+        canvas.addEventListener('pointermove', event => {
+            if (event.pointerId !== stroke?.id) return;
+            if (!isEditing() || !(event.buttons & 1)) {
+                finish();
+                return;
+            }
+            event.stopImmediatePropagation();
+            extend(event);
+        }, true);
+        canvas.addEventListener('pointerup', event => {
+            if (event.pointerId !== stroke?.id) return;
+            event.stopImmediatePropagation();
+            if (isEditing()) extend(event);
+            finish();
+        }, true);
+        for (const type of ['pointercancel', 'lostpointercapture']) {
+            canvas.addEventListener(type, event => {
+                if (event.pointerId === stroke?.id) finish();
+            });
+        }
+        canvas.ownerDocument.defaultView.addEventListener('blur', finish);
+        canvas.addEventListener('click', event => {
+            const handled = suppressClick && event.detail > 0;
+            if (handled) suppressClick = false;
+            if (!handled && !isEditing()) return;
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            if (handled) return;
+            // 保留没有指针按下事件的点击入口。
+            apply([[event.clientX, event.clientY]], new Set());
+            onEnd?.();
+        }, true);
+        // 棋种已有的触屏长按标记和拖动平移在编辑时让给编辑手势。
+        for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+            canvas.addEventListener(type, event => {
+                if (stroke || isEditing()) event.stopImmediatePropagation();
+            }, { capture: true, passive: true });
+        }
+        canvas.addEventListener('contextmenu', event => {
+            if ((!stroke && !isEditing()) || (event.pointerType !== 'touch'
+                && !event.sourceCapabilities?.firesTouchEvents)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+    }
+
     /**
-     * 非 Runtime.create 的棋种：安装空/黑/白编辑 UI 与 capture 点击。
+     * 非 Runtime.create 的棋种：安装空/黑/白编辑 UI 与按住拖动。
      * opts: { ps, canvas, pickAtClient(clientX,clientY)->{row,col}|{index}|null,
      *   drawBoard, deepCopyBoard?, emptyBoard?, isEditableCell?(row,col)|isEditableIndex?(i),
      *   mode:'grid2d'|'flat', getBoard(), setBoard(b), sendBoard(b) }
@@ -6093,6 +6307,24 @@
      * @param {Record<string, number>} [opts.editToolValues] 覆盖/扩展默认工具取值
      * @param {boolean} [opts.syncLiveOpening=false] 方格页：同步 liveOpeningBoard / liveReplayBoards
      */
+    function pickSquareGridEdge(x, y, size, padding, cellSize) {
+        const r = size - 1 - (y - padding) / cellSize;
+        const c = (x - padding) / cellSize;
+        const row = Math.round(r), col = Math.round(c);
+        const startRow = Math.floor(r), startCol = Math.floor(c);
+        const rDist = Math.abs(r - row), cDist = Math.abs(c - col);
+        // 只在两点之间命中，交叉点附近留给点编辑。
+        if (rDist <= 0.26 && cDist >= 0.16 && rDist < cDist
+            && row >= 0 && row < size && startCol >= 0 && startCol < size - 1) {
+            return [row, startCol, row, startCol + 1];
+        }
+        if (cDist <= 0.26 && rDist >= 0.16 && cDist < rDist
+            && col >= 0 && col < size && startRow >= 0 && startRow < size - 1) {
+            return [startRow, col, startRow + 1, col];
+        }
+        return null;
+    }
+
     function installBoardEditUI(opts) {
         const ps = opts.ps;
         const canvas = opts.canvas;
@@ -6111,6 +6343,9 @@
         const mode = opts.mode || 'grid2d';
         const toolValueMap = buildEditToolValueMap(opts);
         const syncLiveOpening = !!opts.syncLiveOpening;
+        const editEdges = opts.editEdges;
+        let edgesBeforeEdit = null;
+        let edgeDraft = null;
 
         function currentBoard() {
             return opts.getBoard ? opts.getBoard() : ps.board;
@@ -6155,10 +6390,12 @@
             }
             if (editModeCheckbox) editModeCheckbox.disabled = !canEdit;
             if (!canEdit && ps.editModeEnabled) {
+                ps.hoverEditEdge = null;
                 const lockedByMatch = !!(ps.matchStarted || (ps.matchTime && ps.matchTime.settings));
                 // 已正式开局则勿再提交（服务器会拒绝）；本地脏编辑直接丢弃
                 if (!lockedByMatch) commitEditToServer(true);
                 else {
+                    if (edgeDraft !== null) editEdges.write(edgesBeforeEdit);
                     ps.editDirty = false;
                     ps._editCommitPending = false;
                     ps._editCommitSnapshot = null;
@@ -6166,6 +6403,8 @@
                     ps._editPreState = null;
                 }
                 ps.editModeEnabled = false;
+                edgeDraft = null;
+                edgesBeforeEdit = null;
                 // 避免设定 checked=false 再次触发 change（会二次 commit / 清脏标记）
                 ps._suppressEditCheckboxChange = true;
                 if (editModeCheckbox) editModeCheckbox.checked = false;
@@ -6216,7 +6455,9 @@
             }
             const w = resolveEditWs();
             if (!w) return false;
-            w.send(JSON.stringify({ type: 'editBoard', board }));
+            const msg = { type: 'editBoard', board };
+            if (edgeDraft !== null) msg[editEdges.field] = edgeDraft;
+            w.send(JSON.stringify(msg));
             return true;
         }
 
@@ -6306,6 +6547,7 @@
         /** 远程 sync 后若仍在编辑，恢复本地未提交局面，避免闪一下被冲掉 */
         function restoreLocalEditAfterSync() {
             if (!ps.editModeEnabled || ps._editLocalBoard == null) return;
+            if (edgeDraft !== null) editEdges.write(edgeDraft);
             writeBoard(deepCopy(ps._editLocalBoard));
             syncOpeningCaches(ps._editLocalBoard);
             if (typeof opts.drawBoard === 'function') opts.drawBoard();
@@ -6320,6 +6562,7 @@
                 const on = !!editModeCheckbox.checked;
                 if (on) {
                     ps.editModeEnabled = true;
+                    edgesBeforeEdit = editEdges ? editEdges.read() : null;
                     ps.editDirty = false;
                     ps._editLocalBoard = deepCopy(currentBoard());
                     // 编辑前的状态快照，供「取消」按钮还原
@@ -6328,7 +6571,10 @@
                     if (clearBoardBtn) clearBoardBtn.classList.remove('hidden');
                 } else {
                     // 关闭编辑 = 编辑完成 → 强制提交当前棋盘（即使 dirty 标记丢失）
+                    ps.hoverEditEdge = null;
                     commitEditToServer(true);
+                    edgeDraft = null;
+                    edgesBeforeEdit = null;
                     ps.editModeEnabled = false;
                     if (editToolSelect) editToolSelect.classList.add('hidden');
                     if (clearBoardBtn) clearBoardBtn.classList.add('hidden');
@@ -6338,12 +6584,23 @@
         if (editToolSelect) {
             editToolSelect.addEventListener('change', () => {
                 ps.editTool = editToolSelect.value;
+                ps.editEdgeTool = !!editEdges?.tools.includes(ps.editTool);
+                ps.hoverEditEdge = null;
                 if (typeof opts.drawBoard === 'function') opts.drawBoard();
             });
         }
         // 编辑中未入座/非己方回合时，公共 hoverPreview 也要能画：同步 hover 坐标并重绘
         canvas.addEventListener('mousemove', (e) => {
-            if (!ps.editModeEnabled || typeof opts.pickAtClient !== 'function') return;
+            if (!ps.editModeEnabled) return;
+            if (ps.editEdgeTool) {
+                const edge = e.buttons ? null : opts.pickEdgeAtClient(e.clientX, e.clientY);
+                const previous = ps.hoverEditEdge || null;
+                if (edge ? edge.every((part, i) => part === previous?.[i]) : !previous) return;
+                ps.hoverEditEdge = edge;
+                opts.drawBoard();
+                return;
+            }
+            if (typeof opts.pickAtClient !== 'function') return;
             const hit = opts.pickAtClient(e.clientX, e.clientY);
             if (!hit) {
                 if (ps.hoverRow >= 0 || ps.isHoverValid) {
@@ -6379,7 +6636,8 @@
         });
         canvas.addEventListener('mouseleave', () => {
             if (!ps.editModeEnabled) return;
-            if (ps.hoverRow < 0 && !ps.isHoverValid) return;
+            if (!ps.hoverEditEdge && ps.hoverRow < 0 && !ps.isHoverValid) return;
+            ps.hoverEditEdge = null;
             ps.hoverRow = -1;
             ps.hoverCol = -1;
             ps.isHoverValid = false;
@@ -6387,6 +6645,12 @@
         });
         if (clearBoardBtn) {
             clearBoardBtn.addEventListener('click', () => {
+                if (editEdges && ps.editModeEnabled) {
+                    const emptyEdges = [];
+                    editEdges.write(emptyEdges);
+                    edgeDraft = emptyEdges;
+                    ps.hoverEditEdge = null;
+                }
                 const emptyVal = Object.prototype.hasOwnProperty.call(toolValueMap, 'empty')
                     ? toolValueMap['empty'] : 0;
                 if (typeof opts.emptyBoard === 'function') applyEditChange(opts.emptyBoard());
@@ -6426,6 +6690,10 @@
                 if (!editModeCheckbox || !editModeCheckbox.checked) return;
                 // 取消本次编辑：还原为编辑前的状态，再走退出提交（提交的即还原后的盘）
                 const restore = ps._editPreState != null ? deepCopy(ps._editPreState) : deepCopy(currentBoard());
+                if (edgeDraft !== null) {
+                    editEdges.write(edgesBeforeEdit);
+                    edgeDraft = null;
+                }
                 writeBoard(restore);
                 ps._editLocalBoard = deepCopy(restore);
                 syncOpeningCaches(restore);
@@ -6435,30 +6703,67 @@
             });
         }
 
-        canvas.addEventListener('click', (e) => {
-            if (!ps.editModeEnabled) return;
-            e.stopImmediatePropagation();
-            e.preventDefault();
-            const hit = opts.pickAtClient(e.clientX, e.clientY);
-            if (!hit) return;
-            const board = currentBoard();
-            const nb = deepCopy(board);
-            const v = toolValue();
-            if (mode === 'flat') {
-                const i = hit.index != null ? hit.index : hit.v;
-                if (i == null || i < 0) return;
-                if (opts.isEditableIndex && !opts.isEditableIndex(i)) return;
-                if (nb[i] === v) return;
-                nb[i] = v;
-            } else {
-                const { row, col } = hit;
-                if (row == null || col == null || row < 0 || col < 0) return;
-                if (opts.isEditableCell && !opts.isEditableCell(row, col)) return;
-                if (nb[row][col] === v) return;
-                nb[row][col] = v;
+        function editSamples(samples, visited) {
+            if (ps.editEdgeTool) {
+                const current = editEdges.read();
+                let next = current;
+                for (const [x, y] of samples) {
+                    const edge = opts.pickEdgeAtClient(x, y);
+                    if (!edge) continue;
+                    const key = edge.join(',');
+                    if (visited.has(key)) continue;
+                    visited.add(key);
+                    next = editEdges.change(ps.editTool, edge, next) || next;
+                }
+                if (next === current) return;
+                try {
+                    editEdges.write(next);
+                } catch (error) {
+                    global.qiAlert(error.message);
+                    return;
+                }
+                edgeDraft = next;
+                ps.hoverEditEdge = null;
+                ps.editDirty = true;
+                opts.drawBoard();
+                return;
             }
-            applyEditChange(nb);
-        }, true);
+            const board = currentBoard();
+            let next = board;
+            const v = toolValue();
+            for (const [x, y] of samples) {
+                const hit = opts.pickAtClient(x, y);
+                if (!hit) continue;
+                if (mode === 'flat') {
+                    const i = hit.index ?? hit.v;
+                    if (i == null || i < 0 || i >= next.length || next[i] === v) continue;
+                    if (opts.isEditableIndex && !opts.isEditableIndex(i)) continue;
+                    if (next === board) next = deepCopy(board);
+                    next[i] = v;
+                } else {
+                    const { row, col } = hit;
+                    if (row == null || col == null || col < 0 || !next[row] || col >= next[row].length
+                        || next[row][col] === v) continue;
+                    if (opts.isEditableCell && !opts.isEditableCell(row, col)) continue;
+                    if (next === board) next = deepCopy(board);
+                    next[row][col] = v;
+                }
+            }
+            if (next !== board) {
+                ps.isHoverValid = false;
+                applyEditChange(next);
+            }
+        }
+
+        bindBoardEditDrag(canvas, {
+            isEditing: () => ps.editModeEnabled,
+            sampleSpacing(rect) {
+                const board = currentBoard();
+                const size = ps.BOARD_SIZE || ps.boardSize || Math.max(board.length, board[0]?.length || 0);
+                return Math.max(0.5, Math.min(4, Math.min(rect.width, rect.height) / (5 * size * (ps.viewZoom || 1))));
+            },
+            apply: editSamples
+        });
 
         canvas.addEventListener('contextmenu', (e) => {
             if (!ps.editModeEnabled) return;
@@ -6491,9 +6796,15 @@
             restoreLocalEditAfterSync,
             ensureCommitSnapshotVisible,
             noteEditBoardAccepted,
+            noteServerEdges(edges) {
+                if (Array.isArray(edges)) edgesBeforeEdit = edges;
+            },
             clearEditModeUi() {
                 // 强制退出不提交（新局等）
                 ps.editModeEnabled = false;
+                ps.hoverEditEdge = null;
+                edgeDraft = null;
+                edgesBeforeEdit = null;
                 ps.editDirty = false;
                 ps._editLocalBoard = null;
                 ps._editPreState = null;
@@ -7511,14 +7822,14 @@ function bensonCoreGraph(opts) {
         const x = padding + col * cellSize, y = padding + (boardSize - 1 - row) * cellSize;
         ctx.save();
         ctx.shadowBlur = 6;
-        ctx.shadowColor = 'rgba(0,0,0,0.5)';
+        ctx.shadowColor = global.QiSquareWeiqiCanvas.stoneShadowColor();
         ctx.shadowOffsetY = 2;
         const grad = ctx.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
         grad.addColorStop(0, '#70b080');
         grad.addColorStop(0.5, '#509060');
-        grad.addColorStop(1, '#307040');
+        grad.addColorStop(1, global.QiSquareWeiqiCanvas.stoneRimColor('#307040', '#509060'));
         ctx.beginPath();
-        ctx.arc(x, y, radius, 0, 2 * Math.PI);
+        global.QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius);
         ctx.fillStyle = grad;
         ctx.fill();
         ctx.restore();
@@ -8332,6 +8643,7 @@ function bensonCoreGraph(opts) {
         buildReplayFromImportData,
         resolveTryPlaySideToMove,
         applyInitialPositionCompact,
+        bindBoardEditDrag,
         installBoardEditUI,
         DEFAULT_EDIT_CELL_BY_TOOL,
         buildEditToolValueMap,
@@ -8421,163 +8733,179 @@ function bensonCoreGraph(opts) {
         return 'var(--qi-room-ink)';
     }
 
-    /**
-     * 自定义编辑工具选择器：原生 select 的 option 无法按棋子着色，改用 HTML 文字（矢量渲染、红黑分色）。
-     * 列数按单边子力数计算（象棋 7、国际象棋 6），「空」独占一行；glyphSize 可指定当前框字号（国际象棋 26）。
-     */
-    function createEditToolPicker(select, tools, glyphSize) {
-        if (!select || !select.parentNode) return;
-        const list = Array.isArray(tools) && tools.length
-            ? tools
-            : [
-                { value: 'empty', label: '空' },
-                { value: 'black', label: '黑子' },
-                { value: 'white', label: '白子' }
-            ];
-        if (list.length < 2) return;
+    function makeEditToolIcon(tool, config) {
+        if (tool.value === 'empty' || tool.icon === false) return null;
+        const C = window.QiSquareWeiqiCanvas;
+        const R = window.QiWeiqiSquarePageRuntime;
+        const value = tool.cellValue ?? R.DEFAULT_EDIT_CELL_BY_TOOL[tool.value];
+        if (typeof value === 'string' && value && config.title !== '国际跳棋') {
+            const icon = document.createElement('span');
+            icon.className = 'qi-edit-tool-glyph';
+            const chess = /^[♔-♟]/.test(tool.label);
+            const white = chess && value[0] === 'w';
+            icon.style.color = white ? '#f7f7f7' : editToolGlyphColor(tool);
+            if (white) icon.style.webkitTextStroke = '0.8px #1a1a1a';
+            if (!chess) icon.classList.add(config.features.janggi ? 'is-janggi-piece' : 'is-xiangqi-piece');
+            const glyphs = Array.from(tool.label, char => {
+                const code = char.codePointAt(0);
+                return code >= 0x2654 && code <= 0x2659 ? String.fromCodePoint(code + 6) : char;
+            });
+            icon.textContent = glyphs.join('');
+            if (tool.stack) {
+                icon.classList.add('is-stacked');
+                icon.replaceChildren(...glyphs.map(char => {
+                    const glyph = document.createElement('span');
+                    glyph.textContent = char;
+                    return glyph;
+                }));
+            }
+            if (tool.upsideDown) icon.classList.add('is-inverted');
+            return icon;
+        }
+
+        const icon = document.createElement('canvas');
+        icon.className = 'qi-edit-tool-icon';
+        icon.width = icon.height = 44;
+        const ctx = icon.getContext('2d');
+        const center = 22, cell = 34, pad = center - cell;
+        if (config.drawEditToolIcon?.(ctx, tool, center, center, cell)) return icon;
+
+        if (value === 1 || value === 2 || typeof value === 'string') {
+            const color = typeof value === 'string' ? (value[0] === 'w' ? 2 : 1) : value;
+            C.draw.stonesBlackWhite(ctx, [[color]], 1, center, cell, cell * 0.44, false);
+            if (typeof value === 'string' && value[1] === 'k') {
+                ctx.fillStyle = color === 2 ? '#1a1a1a' : '#f7f7f7';
+                ctx.font = '19px Segoe UI Symbol, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('♕', center, center + 1);
+            }
+        } else if (value === 3 || value === 4) {
+            C.draw.colourStone(ctx, center, center, cell * 0.44, value);
+        } else if (tool.value === 'neutral') {
+            R.drawNeutralStone(1, 1, ctx, pad, cell, 3);
+        } else if (tool.value === 'hole') {
+            const style = config.features.holeStyle ? document.getElementById('styleSelect')?.value : 'block';
+            if (style === 'hole') R.drawPitHole(1, 1, ctx, pad, cell, 3, (r, c) => r === 1 && c === 1);
+            else if (style === 'void') {
+                // 显示洞四周剩下的格线，中心保留木色。
+                ctx.fillStyle = '#deb887';
+                ctx.fillRect(0, 0, 44, 44);
+                ctx.strokeStyle = C.GRID_LINE_COLOR;
+                ctx.lineWidth = 2.4;
+                const gap = 14;
+                ctx.beginPath();
+                ctx.moveTo(0, center);
+                ctx.lineTo(center - gap, center);
+                ctx.moveTo(center + gap, center);
+                ctx.lineTo(44, center);
+                ctx.moveTo(center, 0);
+                ctx.lineTo(center, center - gap);
+                ctx.moveTo(center, center + gap);
+                ctx.lineTo(center, 44);
+                ctx.stroke();
+            } else R.drawRedBlockHole(1, 1, ctx, pad, cell, 3);
+        } else if (tool.value === 'bridge') {
+            R.drawBridge(1, 1, ctx, pad, cell, 3);
+        } else if (tool.value === 'mine') {
+            R.drawMine(1, 1, ctx, pad, cell, 3);
+        }
+        return icon;
+    }
+
+    function createEditToolPicker(select, tools, config) {
+        if (!select.parentNode || tools.length < 2) return;
         const wrap = document.createElement('div');
         wrap.className = 'qi-edit-tool-picker hidden';
         const current = document.createElement('button');
         current.type = 'button';
         current.className = 'qi-edit-tool-current';
-        const curSpan = document.createElement('span');
-        curSpan.className = 'qi-edit-tool-glyph';
-        current.appendChild(curSpan);
-        // 编辑框字号：棋子字符用配置字号（国际象棋 26px）；文字（黑、白、空等）用 CSS 默认（16px）
-        const isPieceGlyph = (t) => {
-            const v = t && t.cellValue;
-            return typeof v === 'string' && v.length > 1;
-        };
-        // 字号规则（下拉框）：棋子字符（車馬/♕♖♘ 等）用新字号，默认 26px；
-        // 非棋子文字（空、黑子、白子等）用原本字号 16px
-        const pieceFontSize = () => ((glyphSize || 26)) + 'px';
-        const TEXT_GLYPH_SIZE = '16px';
-        const labelFontSize = (t) => (isPieceGlyph(t) ? pieceFontSize() : TEXT_GLYPH_SIZE);
-        // 编辑框本框字号：整体为下拉框的 70%（长度、宽度、字号等一并缩小）
-        const curFontSize = (t) => ((isPieceGlyph(t) ? (glyphSize || 26) : 16) * 0.7) + 'px';
         const panel = document.createElement('div');
         panel.className = 'qi-edit-tool-panel hidden';
-        // 列数 = 单边子力数（象棋 7、国际象棋 6、围棋空/黑/白则每行一个）
-        let cols = 1;
-        {
-            const sideCounts = new Map();
-            for (const t of list) {
-                const v = t && t.cellValue;
-                if (v == null || v === '' || v === 0 || (t && t.value === 'empty')) continue;
-                const c = String(v).charAt(0);
-                sideCounts.set(c, (sideCounts.get(c) || 0) + 1);
-            }
-            for (const n of sideCounts.values()) cols = Math.max(cols, n);
+        const chessNames = { k: '王', q: '后', r: '车', b: '象', n: '马', p: '兵', e: '象', f: '士', c: '相', a: '亚' };
+        function toolLabel(t) {
+            if (/^[♔-♟]/.test(t.label)) return (t.value[0] === 'w' ? '白' : '黑') + (chessNames[t.value[1]] || t.label);
+            return t.label;
         }
-        panel.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-        const applyGlyphStyle = (span, t) => {
-            span.style.color = editToolGlyphColor(t);
-            // 浅色棋子（如国际象棋黑方在白底反白）加同色描边，保证白底可见
-            span.style.textShadow = (t && t.stroke)
-                ? `1px 1px 0 ${t.stroke}, -1px -1px 0 ${t.stroke}, 1px -1px 0 ${t.stroke}, -1px 1px 0 ${t.stroke}`
-                : '';
-            // 倒置棋子（如古印度象棋的象与士）旋转 180° 并向上偏移对齐（与棋盘绘制比例一致：0.1×字号）
-            // 切换工具时先清除残留 transform/display，否则选过倒置棋子后正常棋子也一直倒置显示
-            span.style.display = '';
-            span.style.transform = '';
-            if (t && t.upsideDown) {
-                span.style.display = 'inline-block';
-                span.style.transform = 'rotate(180deg) translateY(0.1em)';
+        function render(button, tool) {
+            const icon = makeEditToolIcon(tool, config);
+            button.textContent = '';
+            if (icon) {
+                icon.setAttribute('aria-hidden', 'true');
+                button.appendChild(icon);
             }
-            // 叠加棋子（如国际象棋的相/亚）：同一位置上下叠加，上层=label[0]（马）靠上、下层=label[1]（车/后）靠下，各 0.9×，总高一致
-            span.style.position = '';
-            span.style.width = '';
-            span.style.height = '';
-            if (t && t.stack && typeof t.label === 'string' && t.label.length >= 2) {
-                span.style.position = 'relative';
-                span.style.display = 'inline-block';
-                span.style.width = '1em';
-                span.style.height = '1em';
-                span.innerHTML = ''
-                    + '<i style="position:absolute;top:0;left:0;right:0;text-align:center;font-style:normal;font-size:0.9em;line-height:1.1">' + t.label.charAt(0) + '</i>'
-                    + '<i style="position:absolute;bottom:0;left:0;right:0;text-align:center;font-style:normal;font-size:0.9em;line-height:1.1">' + t.label.charAt(1) + '</i>';
-            }
+            button.append(toolLabel(tool));
+        }
+        function renderCurrent() {
+            const tool = tools.find(t => t.value === select.value) || tools[0];
+            render(current, tool);
+            current.setAttribute('aria-label', '编辑工具 ' + toolLabel(tool));
+        }
+        const hidePanel = () => {
+            panel.classList.add('hidden');
+            current.setAttribute('aria-expanded', 'false');
         };
-        for (const t of list) {
+        const cols = tools.some(t => t.cellValue && typeof t.cellValue === 'string') ? 4 : 1;
+        panel.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+        const items = tools.map(tool => {
             const b = document.createElement('button');
             b.type = 'button';
-            b.className = 'qi-edit-tool-item' + (t.value === 'empty' ? ' is-empty' : '');
-            const span = document.createElement('span');
-            span.className = 'qi-edit-tool-glyph' + (t.value === 'empty' ? ' is-empty' : '');
-            span.textContent = t.label;
-            applyGlyphStyle(span, t);
-            span.style.fontSize = labelFontSize(t);
-            b.appendChild(span);
-            b.title = t.label;
+            b.className = 'qi-edit-tool-item' + (tool.value === 'empty' ? ' is-empty' : '');
             b.addEventListener('click', () => {
-                select.value = t.value;
+                select.value = tool.value;
                 select.dispatchEvent(new Event('change', { bubbles: true }));
-                panel.classList.add('hidden');
-                curSpan.textContent = t.label;
-                applyGlyphStyle(curSpan, t);
-                curSpan.style.fontSize = curFontSize(t);
-                curSpan.classList.toggle('is-empty', t.value === 'empty');
+                hidePanel();
+                current.focus();
             });
             panel.appendChild(b);
-        }
+            return b;
+        });
+        const renderItems = () => items.forEach((button, i) => render(button, tools[i]));
         current.addEventListener('click', () => {
-            if (panel.classList.contains('hidden')) {
-                // 挂到 body + fixed 定位，脱离编辑控件父链的层叠上下文，避免被棋盘/蒙版遮挡
-                const r = current.getBoundingClientRect();
-                panel.style.left = `${Math.max(4, r.left)}px`;
-                panel.style.top = `${r.bottom + 4}px`;
-                panel.classList.remove('hidden');
-            } else {
-                panel.classList.add('hidden');
-            }
+            if (!panel.classList.contains('hidden')) return hidePanel();
+            renderItems();
+            const r = current.getBoundingClientRect();
+            panel.classList.remove('hidden');
+            panel.style.left = Math.max(4, Math.min(r.left, window.innerWidth - panel.offsetWidth - 4)) + 'px';
+            panel.style.top = (r.bottom + 4) + 'px';
+            current.setAttribute('aria-expanded', 'true');
         });
-        const cur = list.find((t) => t.value === select.value) || list[0];
-        curSpan.textContent = cur.label;
-        applyGlyphStyle(curSpan, cur);
-        curSpan.style.fontSize = curFontSize(cur);
-        curSpan.classList.toggle('is-empty', cur.value === 'empty');
         wrap.appendChild(current);
-        select.parentNode.insertBefore(wrap, select.nextSibling);
-        // 面板挂到 body（fixed 定位在根层叠上下文，z-index 9999 高于棋盘/蒙版）
+        select.after(wrap);
         document.body.appendChild(panel);
-        // 原生 select 恒隐藏（picker 替代）；显示/隐藏跟随 select 的 hidden class（installBoardEditUI 控制）
         select.style.display = 'none';
-        const syncHidden = () => wrap.classList.toggle('hidden', select.classList.contains('hidden'));
+        hidePanel();
+        renderCurrent();
+        const syncHidden = () => {
+            const hidden = select.classList.contains('hidden');
+            wrap.classList.toggle('hidden', hidden);
+            if (hidden) hidePanel();
+        };
         syncHidden();
-        if (typeof MutationObserver !== 'undefined') {
-            new MutationObserver(syncHidden).observe(select, { attributes: true, attributeFilter: ['class'] });
-        }
-        select.addEventListener('change', () => {
-            const t = list.find((x) => x.value === select.value);
-            if (t) {
-                curSpan.textContent = t.label;
-                applyGlyphStyle(curSpan, t);
-                curSpan.style.fontSize = curFontSize(t);
-                curSpan.classList.toggle('is-empty', t.value === 'empty');
-            }
+        new MutationObserver(syncHidden).observe(select, { attributes: true, attributeFilter: ['class'] });
+        document.addEventListener('pointerdown', e => {
+            if (!wrap.contains(e.target) && !panel.contains(e.target)) hidePanel();
         });
+        select.addEventListener('change', renderCurrent);
+        window.addEventListener('qiStoneAppearanceChanged', () => {
+            renderCurrent();
+            if (!panel.classList.contains('hidden')) renderItems();
+        });
+        document.getElementById('styleSelect')?.addEventListener('change', renderCurrent);
     }
 
-    function fillEditToolSelect(select, tools, glyphSize) {
+    function fillEditToolSelect(select, config) {
         if (!select) return;
-        const list = Array.isArray(tools) && tools.length
-            ? tools
-            : [
-                { value: 'empty', label: '空' },
-                { value: 'black', label: '黑子' },
-                { value: 'white', label: '白子' }
-            ];
-        select.innerHTML = '';
-        for (const t of list) {
-            const opt = document.createElement('option');
-            opt.value = t.value;
-            opt.textContent = t.label;
-            select.appendChild(opt);
-        }
-        createEditToolPicker(select, list, glyphSize);
+        const tools = config.editTools?.length ? config.editTools : [
+            { value: 'empty', label: '空' },
+            { value: 'black', label: '黑子' },
+            { value: 'white', label: '白子' }
+        ];
+        select.replaceChildren(...tools.map(t => new Option(t.label, t.value)));
+        createEditToolPicker(select, tools, config);
     }
 
-    function applyShellChrome(config) {
+    function applyShellChrome(config, gameType) {
         const features = config.features || {};
         document.title = config.title;
         const titleEl = document.getElementById('gameTitleInfo');
@@ -8602,7 +8930,15 @@ function bensonCoreGraph(opts) {
             else delete edit.dataset.qiEditFeature;
             edit.hidden = !features.editBoard;
         }
-        fillEditToolSelect(document.getElementById('editToolSelect'), config.editTools, config.editToolGlyphSize);
+        const category = window.QiGameCatalog?.games.find(game => game.id === gameType)?.category;
+        const stoneCategories = ['围棋/占地', '五子棋/成型', '不围棋/封锁', '结子棋/成型', '贯棋/连接', '国际跳棋/全歼'];
+        const hasStoneShape = stoneCategories.includes(category) || ['halma', 'salta', 'quoridor'].includes(gameType);
+        if (hasStoneShape && gameType !== 'nogrid-weiqi' && gameType !== 'coin-weiqi') {
+            window.QiSquareWeiqiCanvas.bindStoneShapeSelect(gameType === 'directed-weiqi' ? 'four-lobed' : 'round');
+        }
+        if (features.editBoard) {
+            fillEditToolSelect(document.getElementById('editToolSelect'), config);
+        }
 
         const styleSelect = document.getElementById('styleSelect');
         if (styleSelect) styleSelect.hidden = !features.holeStyle;
@@ -8822,7 +9158,7 @@ function bensonCoreGraph(opts) {
         }
 
         const roomPassword = sessionStorage.getItem('roomPassword_' + room.roomId) || null;
-        applyShellChrome(config);
+        applyShellChrome(config, room.gameType);
 
         if (config.features && config.features.xiangqi) {
             // 染色象棋 / 国际象棋等：规则内联在插件内，不加载通用象棋规则

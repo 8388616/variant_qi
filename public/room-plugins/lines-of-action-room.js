@@ -378,18 +378,18 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                         if (v === 1) {
                             grad.addColorStop(0, '#444');
                             grad.addColorStop(0.6, '#222');
-                            grad.addColorStop(1, '#111');
+                            grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
                         } else {
                             grad.addColorStop(0, '#fff');
                             grad.addColorStop(0.5, '#eee');
-                            grad.addColorStop(1, '#aaa');
+                            grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
                         }
                         ctx.save();
                         ctx.shadowBlur = 6;
-                        ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                        ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
                         ctx.shadowOffsetY = 2;
                         ctx.beginPath();
-                        ctx.arc(p.x, p.y, stoneRadius, 0, Math.PI * 2);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
                         ctx.fillStyle = grad;
                         ctx.fill();
                         ctx.restore();
@@ -446,7 +446,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                         ctx.save();
                         ctx.globalAlpha = 0.42;
                         ctx.beginPath();
-                        ctx.arc(p.x, p.y, stoneRadius, 0, Math.PI * 2);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius);
                         ctx.fillStyle = hoverColor;
                         ctx.fill();
                         ctx.restore();
@@ -1211,6 +1211,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             }
         }
 
+            window.addEventListener('qiStoneAppearanceChanged', drawBoard);
             connectWebSocket();
         })();
         })();

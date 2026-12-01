@@ -358,6 +358,8 @@ const qiMatchTimeControl = {
             ruleLine: this.formatRuleLine(clock)
         };
         if (!clock.timed) return c;
+        c.clockUpdatedAt = clock.lastUpdateMs;
+        c.paused = !!clock.pauseCount;
         if (clock.syncMode) {
             c.syncMode = true;
             c.player1Running = !!clock.player1Running;
@@ -636,7 +638,7 @@ function qiApplyHandicap(self) {
 }
 
 function qiForcedFriendlyMatch(self, handicap = self && self.handicap) {
-    return !!(self && self._qiOpeningEdited) || Number(handicap) > 0;
+    return !!(self?.room?.localPlay || self?._qiOpeningEdited) || Number(handicap) > 0;
 }
 
 function qiSeatOfResultText(self, resultText) {
@@ -1295,6 +1297,16 @@ const qiProtocol = {
         }
         if (self.useCustomEditBoard) return false;
 
+        let applyTopology;
+        if (typeof self.prepareEditedTopology === 'function') {
+            try {
+                applyTopology = self.prepareEditedTopology(msg);
+            } catch (error) {
+                ws.send(JSON.stringify({ type: 'error', message: error.message }));
+                return true;
+            }
+        }
+
         const allowed = self.editBoardAllowedValues || [0, 1, 2];
         const mode = self.editBoardMode || 'grid2d';
         const asInt = (v) => {
@@ -1415,6 +1427,7 @@ const qiProtocol = {
                 : copyBoard(editedBoard);
         }
 
+        if (applyTopology) applyTopology();
         return qiProtocol.applyOpeningBoard(self, self.board, mode);
     },
 

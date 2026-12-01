@@ -30,7 +30,9 @@ window.RoomPlugins['broken-line-weiqi'] = {
             {
                 "value": "white",
                 "label": "白子"
-            }
+            },
+            { "value": "connectEdge", "label": "连线", "icon": false },
+            { "value": "breakEdge", "label": "断线", "icon": false }
         ]
     },
     mount: function (ctx) {
@@ -71,7 +73,6 @@ window.RoomPlugins['broken-line-weiqi'] = {
             replayStep: 0,
             replayTotalSteps: 0,
             showMoveNumbers: false,
-            stoneShape: 'round',
             moveLog: [],
             tryPlayMode: false,
             tryPlayBaseStep: 0,
@@ -433,12 +434,16 @@ const BOARD_MARK_CHAR_LIST = (() => {
             ctx.lineWidth = lw;
             const xOf = (c) => pad + c * cell;
             const yOf = (r) => pad + (n - 1 - r) * cell;   // 与标准格线一致：第 0 行画在最下面
+            const hovered = ps.editModeEnabled ? ps.hoverEditEdge : null;
+            const breaking = ps.editTool === 'breakEdge';
+            const preview = hovered && isCutEdge(...hovered) !== breaking ? hovered : null;
             // 横线（按数据行）
             for (let r = 0; r < n; r++) {
                 let start = -1;
                 for (let c = 0; c < n; c++) {
                     const hasNext = c + 1 < n;
-                    const cut = hasNext && isCutEdge(r, c, r, c + 1);
+                    const cut = hasNext && (isCutEdge(r, c, r, c + 1)
+                        || (breaking && preview?.[0] === r && preview[1] === c && preview[2] === r));
                     if (!cut && start < 0) start = c;
                     if ((cut || !hasNext) && start >= 0 && start !== c) {
                         ctx.beginPath();
@@ -454,7 +459,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 let start = -1;
                 for (let r = 0; r < n; r++) {
                     const hasNext = r + 1 < n;
-                    const cut = hasNext && isCutEdge(r, c, r + 1, c);
+                    const cut = hasNext && (isCutEdge(r, c, r + 1, c)
+                        || (breaking && preview?.[0] === r && preview[1] === c && preview[3] === c));
                     if (!cut && start < 0) start = r;
                     if ((cut || !hasNext) && start >= 0 && start !== r) {
                         ctx.beginPath();
@@ -464,6 +470,16 @@ const BOARD_MARK_CHAR_LIST = (() => {
                         start = -1;
                     }
                 }
+            }
+            if (preview) {
+                const [r1, c1, r2, c2] = preview;
+                ctx.save();
+                ctx.globalAlpha = 0.45;
+                ctx.beginPath();
+                ctx.moveTo(xOf(c1), yOf(r1));
+                ctx.lineTo(xOf(c2), yOf(r2));
+                ctx.stroke();
+                ctx.restore();
             }
         }
 
@@ -494,9 +510,9 @@ const BOARD_MARK_CHAR_LIST = (() => {
             if (lowerLastMoveMarker) {
                 d.lastMoveMarkersLower(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, stoneRadius, ps.BOARD_SIZE);
             }
-            d.stonesBlackWhite(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ, ps.stoneShape);
+            d.stonesBlackWhite(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ);
             if (!lowerLastMoveMarker) {
-                d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE, ps.stoneShape);
+                d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
@@ -539,6 +555,23 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
+            enforceTryPlaySuperko: true,
+            editEdges: {
+                field: 'brokenEdges',
+                tools: ['connectEdge', 'breakEdge'],
+                read: () => ps.brokenEdges,
+                write(edges) { ps.brokenEdges = edges; },
+                change(tool, edge, edges) {
+                    const [r1, c1, r2, c2] = edge;
+                    const index = edges.findIndex(([a, b, c, d]) =>
+                        (a === r1 && b === c1 && c === r2 && d === c2)
+                        || (a === r2 && b === c2 && c === r1 && d === c1));
+                    if (tool === 'connectEdge') {
+                        return index < 0 ? null : edges.filter((_, i) => i !== index);
+                    }
+                    return index >= 0 ? null : [...edges, edge];
+                }
+            },
             recordDownloadPrefix,
             minLib,
             maxWeakLiberties: 2,
@@ -932,7 +965,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
         if (isMouseDevice)
         {
             canvas.addEventListener('mousemove', (e) => {
-                if (boardMousePanning) return;
+                if (boardMousePanning || (ps.editModeEnabled && ps.editEdgeTool)) return;
                 if (ps.waitingScoreConfirm) {
                     if (ps.isHoverValid) { ps.isHoverValid = false; ps.hoverRow = -1; ps.hoverCol = -1; drawBoardCore(); }
                     return;
@@ -972,7 +1005,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ps.waitingScoreConfirm = false;
             };
         }
-        QiSquareWeiqiCanvas.bindStoneShapeSelect(ps, drawBoardCore);
         connectWebSocket(handleMessage);
         })();
     }

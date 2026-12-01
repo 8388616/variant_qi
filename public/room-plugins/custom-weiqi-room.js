@@ -396,20 +396,20 @@ window.RoomPlugins['custom-weiqi'] = {
         function shapeDrawStone(g, x, y, radius, colorVal) {
             g.save();
             g.shadowBlur = 6;
-            g.shadowColor = 'rgba(0,0,0,0.5)';
+            g.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
             g.shadowOffsetY = 2;
             const grad = g.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.2, x, y, radius * 1.2);
             if (colorVal === 1) {
                 grad.addColorStop(0, '#444');
                 grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, '#111');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
             } else {
                 grad.addColorStop(0, '#fff');
                 grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, '#aaa');
+                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
             }
             g.beginPath();
-            g.arc(x, y, radius, 0, 2 * Math.PI);
+            QiSquareWeiqiCanvas.traceStoneOutline(g, x, y, radius);
             g.fillStyle = grad;
             g.fill();
             g.restore();
@@ -608,7 +608,7 @@ window.RoomPlugins['custom-weiqi'] = {
                         // 与方格盘同款：0.45 半透明实心圆（无阴影、无渐变）
                         ctx.globalAlpha = 0.45;
                         ctx.beginPath();
-                        ctx.arc(pt.x, pt.y, stoneRadius, 0, 2 * Math.PI);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, pt.x, pt.y, stoneRadius);
                         ctx.fillStyle = ps.tryPlayMode
                             ? (ps.tryPlayCurrentPlayer === 1 ? '#222' : '#fff')
                             : (ps.mySlot === 'player1' ? '#222' : '#fff');
@@ -658,7 +658,7 @@ window.RoomPlugins['custom-weiqi'] = {
                     ctx.globalAlpha = 0.45;
                     if (toolVal === 1 || toolVal === 2) {
                         ctx.beginPath();
-                        ctx.arc(pt.x, pt.y, stoneRadius, 0, 2 * Math.PI);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, pt.x, pt.y, stoneRadius);
                         ctx.fillStyle = toolVal === 1 ? '#222' : '#fff';
                         ctx.fill();
                     } else if (toolVal === HOLE) {

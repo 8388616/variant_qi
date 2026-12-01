@@ -875,6 +875,14 @@ wss.on('connection', (ws, req) => {
         }
         if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
         if (msg.type !== 'join' && !room.players.has(ws) && !room.observers.has(ws) && !ws._qiLocalPlay) return;
+        if (msg.type === 'clockSync') {
+            const now = Date.now();
+            if (ws.readyState === 1 && Number.isSafeInteger(msg.id) && now - (ws._lastClockSyncAt || 0) >= 1000) {
+                ws._lastClockSyncAt = now;
+                try { ws.send(JSON.stringify({ type: 'clockSync', id: msg.id, serverNow: now })); } catch (_) { /* 连接已断开 */ }
+            }
+            return;
+        }
         try {
 
         if (msg.type === 'authenticate') {

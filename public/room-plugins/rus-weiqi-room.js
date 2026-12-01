@@ -576,7 +576,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                         const cx = ps.PADDING + previewCol * cellSize, cy = ps.PADDING + (ps.BOARD_SIZE - 1 - previewRow) * cellSize;
                         ctx.globalAlpha = 0.45;
                         ctx.beginPath();
-                        ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, radius);
                         ctx.fillStyle = selfColor;
                         ctx.fill();
                         ctx.globalAlpha = 1.0;
@@ -590,7 +590,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                                 if (ps.board[r][c] === 0) {
                                     ctx.globalAlpha = 0.45;
                                     ctx.beginPath();
-                                    ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+                                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, radius);
                                     ctx.fillStyle = SHAPE_STONE_OWNERS[idx] === 'opp' ? oppColor : selfColor;
                                     ctx.fill();
                                 } else {

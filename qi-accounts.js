@@ -232,6 +232,15 @@ function mount(app) {
       res.status(503).json({ error: "账号服务暂时不可用。" });
     }
   });
+  app.get("/qi/auth/recent-games", async (req, res) => {
+    try {
+      const auth = await session(req);
+      const games = auth ? await require("./qi-match-records").readRecentGames(auth.user.id) : [];
+      res.json({ games });
+    } catch (_) {
+      res.status(503).json({ error: "最近游玩暂时不可用。" });
+    }
+  });
   app.get('/qi/auth/ratings', async (req, res) => {
     try {
       const auth = await session(req);

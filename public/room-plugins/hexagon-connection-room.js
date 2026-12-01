@@ -229,11 +229,13 @@ const scoreTitle = document.getElementById('scoreTitle');
             const g = ensureLayout(), radius = g.stoneRadius;
             const scale = radius / (g.cell * 0.44), gloss = 3 * scale;
             ctx.save(); ctx.globalAlpha = alpha;
-            ctx.shadowBlur = 6 * scale; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowOffsetY = 2 * scale;
+            ctx.shadowBlur = 6 * scale; ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor(); ctx.shadowOffsetY = 2 * scale;
             const gradient = ctx.createRadialGradient(x - gloss, y - gloss, radius * 0.2, x, y, radius * 1.2);
-            const stops = color === 1 ? [[0, '#444'], [0.6, '#222'], [1, '#111']] : [[0, '#fff'], [0.5, '#eee'], [1, '#aaa']];
-            for (const [offset, color] of stops) gradient.addColorStop(offset, color);
-            ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fillStyle = gradient; ctx.fill();
+            const [light, middle, rim] = color === 1 ? ['#444', '#222', '#111'] : ['#fff', '#eee', '#aaa'];
+            gradient.addColorStop(0, light);
+            gradient.addColorStop(color === 1 ? 0.6 : 0.5, middle);
+            gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor(rim, middle));
+            ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius); ctx.fillStyle = gradient; ctx.fill();
             ctx.restore();
         }
         function paintBoard() {
