@@ -195,7 +195,7 @@ window.RoomPlugins["sync-wuziqi"] = {
             const preview = pendingPreview();
             draw.userBoardMarks(ctx, ps.userBoardMarks, size, padding, cell,
                 (row, col) => ps.board[row][col] === 0 && !(row === preview?.row && col === preview.col),
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: painter.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: painter.stoneMarksForView(ps), live: true });
 
             if (ps.showMoveNumbers) {
                 const nums = page.initBoardArray(size);

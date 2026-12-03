@@ -211,7 +211,7 @@ window.RoomPlugins['compound-stone-weiqi'] = {
             d.stonesBlackWhite(painter,ps.board,ps.BOARD_SIZE,ps.PADDING,cell,radius,ps.showMoveNumbers);
             d.lastMoveMarkersUpper(painter,ps.lastMoveMarkers,ps.PADDING,cell,cell*.352,ps.BOARD_SIZE);
             d.userBoardMarks(painter,ps.userBoardMarks,ps.BOARD_SIZE,ps.PADDING,cell,()=>true,
-                {board:ps.board,stoneMarks:ps.userStoneMarks,live:C.boardMarksLiveLatest(ps)});
+                {board:ps.board,stoneMarks: C.stoneMarksForView(ps), live: true});
             if(ps.showMoveNumbers)d.moveNumbersOnStones(painter,moveNumbers(),ps.board,ps.BOARD_SIZE,ps.PADDING,cell);
             if(ps.editModeEnabled)d.hoverPreviewStone(painter,ps.hoverRow,ps.hoverCol,ps.board,ps.PADDING,cell,
                 {pageState:ps,editModeEnabled:true,editTool:ps.editTool,isHoverValid:ps.isHoverValid,boardSize:ps.BOARD_SIZE});
@@ -348,8 +348,26 @@ window.RoomPlugins['compound-stone-weiqi'] = {
         document.getElementById('rotateBtn').onclick=()=>transform('rotate');
         document.getElementById('flipBtn').onclick=()=>transform('flip');
         let rightTimer=null,longRight=false;
-        canvas.addEventListener('contextmenu',event=>{event.preventDefault();if(event.ctrlKey||event.metaKey){const {row,col}=pick(event);page.applyUserBoardMark(row,col);}});
-        canvas.addEventListener('mousedown',event=>{if(event.button!==2||event.ctrlKey||event.metaKey)return;longRight=false;rightTimer=setTimeout(()=>{longRight=true;rightTimer=null;transform('flip');},500);});
+        function wantsBoardMark(event, row, col) {
+            return event.ctrlKey || event.metaKey || QiSquareWeiqiCanvas.isStoneCellValue(ps.board[row]?.[col])
+                || selected === null || !canSelect();
+        }
+        canvas.addEventListener('contextmenu',event=>{
+            event.preventDefault();
+            const {row,col}=pick(event);
+            if(wantsBoardMark(event,row,col))page.applyUserBoardMark(row,col);
+        });
+        canvas.addEventListener('qiBoardMarkDragStart', () => {
+            clearTimeout(rightTimer);
+            rightTimer = null;
+        });
+        canvas.addEventListener('mousedown',event=>{
+            if(event.button!==2)return;
+            const {row,col}=pick(event);
+            if(wantsBoardMark(event,row,col))return;
+            longRight=false;
+            rightTimer=setTimeout(()=>{longRight=true;rightTimer=null;transform('flip');},500);
+        });
         window.addEventListener('mouseup',event=>{if(event.button!==2)return;if(rightTimer){clearTimeout(rightTimer);rightTimer=null;if(!longRight && canvas.contains(event.target))transform('rotate');}});
         canvas.addEventListener('wheel',event=>{
             if(!canSelect())return;event.preventDefault();const choices=[null,...pieces.filter((piece,i)=>stockAtView()[sideToMove()===1?'player1':'player2'][i]>0).map(p=>p.id)];

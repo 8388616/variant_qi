@@ -405,7 +405,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     return true;
                 }
                 d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                    { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                    { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
                 if (ps.showMoveNumbers) {
                     const nums = page.computeStoneNumbers();
                     d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);

@@ -330,7 +330,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
                 const nums = computeStoneNumbers();
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
@@ -737,14 +737,16 @@ const scoreTitle = document.getElementById('scoreTitle');
             return (ps.tryPlayBaseStep + ps.tryPlayPlyCount) < ps.maxTranspositionMoves;
         }
 
-        function tryPlayAfterStep(newBoard, newMarkers, newHighlights, newMpc) {
+        function tryPlayAfterStep(newBoard, newMarkers, newHighlights, newMpc, move) {
             if (ps.tryPlayStep < ps.tryPlayTotalSteps) {
                 ps.tryPlayBoards.length = ps.tryPlayStep + 1;
                 ps.tryPlayMarkers.length = ps.tryPlayStep + 1;
                 ps.tryPlayHighlights.length = ps.tryPlayStep + 1;
                 ps.tryPlayMovePlayerColors.length = ps.tryPlayStep + 1;
             }
-            ps.tryPlayBoards.push(C().deepCopyBoard(newBoard));
+            const snapshot = C().deepCopyBoard(newBoard);
+            C().carryTryPlayStoneMarks(ps, snapshot, move);
+            ps.tryPlayBoards.push(snapshot);
             ps.tryPlayMarkers.push(newMarkers.map(m => ({ ...m })));
             ps.tryPlayHighlights.push(newHighlights.map(m => ({ ...m })));
             ps.tryPlayMovePlayerColors.push(newMpc);
@@ -782,7 +784,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 { row: fromRow, col: fromCol, frameOnly: newBoard[fromRow][fromCol] === 0 },
                 { row, col, frameOnly: newBoard[row][col] === 0 }
             ];
-            tryPlayAfterStep(newBoard, nmm, nh, playerVal);
+            tryPlayAfterStep(newBoard, nmm, nh, playerVal, { type: 'swap', fromRow, fromCol, row, col });
         }
 
         function setTryPlayStepImpl(step) {

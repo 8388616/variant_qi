@@ -1,7 +1,6 @@
 window.RoomPlugins = window.RoomPlugins || {};
 /* 会挪动棋子的棋种：子层标记允许「就近同色配对」跟随 */
 window.QiBoardMarks = window.QiBoardMarks || {};
-window.QiBoardMarks._stoneFollow = true;
 window.RoomPlugins['rotation-weiqi'] = {
     shell: {
         "title": "旋转围棋",
@@ -235,14 +234,28 @@ const BOARD_MARK_CHAR_LIST = (() => {
            本仓库 row 0 在最下方，故顺时针序列为 (+1,0),(+1,+1),(0,+1),(-1,+1),(-1,0),(-1,-1),(0,-1),(+1,-1)。 */
         const RING_CW = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
-        /** 把落点周围的环顺时针挪一格；board 需已含刚落下的子（落点本身不动） */
-        function rotateRingClockwise(board, row, col, boardSize) {
+        function ringCells(row, col, boardSize) {
             const cells = [];
             for (const [dr, dc] of RING_CW) {
                 const r = row + dr;
                 const c = col + dc;
                 if (r >= 0 && r < boardSize && c >= 0 && c < boardSize) cells.push([r, c]);
             }
+            return cells;
+        }
+
+        window.QiBoardMarks._stoneMoves = (_previous, move, size) => {
+            if (move.type !== 'move' || !Number.isInteger(move.row) || !Number.isInteger(move.col)) return null;
+            const cells = ringCells(move.row, move.col, size);
+            return cells.map(([fromRow, fromCol], i) => {
+                const [row, col] = cells[(i + 1) % cells.length];
+                return { fromRow, fromCol, row, col };
+            });
+        };
+
+        /** 把落点周围的环顺时针挪一格。 */
+        function rotateRingClockwise(board, row, col, boardSize) {
+            const cells = ringCells(row, col, boardSize);
             if (cells.length < 2) return board;
             const next = QiSquareWeiqiCanvas.deepCopyBoard(board);
             for (let i = 0; i < cells.length; i++) {

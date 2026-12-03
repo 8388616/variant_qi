@@ -602,14 +602,15 @@ const scoreTitle = document.getElementById('scoreTitle');
             ctx.fillStyle = '#3a281c';
             ctx.fillText(ch, x, y + 1);
         }
-        for (const key of Object.keys(userStoneMarks)) {
+        const stoneMarks = visibleStoneMarks();
+        for (const key of Object.keys(stoneMarks || {})) {
             const [ixs, iys] = key.split(',').map(Number);
             const st = stoneAtPoint(ixs, iys);
-            if (!st) { delete userStoneMarks[key]; continue; }   // 子没了（被提/悔棋）：标记随之消失
+            if (!st) { delete stoneMarks[key]; continue; }   // 子没了（被提/悔棋）：标记随之消失
             if (showEstimateActive || replayMode) continue;
             const x = ixToX(ixs), y = iyToY(iys);
             if (!isPointInBoard(x, y)) continue;
-            QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, radius * 2.2, userStoneMarks[key], st.color === 2 ? 'dark' : 'light');
+            QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, radius * 2.2, stoneMarks[key], st.color === 2 ? 'dark' : 'light');
         }
     }
 
@@ -1250,14 +1251,21 @@ syncState,
         return null;
     }
 
+    function visibleStoneMarks(create = false) {
+        const snapshot = tryPlayMode ? tryPlaySeq[tryPlayStep]
+            : replayMode ? replayStonesSeq[replayStep]
+            : liveViewStep < liveReplayStonesSeq.length - 1 ? liveReplayStonesSeq[liveViewStep] : null;
+        return QiSquareWeiqiCanvas.stoneMarksForSnapshot(userStoneMarks, snapshot, create);
+    }
+
     function applyUserBoardMarkAt(ix, iy) {
         const x = ixToX(ix), y = iyToY(iy);
         if (!isPointInBoard(x, y)) return;
         const layer = stoneAtPoint(ix, iy) ? 'stone' : 'point';
         const { clear, ch } = getSelectedBoardMark();
         const key = `${ix},${iy}`;
-        if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, userStoneMarks, key, layer, ch, clear, false))
-            drawBoard();
+        if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, visibleStoneMarks(true), key, layer, ch, clear, false, canvas.getBoundingClientRect().width * getDiameter() / BOARD_SIZE_PX))
+            QiSquareWeiqiCanvas.redrawBoardMark(drawBoard);
     }
 
     canvas.addEventListener('contextmenu', (e) => {

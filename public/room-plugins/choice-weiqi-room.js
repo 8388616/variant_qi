@@ -242,7 +242,7 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
                 !ps.showEstimateActive && r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE
                 && !QiSquareWeiqiCanvas.isStoneCellValue(ps.board[r][c])
                 && (ps.tryPlayMode || ps.gameOver || !ps.candidates.length || !ps.candidates.some(p => p.row === r && p.col === c)),
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) d.moveNumbersOnStones(ctx, numsChoice(), ps.board, ps.BOARD_SIZE, ps.PADDING, z);
             {
                 const liveTotalRp = ps.liveReplayBoards.length > 0 ? ps.liveReplayBoards.length - 1 : 0;

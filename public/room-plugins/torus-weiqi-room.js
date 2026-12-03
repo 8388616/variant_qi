@@ -646,7 +646,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
             // ---- 用户标记（等价位置同时画出；点层：空点/附加物，子层：棋子上的标记只在直播最新盘面） ----
             const marksVisible = !ps.showEstimateActive;
-            const marksLiveLatest = QiSquareWeiqiCanvas.boardMarksLiveLatest(ps);
+            const stoneMarks = QiSquareWeiqiCanvas.stoneMarksForView(ps);
             const drawTorusGlyph = (mr, mc, ch, style) => {
                 for (const rr of torusImages(mr, n, s, D, ps.torusOffsetRow)) {
                     for (const cc of columnImages(mc, n, s, D)) {
@@ -691,13 +691,13 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 if (QiSquareWeiqiCanvas.isStoneCellValue(ps.board[r][c])) continue;   // 被棋子盖住：保留不画
                 drawTorusGlyph(r, c, ps.userBoardMarks[key], 'point');
             }
-            if (marksLiveLatest && ps.userStoneMarks) {
-                for (const key of Object.keys(ps.userStoneMarks)) {
+            if (stoneMarks) {
+                for (const key of Object.keys(stoneMarks)) {
                     const [r, c] = key.split(',').map(Number);
                     if (r < 0 || r >= n || c < 0 || c >= n) continue;
                     const v = ps.board[r][c];
                     if (!QiSquareWeiqiCanvas.isStoneCellValue(v)) continue;
-                    drawTorusGlyph(r, c, ps.userStoneMarks[key], v === 2 ? 'dark' : 'light');
+                    drawTorusGlyph(r, c, stoneMarks[key], v === 2 ? 'dark' : 'light');
                 }
             }
 

@@ -280,15 +280,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                 ctx.fillStyle = '#3a281c';
                 ctx.fillText(ch, x, y + 1);
             }
-            for (const key of Object.keys(userStoneMarks)) {
+            const stoneMarks = visibleStoneMarks();
+            for (const key of Object.keys(stoneMarks || {})) {
                 if (!key.startsWith(markPrefix)) continue;
                 const [r, c] = key.slice(markPrefix.length).split(',').map(Number);
                 const sv = board[r] ? board[r][c] : 0;
-                if (!C().isStoneCellValue(sv)) { delete userStoneMarks[key]; continue; }   // 子没了：标记随之消失
-                if (C().boardMarksLiveLatest(ps) === false || ps.showEstimateActive) continue;
+                if (!C().isStoneCellValue(sv)) { delete stoneMarks[key]; continue; }   // 子没了：标记随之消失
                 const x = PADDING + c * CELL_SIZE;
                 const y = PADDING + (BOARD_SIZE - 1 - r) * CELL_SIZE;
-                C().draw.boardMarkGlyph(ctx, x, y, CELL_SIZE, userStoneMarks[key], sv === 2 ? 'dark' : 'light');
+                C().draw.boardMarkGlyph(ctx, x, y, CELL_SIZE, stoneMarks[key], sv === 2 ? 'dark' : 'light');
             }
         }
 
@@ -1486,6 +1486,14 @@ syncState,
             return { clear: false, ch: v };
         }
 
+        function visibleStoneMarks(create = false) {
+            if (ps.showEstimateActive) return null;
+            const snapshot = ps.tryPlayMode ? tryPlaySnaps[ps.tryPlayStep]
+                : ps.replayMode ? replaySnaps[ps.replayStep]
+                : ps.liveViewStep < liveReplaySnaps.length - 1 ? liveReplaySnaps[ps.liveViewStep] : null;
+            return C().stoneMarksForSnapshot(userStoneMarks, snapshot, create);
+        }
+
         function applyUserBoardMark(which, row, col) {
             if (row < 0 || col < 0) return;
             const board = which === 'A' ? boardA : boardB;
@@ -1494,8 +1502,8 @@ syncState,
             const layer = C().boardMarkCellKind(board[row][col]) === 'stone' ? 'stone' : 'point';
             const key = which + '|' + row + ',' + col;
             const { clear, ch } = getSelectedBoardMark();
-            if (C().toggleUserBoardMark(userBoardMarks, userStoneMarks, key, layer, ch, clear, false))
-                drawAllBoards();
+            if (C().toggleUserBoardMark(userBoardMarks, visibleStoneMarks(true), key, layer, ch, clear, false))
+                C().redrawBoardMark(drawAllBoards);
         }
 
         let suppressCanvasClickAfterLongMark = false;
@@ -1617,6 +1625,7 @@ syncState,
         attachCanvas(canvasB, 'B', hoverB);
 
         function bindBoardMarkInteraction(canvas, which) {
+            C().bindBoardMarkDrag(canvas);
             canvas.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
                 const { x, y } = canvasCoordsFromClient(canvas, e.clientX, e.clientY);

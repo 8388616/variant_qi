@@ -1,7 +1,6 @@
 window.RoomPlugins = window.RoomPlugins || {};
 /* 会推动棋子的棋种：子层标记允许「就近同色配对」跟随 */
 window.QiBoardMarks = window.QiBoardMarks || {};
-window.QiBoardMarks._stoneFollow = true;
 window.RoomPlugins["magnetism-wuziqi"] = {
     shell: {
         "title": "磁性五子棋",
@@ -157,6 +156,16 @@ const scoreTitle = document.getElementById('scoreTitle');
             return { board: next, moves };
         }
 
+        window.QiBoardMarks._stoneMoves = (previous, move, size) => {
+            if (move.type !== 'move' || !Number.isInteger(move.row) || !Number.isInteger(move.col)) return null;
+            const color = move.color ?? (move.player === 'player1' ? 1 : 2);
+            const placed = QiSquareWeiqiCanvas.deepCopyBoard(previous);
+            placed[move.row][move.col] = color;
+            return applyMagnetism(placed, move.row, move.col, color, size).moves.map(moved => ({
+                fromRow: moved.fromRow, fromCol: moved.fromCol, row: moved.toRow, col: moved.toCol
+            }));
+        };
+
         /** 落子 + 磁力（试下/回放/实时步进共用） */
         function tryPlaceStoneMag(board, row, col, playerVal, boardSize) {
             const placed = QiSquareWeiqiCanvas.deepCopyBoard(board);
@@ -271,7 +280,9 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ps.tryPlayBoards.length = ps.tryPlayStep + 1;
                     ps.tryPlayMarkers.length = ps.tryPlayStep + 1;
                 }
-                ps.tryPlayBoards.push(QiSquareWeiqiCanvas.deepCopyBoard(newBoard));
+                const snapshot = QiSquareWeiqiCanvas.deepCopyBoard(newBoard);
+                QiSquareWeiqiCanvas.carryTryPlayStoneMarks(ps, snapshot, { type: 'move', row, col, color: playerVal });
+                ps.tryPlayBoards.push(snapshot);
                 ps.tryPlayMarkers.push([{ row, col, color: playerVal }]);
                 ps.tryPlayTotalSteps = ps.tryPlayBoards.length - 1;
                 ps.tryPlayStep = ps.tryPlayTotalSteps;

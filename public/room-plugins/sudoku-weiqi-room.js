@@ -546,6 +546,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
             scoreBoard,
             leadInfo,
             komiInfo: document.getElementById('komiInfo'),
+            boardMarkSelect: document.getElementById('boardMarkSelect'),
             BOARD_MARK_CHAR_LIST
         };
 
@@ -850,14 +851,15 @@ window.RoomPlugins['sudoku-weiqi'] = {
                 const kind = QiSquareWeiqiCanvas.boardMarkCellKind(ps.board[r][c]);
                 QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, cellSize, ch, kind === 'attachment' ? 'light' : 'point');
             }
-            if (ps.userStoneMarks && QiSquareWeiqiCanvas.boardMarksLiveLatest(ps)) {
-                for (const key of Object.keys(ps.userStoneMarks)) {
+            const stoneMarks = QiSquareWeiqiCanvas.stoneMarksForView(ps);
+                if (stoneMarks) {
+                    for (const key of Object.keys(stoneMarks)) {
                     const [r, c] = key.split(',').map(Number);
                     if (r < 0 || r >= ps.BOARD_SIZE || c < 0 || c >= ps.BOARD_SIZE) continue;
                     const v = ps.board[r][c];
                     if (!QiSquareWeiqiCanvas.isStoneCellValue(v)) continue;
                     const { x, y } = cellCenter(padding, cellSize, r, c, ps.BOARD_SIZE);
-                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, cellSize, ps.userStoneMarks[key], v === 2 ? 'dark' : 'light');
+                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, cellSize, stoneMarks[key], v === 2 ? 'dark' : 'light');
                 }
             }
 

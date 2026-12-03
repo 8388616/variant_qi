@@ -1,7 +1,6 @@
 window.RoomPlugins = window.RoomPlugins || {};
 /* 会推动棋子的棋种：子层标记允许「就近同色配对」跟随 */
 window.QiBoardMarks = window.QiBoardMarks || {};
-window.QiBoardMarks._stoneFollow = true;
 window.RoomPlugins['magnetism-weiqi'] = {
     shell: {
         "title": "磁性围棋",
@@ -420,6 +419,22 @@ const scoreTitle = document.getElementById('scoreTitle');
             return { board: newBoard, numGrid: newNum };
         }
 
+        window.QiBoardMarks._stoneMoves = (previous, move, size) => {
+            if (move.type !== 'move' || !Number.isInteger(move.row) || !Number.isInteger(move.col)) return null;
+            // 用棋谱序号层追踪每一颗原有棋子经过磁力后的准确位置。
+            const ids = previous.map((line, r) => line.map((value, c) => value > 0 ? r * size + c + 1 : 0));
+            const color = move.color ?? (move.player === 'player1' ? 1 : 2);
+            const result = magneticTryPlaceStoneWithNum(previous, ids, move.row, move.col, color, 0);
+            if (!result) return null;
+            const moves = [];
+            result.numGrid.forEach((line, row) => line.forEach((id, col) => {
+                if (!id) return;
+                const fromRow = Math.floor((id - 1) / size), fromCol = (id - 1) % size;
+                if (fromRow !== row || fromCol !== col) moves.push({ fromRow, fromCol, row, col });
+            }));
+            return moves;
+        };
+
         function emptyNumGrid(n) {
             return Array(n).fill().map(() => Array(n).fill(0));
         }
@@ -514,7 +529,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 return true;
             }
             d.userBoardMarks(dom.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
                 const nums = computeMagneticStoneNumbers();
                 d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);

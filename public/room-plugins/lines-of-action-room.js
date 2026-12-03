@@ -452,6 +452,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                         ctx.restore();
                     }
                 }
+                ps.drawPieceBoardMarks?.(ctx);
             }
 
             function updateScoreBoard() {
@@ -802,6 +803,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             };
 
             const _seatOverlay = QiBoardRoomClient.createWeiqiMessageBindings({
+                pieceBoardMarks: { drawBoard },
                 pageState: ps,
                 boardSeatOverlay: true,
                 seatOverlayOnly: true,

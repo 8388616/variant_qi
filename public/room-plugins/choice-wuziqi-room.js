@@ -447,8 +447,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                 d.lastMoveMarkersUpper(ctx, lastMoveMarkers, PADDING, cellSize, markLenDefault, BOARD_SIZE);
             }
             d.userBoardMarks(ctx, userBoardMarks, BOARD_SIZE, PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board, stoneMarks: userStoneMarks,
-                  live: !replayMode && !tryPlayMode && (!liveSnapshots.length || liveViewStep >= liveSnapshots.length - 1) });
+                { board, stoneMarks: visibleStoneMarks(),
+                  live: true });
             if (showMoveNumbers) {
                 const nums = computeMoveNumbers();
                 d.moveNumbersOnStones(ctx, nums, board, BOARD_SIZE, PADDING, cellSize);
@@ -1082,13 +1082,20 @@ syncState,
             return { clear: false, ch: v };
         }
 
+        function visibleStoneMarks(create = false) {
+            const snapshot = tryPlayMode ? tryPlayBoards[tryPlayStep]
+                : replayMode ? replaySnapshots[replayStep]
+                : liveViewStep < liveSnapshots.length - 1 ? liveSnapshots[liveViewStep] : null;
+            return QiSquareWeiqiCanvas.stoneMarksForSnapshot(userStoneMarks, snapshot, create);
+        }
+
         function applyUserBoardMark(row, col) {
             if (row < 0 || col < 0 || row >= BOARD_SIZE || col >= BOARD_SIZE) return;
             const layer = QiSquareWeiqiCanvas.boardMarkCellKind(board[row][col]) === 'stone' ? 'stone' : 'point';
             const { clear, ch } = getSelectedBoardMark();
             const key = row + ',' + col;
-            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, userStoneMarks, key, layer, ch, clear, false))
-                drawBoard();
+            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, visibleStoneMarks(true), key, layer, ch, clear, false))
+                QiSquareWeiqiCanvas.redrawBoardMark(drawBoard);
         }
 
         let suppressCanvasClickAfterLongMark = false;

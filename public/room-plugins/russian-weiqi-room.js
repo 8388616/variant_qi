@@ -410,7 +410,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
                 const nums = computeCompoundStoneNumbers();
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
@@ -1119,12 +1119,17 @@ syncState,
 
         let suppressCanvasClickAfterLongMark = false;
 
+        function isMarkGesture(e, row, col) {
+            return e.ctrlKey || e.metaKey || QiSquareWeiqiCanvas.isStoneCellValue(ps.board[row]?.[col]);
+        }
+
         canvas.addEventListener('contextmenu', (e) => {
             e.preventDefault();
-            if (!e.ctrlKey && !e.metaKey) return;
+            const fromTouch = e.pointerType === 'touch' || (!e.pointerType && e.sourceCapabilities?.firesTouchEvents);
+            if (fromTouch && (longMarkTimer !== null || suppressCanvasClickAfterLongMark)) return;
             const { x, y } = canvasCoordsFromClient(e.clientX, e.clientY);
             const { row, col } = getClosestIntersection(x, y);
-            applyUserBoardMark(row, col);
+            if (isMarkGesture(e, row, col)) applyUserBoardMark(row, col);
         });
 
         const LONG_MARK_MS = 500;
@@ -1258,11 +1263,16 @@ syncState,
 
             let pressTimer = null;
             let isLongPress = false;
+            canvas.addEventListener('qiBoardMarkDragStart', () => {
+                clearTimeout(pressTimer);
+                pressTimer = null;
+            });
             canvas.addEventListener('mousedown', (e) => {
                 if (e.button !== 2) return;
                 e.preventDefault();
-                if (e.ctrlKey || e.metaKey) return;
-                if (!ps.isMyTurn) return;
+                const { x, y } = canvasCoordsFromClient(e.clientX, e.clientY);
+                const { row, col } = getClosestIntersection(x, y);
+                if (isMarkGesture(e, row, col) || !ps.isMyTurn) return;
                 isLongPress = false;
                 pressTimer = setTimeout(() => {
                     ps.flipped = !ps.flipped;

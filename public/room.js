@@ -1666,6 +1666,7 @@
     function createWeiqiMessageBindings(ctx) {
         const S = ctx.pageState;
         if (!S) throw new Error('createWeiqiMessageBindings requires ctx.pageState (page state object, e.g. ps)');
+        if (ctx.pieceBoardMarks && !global.__qiTsumego) qiRoomRuntime().installPieceBoardMarks(ctx);
         if (global.__qiTsumego) global.QiTsumego.attachReplay(ctx);
         const recordTreeController = window.QiRoomRecordTree ? window.QiRoomRecordTree.create(ctx) : null;
         const vsComputerBtn = document.getElementById('vsComputerBtn');
@@ -3665,14 +3666,59 @@
         return isStoneCellValue(v) ? 'stone' : 'attachment';
     }
 
-    /** 「正在看直播最新盘面」判据（子层标记只在此时显示）：回放/试下/编辑/形势判断/浏览旧手数都不算 */
+    /** 实战最新盘面的棋子标记可以随服务器消息更新。 */
     function boardMarksLiveLatest(ps) {
         if (!ps) return true;
         if (ps.replayMode || ps.tryPlayMode || ps.editModeEnabled || ps.showEstimateActive) return false;
-        if (Array.isArray(ps.liveReplayBoards) && ps.liveReplayBoards.length
-            && ps.liveViewStep < ps.liveReplayBoards.length - 1) return false;
+        const history = ps.liveReplayBoards?.length ? ps.liveReplayBoards : ps.liveSnapshots;
+        if (Array.isArray(history) && history.length && ps.liveViewStep < history.length - 1) return false;
         return true;
     }
+
+    const stoneMarksBySnapshot = new WeakMap();
+
+    function stoneMarksForSnapshot(liveMarks, snapshot, create = false) {
+        if (!liveMarks || !snapshot) return liveMarks;
+        let bySnapshot = stoneMarksBySnapshot.get(liveMarks);
+        if (create && !bySnapshot) stoneMarksBySnapshot.set(liveMarks, bySnapshot = new WeakMap());
+        let marks = bySnapshot?.get(snapshot);
+        if (!marks && create) bySnapshot.set(snapshot, marks = Object.create(null));
+        return marks;
+    }
+
+    function moveMarkedStones(prev, next, marks, move, n, transform) {
+        const expectedMoves = prev?.length === n && move && transform?.(prev, move, n);
+        const swaps = move?.type === 'swap' && [move, {
+            fromRow: move.row, fromCol: move.col, row: move.fromRow, col: move.fromCol
+        }];
+        const moves = expectedMoves || swaps || move;
+        syncStoneMarks(prev, next, marks, n, moves ? [moves] : null, !expectedMoves && !swaps && !!global.QiBoardMarks?._stoneFollow);
+    }
+
+    function carryTryPlayStoneMarks(ps, nextSnapshot, move) {
+        const current = stoneMarksForView(ps);
+        if (!current || !Object.keys(current).length) return;
+        const marks = stoneMarksForSnapshot(ps.userStoneMarks, nextSnapshot, true);
+        Object.assign(marks, current);
+        moveMarkedStones(ps.board, nextSnapshot, marks, move, ps.BOARD_SIZE, global.QiBoardMarks?._stoneMoves);
+    }
+
+    function boardMarkSnapshot(ps) {
+        if (ps.tryPlayMode) {
+            const step = ps.tryPlayStep;
+            return ps.tryPlayBoards?.[step] ?? ps.tryPlaySnapshots?.[step] ?? ps.trySnapshots?.[step];
+        }
+        if (ps.replayMode) return ps.replayBoards?.[ps.replayStep] ?? ps.replaySnapshots?.[ps.replayStep];
+        return ps.liveReplayBoards?.[ps.liveViewStep] ?? ps.liveSnapshots?.[ps.liveViewStep];
+    }
+
+    function stoneMarksForView(ps, create = false, liveMarks = ps.userStoneMarks) {
+        if (ps.editModeEnabled || ps.showEstimateActive) return null;
+        if (boardMarksLiveLatest(ps)) return liveMarks;
+        const snapshot = boardMarkSnapshot(ps);
+        return snapshot ? stoneMarksForSnapshot(liveMarks, snapshot, create) : null;
+    }
+
 
     /**
      * 空点标记的「留白」：把格线从标记旁挪开（老版是画一块与棋盘同色的实心圆底）。
@@ -3755,10 +3801,130 @@
      *   minesweeper 模式的 🚩 循环只在点层保持原样。
      * @returns {boolean} 是否有变化（调用方决定是否重绘）
      */
-    function toggleUserBoardMark(pointMap, stoneMap, key, layer, ch, clear, minesweeper) {
+    // 拖动采样沿用各棋种右键入口及其坐标映射。一次笔画内，同一层的同一个点只处理一次。
+    function sampleBoardDragPath(canvas, stroke, event, spacing, visit) {
+        const rect = canvas.getBoundingClientRect();
+        for (const { clientX, clientY } of [...(event.getCoalescedEvents?.() || []), event]) {
+            const dx = clientX - stroke.x, dy = clientY - stroke.y;
+            const count = Math.ceil(Math.hypot(dx, dy) / spacing);
+            for (let i = 1; i <= count; i++) {
+                const x = stroke.x + dx * i / count;
+                const y = stroke.y + dy * i / count;
+                if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) visit(x, y);
+            }
+            stroke.x = clientX;
+            stroke.y = clientY;
+        }
+    }
+
+    const boardMarkDrags = new WeakMap();
+    let boardMarkStroke = null;
+
+    function redrawBoardMark(draw) {
+        if (boardMarkStroke) boardMarkStroke.redraw.add(draw);
+        else draw();
+    }
+
+    function bindBoardMarkDrag(canvas) {
+        if (!canvas || boardMarkDrags.has(canvas)) return;
+        const win = canvas.ownerDocument.defaultView;
+        const control = { dragging: false };
+        boardMarkDrags.set(canvas, control);
+        let stroke = null, recent = null;
+        let sampledEvent = null;
+
+        function sample(x, y, event, dragging) {
+            if (dragging) stroke.sample = { x, y };
+            sampledEvent = new win.MouseEvent('contextmenu', {
+                bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y,
+                ctrlKey: dragging || event.ctrlKey, metaKey: event.metaKey,
+                shiftKey: event.shiftKey, altKey: event.altKey
+            });
+            try { canvas.dispatchEvent(sampledEvent); } finally { sampledEvent = null; }
+        }
+
+        function extend(event) {
+            if (!control.dragging && Math.hypot(event.clientX - stroke.x, event.clientY - stroke.y) < 4) return;
+            const first = !control.dragging;
+            if (first) {
+                control.dragging = true;
+                canvas.dispatchEvent(new win.Event('qiBoardMarkDragStart'));
+            }
+            boardMarkStroke = stroke;
+            try {
+                if (first) sample(stroke.x, stroke.y, event, true);
+                sampleBoardDragPath(canvas, stroke, event, 4, (x, y) => sample(x, y, event, true));
+            } finally {
+                boardMarkStroke = null;
+                for (const draw of stroke.redraw) draw();
+                stroke.redraw.clear();
+            }
+        }
+
+        function stop() {
+            if (!stroke) return;
+            const { id } = stroke;
+            stroke = null;
+            control.dragging = false;
+            if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+        }
+
+        canvas.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || event.pointerType === 'touch') return;
+            recent = null;
+            if (event.button !== 2 || event.defaultPrevented || document.getElementById('editModeCheckbox')?.checked) return;
+            stop();
+            stroke = { id: event.pointerId, x: event.clientX, y: event.clientY, visited: new Map(), redraw: new Set(), nativeMenu: false };
+            if (event.isTrusted) canvas.setPointerCapture?.(event.pointerId);
+        });
+        canvas.addEventListener('pointermove', event => {
+            if (event.pointerId !== stroke?.id || !stroke) return;
+            if (event.buttons & 2) extend(event);
+            else stop();
+        });
+        canvas.addEventListener('pointerup', event => {
+            if (event.pointerId !== stroke?.id || !stroke || event.button !== 2) return;
+            extend(event);
+            // 某些平台在松手前就发 contextmenu；若已拦截，补发一次单点命中。
+            if (!control.dragging && stroke.nativeMenu) sample(event.clientX, event.clientY, event, false);
+            if (control.dragging || stroke.nativeMenu) recent = { until: Date.now() + 700 };
+            stop();
+        });
+        for (const type of ['pointercancel', 'lostpointercapture']) {
+            canvas.addEventListener(type, event => {
+                if (event.pointerId === stroke?.id) stop();
+            });
+        }
+        win.addEventListener('blur', stop);
+        canvas.addEventListener('contextmenu', event => {
+            if (event === sampledEvent || event.pointerType === 'touch') return;
+            if (!stroke && !(recent && Date.now() < recent.until)) return;
+            if (stroke) stroke.nativeMenu = true;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+    }
+    function toggleUserBoardMark(pointMap, stoneMap, key, layer, ch, clear, minesweeper, pointSpacing = 0) {
         const map = layer === 'stone' ? stoneMap : pointMap;
         if (!map) return false;
         const existing = map[key];
+        if (boardMarkStroke) {
+            let visited = boardMarkStroke.visited.get(map);
+            if (!visited) boardMarkStroke.visited.set(map, visited = new Set());
+            if (visited.has(key)) return false;
+            visited.add(key);
+            if (layer === 'point' && pointSpacing > 0 && !clear) {
+                const last = boardMarkStroke.lastPoint;
+                const point = boardMarkStroke.sample;
+                if (last && Math.hypot(point.x - last.x, point.y - last.y) < pointSpacing) return false;
+                boardMarkStroke.lastPoint = point;
+            }
+            if (!clear) {
+                if (existing === ch) return false;
+                map[key] = ch;
+                return true;
+            }
+        }
         if (clear) {
             if (existing === undefined) return false;
             delete map[key];
@@ -3784,7 +3950,7 @@
      *      「新出现的同色子」上，配不上的删除（磁力/旋转/漂移这类服务端不记录移动明细的棋种）。
      * prev/next 尺寸不同/缺失时退化为只删不配。
      */
-    function syncStoneMarks(prevBoard, nextBoard, stoneMarks, boardSize, moveCoords, allowPairing) {
+    function syncStoneMarks(prevBoard, nextBoard, stoneMarks, boardSize, moveCoords, allowPairing, isStone = isStoneCellValue) {
         if (!stoneMarks) return;
         const keys = Object.keys(stoneMarks);
         if (!keys.length) return;
@@ -3794,21 +3960,25 @@
         }
         const n = boardSize || nextBoard.length;
         const valAt = (b, r, c) => (b && b[r] != null ? b[r][c] : undefined);
-        const nextIsStone = (r, c) => isStoneCellValue(valAt(nextBoard, r, c));
+        const nextIsStone = (r, c) => isStone(valAt(nextBoard, r, c));
 
         // 1) 精确走子（整批先摘后放，防 swap 时互相覆盖）
         const last = Array.isArray(moveCoords) && moveCoords.length ? moveCoords[moveCoords.length - 1] : null;
         if (last) {
             const recs = Array.isArray(last) ? last : [last];
             const pending = [];
+            const affected = new Set();
             for (const m of recs) {
                 if (!m || !Number.isFinite(m.fromRow) || !Number.isFinite(m.fromCol)
                     || !Number.isFinite(m.row) || !Number.isFinite(m.col)) continue;
                 const fk = m.fromRow + ',' + m.fromCol;
-                if (stoneMarks[fk] !== undefined) pending.push([fk, m.row + ',' + m.col, stoneMarks[fk]]);
+                const tk = m.row + ',' + m.col;
+                affected.add(fk);
+                affected.add(tk);
+                if (stoneMarks[fk] !== undefined) pending.push([tk, stoneMarks[fk]]);
             }
-            for (const [fk] of pending) delete stoneMarks[fk];
-            for (const [, tk, ch] of pending) stoneMarks[tk] = ch;
+            for (const key of affected) delete stoneMarks[key];
+            for (const [tk, ch] of pending) stoneMarks[tk] = ch;
         }
 
         // 2) 新增子列表（只在允许配对且两盘同尺寸时算）
@@ -3816,8 +3986,8 @@
         const appeared = [];
         if (allowPairing && sameDims) {
             for (let r = 0; r < n; r++) {
-                for (let c = 0; c < n; c++) {
-                    if (isStoneCellValue(valAt(nextBoard, r, c)) && !isStoneCellValue(valAt(prevBoard, r, c)))
+                for (let c = 0; c < (nextBoard[r]?.length || 0); c++) {
+                    if (nextIsStone(r, c) && !isStone(valAt(prevBoard, r, c)))
                         appeared.push({ r, c });
                 }
             }
@@ -3832,7 +4002,7 @@
             if (!Number.isFinite(r) || !Number.isFinite(c)) { delete stoneMarks[k]; continue; }
             if (nextIsStone(r, c)) continue;   // 原地存活（变色也保留，字色绘制时现算）
             const pv = valAt(prevBoard, r, c);
-            if (allowPairing && sameDims && isStoneCellValue(pv)) {
+            if (allowPairing && sameDims && isStone(pv)) {
                 (candidates || (candidates = [])).push({ k, pv, r, c, ch: stoneMarks[k] });
             } else {
                 delete stoneMarks[k];
@@ -4089,12 +4259,10 @@
             }
             const stoneMap = o && o.stoneMarks ? o.stoneMarks : null;
             if (!stoneMap || !board || !o.live) return;
-            // 隐藏情报棋种（雾/雷达/声呐/隐身）：盘面是观者视图，子层会泄漏隐藏子 → 整体关闭
-            if (global.QiBoardMarks && global.QiBoardMarks.stoneLayerEnabled === false) return;
             for (const key of Object.keys(stoneMap)) {
                 const [r, c] = key.split(',').map(Number);
                 if (r < 0 || r >= boardSize || c < 0 || c >= boardSize) continue;
-                if (kindAt(r, c) !== 'stone') continue;   // 子不在（被提/被盖）就不画；记录由消息层跟随逻辑维护
+                if (kindAt(r, c) !== 'stone' || (o.isStoneVisibleAt && !o.isStoneVisibleAt(r, c))) continue;
                 const ch = stoneMap[key];
                 const v = board[r][c];
                 const x = padding + c * cellSize;
@@ -4134,12 +4302,12 @@
             applyEmptyPointMarkGap(ctx, x, y, cellSize);
         },
 
-        moveNumbersOnStones(ctx, nums, board, boardSize, padding, cellSize) {
+        moveNumbersOnStones(ctx, nums, board, boardSize, padding, cellSize, stoneMarks) {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             for (let r = 0; r < boardSize; r++) {
                 for (let c = 0; c < boardSize; c++) {
-                    if (nums[r][c] > 0 && board[r][c] !== 0) {
+                    if (nums[r][c] > 0 && board[r][c] !== 0 && !stoneMarks?.[r + ',' + c]) {
                         const sx = padding + c * cellSize;
                         const sy = padding + (boardSize - 1 - r) * cellSize;
                         const numStr = nums[r][c].toString();
@@ -4981,6 +5149,14 @@
         connectWeiqiRoomWebSocket,
         boardMarkCellKind,
         boardMarksLiveLatest,
+        boardMarkSnapshot,
+        stoneMarksForSnapshot,
+        stoneMarksForView,
+        carryTryPlayStoneMarks,
+        moveMarkedStones,
+        bindBoardMarkDrag,
+        sampleBoardDragPath,
+        redrawBoardMark,
         isStoneCellValue,
         toggleUserBoardMark,
         syncStoneMarks,
@@ -5227,11 +5403,161 @@
         if (!map || typeof map !== 'object') return;
         global.QiBoardMarks = global.QiBoardMarks || {};
         global.QiBoardMarks._active = map;
+        global.QiSquareWeiqiCanvas.bindBoardMarkDrag(document.getElementById('goBoard'));
         if (stoneMap && typeof stoneMap === 'object') global.QiBoardMarks._activeStone = stoneMap;
         global.QiBoardMarks.clear = function () {
             clearUserBoardMarksMap(global.QiBoardMarks._active);
             clearUserBoardMarksMap(global.QiBoardMarks._activeStone);
         };
+    }
+
+    // 自绘走子棋盘沿用棋谱的坐标映射，并用当前可见棋子决定标记颜色。
+    function installPieceBoardMarks(ctx) {
+        const ps = ctx.pageState;
+        const canvas = document.getElementById('goBoard');
+        const C = global.QiSquareWeiqiCanvas;
+        const { drawBoard, getBoard = ctx.getBoard, pieceColor = v => C.isStoneCellValue(v) ? v : 0 } = ctx.pieceBoardMarks;
+        if (!canvas || !getBoard || !drawBoard || !ctx.recordPointToCanvas) return;
+        const points = Object.create(null);
+        const liveMarks = Object.create(null);
+        bindActiveUserBoardMarks(points, liveMarks);
+        global.QiBoardMarks._stoneSyncSkip = true;
+
+        let previousBoard = null, previousPly = null;
+        let previousTrial = null;
+        const isPiece = value => !!pieceColor(value);
+
+        function movement(move) {
+            const end = move?.path?.at(-1);
+            const fromRow = move?.fromRow, fromCol = move?.fromCol;
+            const row = move?.toRow ?? end?.row ?? move?.row;
+            const col = move?.toCol ?? end?.col ?? move?.col;
+            if (![fromRow, fromCol, row, col].every(Number.isInteger)) return null;
+            const moves = [{ fromRow, fromCol, row, col }];
+            if (move.swap) moves.push({ fromRow: row, fromCol: col, row: fromRow, col: fromCol });
+            return moves;
+        }
+
+        function syncLive(board) {
+            const history = ps.moveLog || ps.moveHistory;
+            const ply = history?.length ?? ps.numberOfHands;
+            if (previousBoard && (board.length !== previousBoard.length || ply < previousPly)) clearUserBoardMarksMap(liveMarks);
+            if (previousBoard && ply !== previousPly) {
+                const moves = movement(ps.lastMove || history?.at(-1));
+                C.syncStoneMarks(previousBoard, board, liveMarks, board.length, moves && [moves], !moves, isPiece);
+            }
+            previousPly = ply;
+            previousBoard = C.deepCopyBoard(board);
+        }
+
+        function syncTrial(board) {
+            const snapshot = C.boardMarkSnapshot(ps);
+            if (!snapshot || previousTrial?.snapshot === snapshot) return;
+            const step = ps.tryPlayStep;
+            const sequence = ps.tryPlayBoards || ps.tryPlaySnapshots || ps.trySnapshots;
+            if (previousTrial && sequence === previousTrial.sequence && step === previousTrial.step + 1
+                && !C.stoneMarksForSnapshot(liveMarks, snapshot)) {
+                const marks = C.stoneMarksForSnapshot(liveMarks, previousTrial.snapshot);
+                if (marks && Object.keys(marks).length) {
+                    const next = C.stoneMarksForSnapshot(liveMarks, snapshot, true);
+                    Object.assign(next, marks);
+                    const moves = movement(snapshot.lastMove || ps.lastMove);
+                    C.syncStoneMarks(previousTrial.board, board, next, board.length, moves && [moves], !moves, isPiece);
+                }
+            }
+            previousTrial = { snapshot, sequence, step, board: C.deepCopyBoard(board) };
+        }
+
+        ps.drawPieceBoardMarks = context => {
+            const board = getBoard();
+            if (!Array.isArray(board)) return;
+            if (C.boardMarksLiveLatest(ps)) {
+                if (Object.keys(liveMarks).length) syncLive(board);
+                else previousBoard = null;
+            }
+            if (ps.tryPlayMode) syncTrial(board);
+            else previousTrial = null;
+            const stones = C.stoneMarksForView(ps, false, liveMarks);
+            if (!Object.keys(points).length && !Object.keys(stones || {}).length) return;
+            context.save();
+            for (const [marks, onPiece] of [[points, false], [stones || {}, true]]) {
+                for (const [key, mark] of Object.entries(marks)) {
+                    const [row, col] = key.split(',').map(Number);
+                    const color = pieceColor(board[row]?.[col]);
+                    if (!!color !== onPiece) continue;
+                    const p = ctx.recordPointToCanvas(row, col);
+                    if (p) C.draw.boardMarkGlyph(context, p.x, p.y, p.cell, mark,
+                        onPiece ? (color === 2 ? 'dark' : 'light') : 'point');
+                }
+            }
+            context.restore();
+        };
+
+        function markAt(clientX, clientY) {
+            if (ps.editModeEnabled || ps.showEstimateActive) return false;
+            const board = getBoard();
+            if (!Array.isArray(board)) return false;
+            let point = ctx.recordPointFromClient?.(clientX, clientY);
+            if (!ctx.recordPointFromClient) {
+                const rect = canvas.getBoundingClientRect();
+                let nearest = Infinity;
+                board.forEach((row, r) => row.forEach((value, c) => {
+                    const p = ctx.recordPointToCanvas(r, c);
+                    if (!p) return;
+                    const scale = (p.size || 600) / rect.width;
+                    const distance = Math.hypot((clientX - rect.left) * scale - p.x, (clientY - rect.top) * scale - p.y);
+                    if (distance > p.cell * 0.54 || distance >= nearest) return;
+                    nearest = distance;
+                    point = { row: r, col: c };
+                }));
+            }
+            if (!point || board[point.row]?.[point.col] === undefined) return false;
+            const stone = isPiece(board[point.row][point.col]);
+            if (stone && C.boardMarksLiveLatest(ps)) syncLive(board);
+            if (stone && ps.tryPlayMode) syncTrial(board);
+            const select = document.getElementById('boardMarkSelect');
+            const mark = select?.options.length ? select.value : '?';
+            const key = point.row + ',' + point.col;
+            const stones = stone ? C.stoneMarksForView(ps, true, liveMarks) : null;
+            if (C.toggleUserBoardMark(points, stones, key, stone ? 'stone' : 'point', mark, !mark, false))
+                C.redrawBoardMark(drawBoard);
+            return true;
+        }
+
+        let press = null;
+        let suppressClickUntil = 0;
+        function cancelPress() {
+            clearTimeout(press?.timer);
+            press = null;
+        }
+        canvas.addEventListener('contextmenu', event => {
+            const fromTouch = event.pointerType === 'touch' || (!event.pointerType && event.sourceCapabilities?.firesTouchEvents);
+            if (fromTouch && (press || Date.now() < suppressClickUntil)) {
+                event.preventDefault();
+                return;
+            }
+            if (markAt(event.clientX, event.clientY)) event.preventDefault();
+        });
+        canvas.addEventListener('pointerdown', event => {
+            cancelPress();
+            suppressClickUntil = 0;
+            if (event.pointerType !== 'touch' || !event.isPrimary || ps.editModeEnabled) return;
+            const { clientX: x, clientY: y } = event;
+            press = { x, y, timer: setTimeout(() => {
+                if (markAt(x, y)) suppressClickUntil = Date.now() + 1000;
+                press = null;
+            }, 450) };
+        });
+        canvas.addEventListener('pointermove', event => {
+            if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancelPress();
+        });
+        for (const type of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(type, cancelPress);
+        canvas.addEventListener('click', event => {
+            if (Date.now() >= suppressClickUntil) return;
+            suppressClickUntil = 0;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
     }
 
     /* 子层标记的「上一盘」快照（按标记表对象存；表被整体替换时自然失效 → 退化为只剪不配） */
@@ -5280,7 +5606,12 @@
                 allowPairing = false;
                 prev = null;
             }
-            C.syncStoneMarks(prev, state.board, map, size, state.moveCoords || null, allowPairing);
+            // 同一个状态会先后经公共消息层和棋局同步层，着法只能搬移一次。
+            if (snap && mc != null && snap.moveCount === mc && snap.board.length === size
+                && snap.board.every((row, r) => row.length === state.board[r]?.length && row.every((v, c) => v === state.board[r][c]))) continue;
+            const fresh = snap?.moveCount != null && mc != null && mc > snap.moveCount ? state.moveCoords.slice(snap.moveCount) : [];
+            if (fresh.length === 1) C.moveMarkedStones(prev, state.board, map, fresh[0], size, g?._stoneMoves);
+            else C.syncStoneMarks(prev, state.board, map, size, null, allowPairing && fresh.length > 0);
             stoneMarkSnapshots.set(map, { board: C.deepCopyBoard(state.board), moveCount: mc });
         }
     }
@@ -5517,12 +5848,12 @@
             if (!lowerLastMoveMarker) {
                 d.lastMoveMarkersUpper(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE, ps.stoneShape);
             }
-            // 子层标记只在「直播最新盘面且非形势判断」时画（回放/试下/编辑看到的是过去或临时局面）
             d.userBoardMarks(dom.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: C().boardMarksLiveLatest(ps) });
+                { board: ps.board });
+            const stoneMarks = C().stoneMarksForView(ps);
             if (ps.showMoveNumbers) {
                 const nums = computeStoneNumbers();
-                d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
+                d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneMarks);
             }
             d.hoverPreviewStone(dom.ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                 tryPlayMode: ps.tryPlayMode,
@@ -5557,6 +5888,19 @@
             // 木纹（CSS 背景层）跟随缩放/平移，避免格线与木纹脱节
             C().syncBoardWoodView(dom.canvas, z, vcx, vcy, cs);
             if (typeof opts.afterDrawBoard === 'function') opts.afterDrawBoard();
+
+            // 箭头等棋种自己的覆盖层完成后，再在棋盘坐标中画棋子标记。
+            if (stoneMarks && Object.keys(stoneMarks).length) {
+                dom.ctx.save();
+                if (useView) {
+                    dom.ctx.translate(cs / 2, cs / 2);
+                    dom.ctx.scale(z, z);
+                    dom.ctx.translate(-vcx, -vcy);
+                }
+                d.userBoardMarks(dom.ctx, null, ps.BOARD_SIZE, ps.PADDING, cellSize, null,
+                    { board: ps.board, stoneMarks, live: true });
+                dom.ctx.restore();
+            }
         }
 
         /** 终局结果文案（比分框）：公共实现在 gameResultTitleText（棋谱记录原文优先，导入棋谱以记录为准） */
@@ -5880,7 +6224,9 @@
                 ps.tryPlayMarkers.length = ps.tryPlayStep + 1;
             }
 
-            ps.tryPlayBoards.push(deepCopyBoard(newBoard));
+            const snapshot = deepCopyBoard(newBoard);
+            C().carryTryPlayStoneMarks(ps, snapshot, { type: 'move', row, col, color: ps.tryPlayCurrentPlayer });
+            ps.tryPlayBoards.push(snapshot);
             ps.tryPlayMarkers.push(newBoard.moveMarkers || [{ row, col, color: playerVal }]);
             ps.tryPlayTotalSteps = ps.tryPlayBoards.length - 1;
             ps.tryPlayStep = ps.tryPlayTotalSteps;
@@ -6390,7 +6736,7 @@
         };
 
         function getSelectedBoardMark() {
-            if (!dom.boardMarkSelect) return { clear: false, ch: '?' };
+            if (!dom.boardMarkSelect?.options.length) return { clear: false, ch: '?' };
             const v = dom.boardMarkSelect.value;
             if (v === '') return { clear: true, ch: '' };
             return { clear: false, ch: v };
@@ -6398,17 +6744,17 @@
 
         function applyUserBoardMark(row, col) {
             if (row < 0 || col < 0 || row >= ps.BOARD_SIZE || col >= ps.BOARD_SIZE) return;
-            const layer = C().boardMarkCellKind(ps.board[row][col]) === 'stone' ? 'stone' : 'point';
-            // 隐藏情报棋种（雾/雷达/声呐/隐身）：盘面是观者视图，子层会泄漏隐藏子 → 保持旧行为（棋子不可标）
-            if (layer === 'stone' && global.QiBoardMarks && global.QiBoardMarks.stoneLayerEnabled === false) return;
+            const stone = C().isStoneCellValue(ps.board[row][col]) && opts.isStoneVisibleAt?.(row, col) !== false;
+            const layer = stone ? 'stone' : 'point';
             if (!ps.userBoardMarks) ps.userBoardMarks = Object.create(null);
             if (!ps.userStoneMarks) ps.userStoneMarks = Object.create(null);
+            const stoneMarks = stone ? C().stoneMarksForView(ps, true) : null;
             const { clear, ch } = getSelectedBoardMark();
             const key = row + ',' + col;
             // 扫雷围棋：选中 🚩 时右键循环 空→旗→×→清除（只在点层）；其它标记仍为放置/替换/同号取消
-            if (C().toggleUserBoardMark(ps.userBoardMarks, ps.userStoneMarks, key, layer, ch, clear,
+            if (C().toggleUserBoardMark(ps.userBoardMarks, stoneMarks, key, layer, ch, clear,
                 opts.boardMarkMode === 'minesweeper'))
-                drawBoard();
+                C().redrawBoardMark(drawBoard);
         }
 
         // 挂载即写贴点条：入房时尺寸/贴目与默认一致的话几何路径可能永不触发，
@@ -6489,22 +6835,9 @@
         }
 
         function extend(event) {
-            const rect = canvas.getBoundingClientRect();
-            const spacing = sampleSpacing(rect);
             const samples = [];
-            // 浏览器可能合并移动事件。沿实际路径补取中间坐标，快速拖动也能命中经过的点和边。
-            for (const { clientX, clientY } of [...(event.getCoalescedEvents?.() || []), event]) {
-                const dx = clientX - stroke.x, dy = clientY - stroke.y;
-                const count = Math.ceil(Math.hypot(dx, dy) / spacing);
-                for (let i = 1; i <= count; i++) {
-                    const x = stroke.x + dx * i / count, y = stroke.y + dy * i / count;
-                    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-                        samples.push([x, y]);
-                    }
-                }
-                stroke.x = clientX;
-                stroke.y = clientY;
-            }
+            global.QiSquareWeiqiCanvas.sampleBoardDragPath(canvas, stroke, event, sampleSpacing(canvas.getBoundingClientRect()),
+                (x, y) => samples.push([x, y]));
             if (samples.length) apply(samples, stroke.visited, stroke.erase);
         }
 
@@ -8554,7 +8887,9 @@ function bensonCoreGraph(opts) {
             const playerNow = (Array.isArray(S.tryPlayCurrentPlayers) && S.tryPlayCurrentPlayers[step] != null)
                 ? S.tryPlayCurrentPlayers[step]
                 : ((S.tryPlayCurrentPlayer === 1 || S.tryPlayCurrentPlayer === 2) ? S.tryPlayCurrentPlayer : null);
-            S.tryPlayBoards.push(copyTryPlayStepValue(S.tryPlayBoards[step]));
+            const snapshot = copyTryPlayStepValue(S.tryPlayBoards[step]);
+            global.QiSquareWeiqiCanvas.carryTryPlayStoneMarks(S, snapshot);
+            S.tryPlayBoards.push(snapshot);
             if (Array.isArray(S.tryPlayMarkers)) S.tryPlayMarkers.push([]);
             copyOtherSteps(['tryPlayBoards', 'tryPlayMarkers', 'tryPlayStepPlayers', 'tryPlayCurrentPlayers']);
             if (playerNow != null) {
@@ -8874,6 +9209,7 @@ function bensonCoreGraph(opts) {
         getWoodFill: global.QiSquareWeiqiCanvas.getWoodFill,
         clearUserBoardMarksMap,
         bindActiveUserBoardMarks,
+        installPieceBoardMarks,
         syncStoneMarksWithState,
         resetStoneMarks,
         waitingSeatTurnText,

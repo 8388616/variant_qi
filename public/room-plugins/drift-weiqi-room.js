@@ -231,6 +231,17 @@ const C = () => QiSquareWeiqiCanvas;
                 lastMoveMarkers: rwDriftMarkers(lastMoveMarkers, n)
             };
         }
+        window.QiBoardMarks._stoneMoves = (_previous, move, size) => {
+            const interval = ps.driftInterval ?? rwComputeInterval(size);
+            const completed = (ps.lastSyncedMoveCoords?.length || 0) + 1;
+            if (move.type !== 'move' || !rwWillDriftThisPly(ps.driftCount | 0, interval, completed)) return null;
+            return Array.from({ length: size * size }, (_, index) => {
+                const fromRow = Math.floor(index / size), fromCol = index % size;
+                const [row, col] = rwDriftCell(fromRow, fromCol, size / 2);
+                return { fromRow, fromCol, row, col };
+            });
+        };
+
         function rwDriftUserBoardMarks(map, n) {
             if (!map || typeof map !== 'object') return;
             const half = n / 2;
@@ -712,7 +723,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     d.lastMoveMarkersUpper(domPage.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
                 }
                 d.userBoardMarks(domPage.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt(ps),
-                    { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                    { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
                 if (ps.showMoveNumbers && ps.handNumAt && ps.handNumAt.length === ps.BOARD_SIZE && ps.handNumAt[0].length === ps.BOARD_SIZE) {
                     d.moveNumbersOnStones(domPage.ctx, ps.handNumAt, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
                 }
@@ -1262,8 +1273,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (prevAnim != null && nr > prevRc) {
                 const n = state.boardSize || ps.BOARD_SIZE;
                 for (let i = 0; i < nr - prevRc; i++) {
-                    rwDriftUserBoardMarks(ps.userBoardMarks, n);
-                    rwDriftUserBoardMarks(ps.userStoneMarks, n);   // 子层标记随漂移精确搬移（与点层同一变换）
+                    rwDriftUserBoardMarks(ps.userStoneMarks, n);   // 只有棋子标记随棋盘上的棋子移动
                 }
             }
             const bs = state.boardSize || ps.BOARD_SIZE;

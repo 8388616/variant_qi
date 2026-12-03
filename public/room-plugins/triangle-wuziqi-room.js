@@ -380,14 +380,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                 ctx.fillStyle = '#3a281c';
                 ctx.fillText(ch, p.x, p.y + 1);
             }
-            if (userStoneMarks && !replayMode && !tryPlayMode) {
-                for (const key of Object.keys(userStoneMarks)) {
+            {
+                const stoneMarks = visibleStoneMarks();
+                for (const key of Object.keys(stoneMarks || {})) {
                     const [r, c] = key.split(',').map(Number);
                     if (!isValidCoord(r, c)) continue;
                     const v = board[r][c];
                     if (!QiSquareWeiqiCanvas.isStoneCellValue(v)) continue;
                     const p = triCoordToPixel(r, c);
-                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, p.x, p.y, DX, userStoneMarks[key], v === 2 ? 'dark' : 'light');
+                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, p.x, p.y, DX, stoneMarks[key], v === 2 ? 'dark' : 'light');
                 }
             }
 
@@ -891,14 +892,21 @@ const scoreTitle = document.getElementById('scoreTitle');
             const scale = 600 / rect.width;
             return { x: (clientX - rect.left) * scale, y: (clientY - rect.top) * scale };
         }
+        function visibleStoneMarks(create = false) {
+            const snapshot = tryPlayMode ? tryPlayBoards[tryPlayStep]
+                : replayMode ? replayBoards[replayStep]
+                : liveViewStep < liveReplayBoards.length - 1 ? liveReplayBoards[liveViewStep] : null;
+            return QiSquareWeiqiCanvas.stoneMarksForSnapshot(userStoneMarks, snapshot, create);
+        }
+
         function applyUserBoardMark(row, col) {
             if (!isValidCoord(row, col)) return;
             const layer = QiSquareWeiqiCanvas.boardMarkCellKind(board[row][col]) === 'stone' ? 'stone' : 'point';
             const v = boardMarkSelect ? boardMarkSelect.value : '?';
             const clear = v === '';
             const key = `${row},${col}`;
-            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, userStoneMarks, key, layer, clear ? '' : v, clear, false))
-                drawBoard();
+            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, visibleStoneMarks(true), key, layer, clear ? '' : v, clear, false))
+                QiSquareWeiqiCanvas.redrawBoardMark(drawBoard);
         }
 
         let suppressCanvasClickAfterLongMark = false;

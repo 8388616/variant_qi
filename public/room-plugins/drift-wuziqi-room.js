@@ -551,7 +551,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 d.lastMoveMarkersUpper(domPage.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
             }
             d.userBoardMarks(domPage.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt(ps),
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers && ps.handNumAt && ps.handNumAt.length === ps.BOARD_SIZE && ps.handNumAt[0].length === ps.BOARD_SIZE) {
                 d.moveNumbersOnStones(domPage.ctx, ps.handNumAt, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
@@ -873,8 +873,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             const bs = state.boardSize || ps.BOARD_SIZE;
             if (prevAnim != null && nr > prevRc) {
                 for (let i = 0; i < nr - prevRc; i++) {
-                    rwDriftUserBoardMarks(ps.userBoardMarks, bs);
-                    rwDriftUserBoardMarks(ps.userStoneMarks, bs);   // 子层标记随漂移精确搬移（与点层同一变换）
+                    rwDriftUserBoardMarks(ps.userStoneMarks, bs);   // 只有棋子标记随棋盘上的棋子移动
                 }
             }
             const iv = state.driftInterval != null ? state.driftInterval : rwComputeInterval(bs);

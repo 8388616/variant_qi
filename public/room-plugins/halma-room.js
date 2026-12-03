@@ -607,6 +607,7 @@ return {
                     cellSize - 4
                 );
             }
+            ps.drawPieceBoardMarks?.(ctx2d);
         }
 
         function turnLabel(side) {
@@ -1063,6 +1064,7 @@ return {
         }
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
+            pieceBoardMarks: { drawBoard, pieceColor: value => value ? (R.pieceSide(value, boardSize()) === 'white' ? 2 : 1) : 0 },
             standardWeiqiMatchTime,
             boardSeatOverlay: true,
             slotUi: SLOT_UI,

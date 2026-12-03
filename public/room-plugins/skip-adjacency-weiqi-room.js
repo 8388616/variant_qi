@@ -263,7 +263,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (r < 0 || r >= ps.BOARD_SIZE || c < 0 || c >= ps.BOARD_SIZE) return false;
                 if (ps.board[r][c] !== 0) return false;
                 return true;
-            }, { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+            }, { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
                 const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
                 if (ps.replayMode && ps.tryPlayMode) {

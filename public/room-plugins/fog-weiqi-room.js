@@ -1,7 +1,5 @@
 window.RoomPlugins = window.RoomPlugins || {};
-/* 隐藏情报棋种：盘面是观者视图，标记不做子层（会泄漏隐藏子） */
-window.QiBoardMarks = window.QiBoardMarks || {};
-window.QiBoardMarks.stoneLayerEnabled = false;
+/* 棋子标记基于当前视角的可见盘面。 */
 window.RoomPlugins["fog-weiqi"] = {
     shell: {
         "title": "迷雾围棋",
@@ -538,11 +536,12 @@ const scoreTitle = document.getElementById('scoreTitle');
             reportFogNumbersWanted(true);
         }
 
+        const isStoneVisibleAt = (r, c) => ps.fogCleared || !ps.fogMask?.[r]?.[c];
+
         function isUserBoardMarkVisibleAtFog(r, c) {
             if (ps.showEstimateActive) return false;
             if (r < 0 || r >= ps.BOARD_SIZE || c < 0 || c >= ps.BOARD_SIZE) return false;
-            if (ps.board[r][c] !== 0) return false;
-            return true;
+            return !isStoneVisibleAt(r, c) || ps.board[r][c] === 0;
         }
 
         let updateReplayUIFn = () => {};
@@ -786,6 +785,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             roomPassword,
             isMouseDevice,
             enableEditBoard: true,
+            isStoneVisibleAt,
             drawBoard() {
                 const d = C.draw;
                 const cs = C.DEFAULT_CANVAS_SIZE;
@@ -807,11 +807,16 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (!ps.fogCleared && ps.fogMask) {
                     drawFogLayerUnion(ctx, ps.PADDING, ps.BOARD_SIZE, cellSize, ps.fogMask);
                 }
-                d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAtFog);
+                const stoneMarks = C.stoneMarksForView(ps);
                 if (ps.showMoveNumbers) {
                     const nums = computeStoneNumbersFog();
-                    d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
+                    d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize,
+                        stoneMarks);
                 }
+                d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAtFog, {
+                    board: ps.board, stoneMarks, live: true, isStoneVisibleAt,
+                    cellKind: (r, c, value) => isStoneVisibleAt(r, c) ? C.boardMarkCellKind(value) : 'empty'
+                });
                 d.hoverPreviewStone(ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                     tryPlayMode: ps.tryPlayMode,
                     tryPlayCurrentPlayer: ps.tryPlayCurrentPlayer,

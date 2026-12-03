@@ -407,15 +407,16 @@ const scoreTitle = document.getElementById('scoreTitle');
                 ctx.fillStyle = '#3a281c';
                 ctx.fillText(ch, x, y + 1);
             }
-            if (ps.userStoneMarks && QiSquareWeiqiCanvas.boardMarksLiveLatest(ps)) {
-                for (const key of Object.keys(ps.userStoneMarks)) {
+            const stoneMarks = QiSquareWeiqiCanvas.stoneMarksForView(ps);
+                if (stoneMarks) {
+                    for (const key of Object.keys(stoneMarks)) {
                     const [r, c] = key.split(',').map(Number);
                     if (r < 0 || r >= boardSize || c < 0 || c >= boardSize) continue;
                     const v = ps.board[r][c];
                     if (!QiSquareWeiqiCanvas.isStoneCellValue(v)) continue;
                     const x = PADDING + c * CELL_SIZE + CELL_SIZE / 2;
                     const y = PADDING + (boardSize - 1 - r) * CELL_SIZE + CELL_SIZE / 2;
-                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, CELL_SIZE, ps.userStoneMarks[key], v === 2 ? 'dark' : 'light');
+                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, CELL_SIZE, stoneMarks[key], v === 2 ? 'dark' : 'light');
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
                 }

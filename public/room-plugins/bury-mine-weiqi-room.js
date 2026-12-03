@@ -212,7 +212,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
                     if (!(ps.board[mr] && (ps.board[mr][mc] === 1 || ps.board[mr][mc] === 2))) mineMarkKeys.add(mr + ',' + mc);
                 }
                 d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE, isUserBoardMarkVisibleAt,
-                    { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps),
+                    { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true,
                       cellKind: (r, c, v) => (v === 0 && mineMarkKeys.has(r + ',' + c)
                           ? 'attachment' : QiSquareWeiqiCanvas.boardMarkCellKind(v)) });
                 if (ps.showMoveNumbers) {

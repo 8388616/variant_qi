@@ -823,13 +823,14 @@
                 ctx.fillStyle = '#3a281c';
                 ctx.fillText(ch, px, py);
             }
-            for (const key of Object.keys(userStoneMarks)) {
+            const stoneMarks = visibleStoneMarks();
+            for (const key of Object.keys(stoneMarks || {})) {
                 const [ixs, iys] = key.split(',').map(Number);
                 const st = stoneAtPoint(ixs, iys);
-                if (!st) { delete userStoneMarks[key]; continue; }   // 子没了（被提/悔棋）：标记随之消失
+                if (!st) { delete stoneMarks[key]; continue; }   // 子没了（被提/悔棋）：标记随之消失
                 if (showEstimateActive || replayMode || tryPlayMode) continue;
                 const [px, py] = gameToPx(ixs, iys);
-                QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, px, py, radius * 2.2, userStoneMarks[key], st.color === 2 ? 'dark' : 'light');
+                QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, px, py, radius * 2.2, stoneMarks[key], st.color === 2 ? 'dark' : 'light');
             }
         }
 
@@ -1333,13 +1334,20 @@
             return null;
         }
 
+        function visibleStoneMarks(create = false) {
+            const snapshot = tryPlayMode ? tryPlaySeq[tryPlayStep]
+                : replayMode ? replayStonesSeq[replayStep]
+                : liveViewStep < liveReplayStonesSeq.length - 1 ? liveReplayStonesSeq[liveViewStep] : null;
+            return QiSquareWeiqiCanvas.stoneMarksForSnapshot(userStoneMarks, snapshot, create);
+        }
+
         function applyUserBoardMarkAt(ix, iy) {
             const layer = stoneAtPoint(ix, iy) ? 'stone' : 'point';
             const key = `${ix},${iy}`;
             const v = boardMarkSelect ? boardMarkSelect.value : '?';
             const clear = !v;
-            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, userStoneMarks, key, layer, clear ? '' : v, clear, false))
-                drawBoard();
+            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, visibleStoneMarks(true), key, layer, clear ? '' : v, clear, false, canvas.getBoundingClientRect().width / (boardLength + 1)))
+                QiSquareWeiqiCanvas.redrawBoardMark(drawBoard);
         }
 
         if (editModeCheckbox) {

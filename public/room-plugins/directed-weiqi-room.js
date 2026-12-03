@@ -831,6 +831,9 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         canvas.addEventListener('contextmenu', (e) => {
             e.preventDefault();
+            // 只有页面已接管的长按才跳过系统菜单事件，保留浏览器直接送达的右键。
+            const fromTouch = e.pointerType === 'touch' || (!e.pointerType && e.sourceCapabilities?.firesTouchEvents);
+            if (fromTouch && (longMarkTimer !== null || suppressCanvasClickAfterLongMark)) return;
             const { x, y } = canvasCoordsFromClient(e.clientX, e.clientY);
             const { row, col } = getClosestIntersection(x, y);
             applyUserBoardMark(row, col);

@@ -604,6 +604,11 @@ const scoreBoard = document.getElementById('scoreBoard');
             };
 
             const _seatOverlay = QiBoardRoomClient.createWeiqiMessageBindings({
+                pieceBoardMarks: {
+                    drawBoard,
+                    getBoard: () => Array.from({ length: N }, (_, row) => Array.from({ length: N }, (_, col) =>
+                        row === ps.blackRow && col === ps.blackCol ? 1 : row === ps.whiteRow && col === ps.whiteCol ? 2 : 0))
+                },
                 pageState: ps,
                 boardSeatOverlay: true,
                 seatOverlayOnly: true,
@@ -942,6 +947,7 @@ const scoreBoard = document.getElementById('scoreBoard');
                     ctx.fill();
                     ctx.restore();
                 }
+                ps.drawPieceBoardMarks?.(ctx);
             }
 
             function syncFromState(state) {

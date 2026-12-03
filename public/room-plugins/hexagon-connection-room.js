@@ -295,8 +295,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                 }
             }
             if (!ps.showMoveNumbers) drawLastMoveMarkers(false);
-            for (const [marks, stoneLayer] of [[ps.userBoardMarks, false], [ps.userStoneMarks, true]]) {
-                if (stoneLayer && !QiSquareWeiqiCanvas.boardMarksLiveLatest(ps)) continue;
+            for (const [marks, stoneLayer] of [[ps.userBoardMarks, false], [QiSquareWeiqiCanvas.stoneMarksForView(ps), true]]) {
+                if (!marks) continue;
                 for (const key of Object.keys(marks || {})) {
                     const [r, c] = key.split(',').map(Number);
                     if (!hexagonConnectionRules.valid(n, r, c) || !!ps.board[r][c] !== stoneLayer) continue;

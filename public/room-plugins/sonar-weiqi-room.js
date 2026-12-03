@@ -1,7 +1,5 @@
 window.RoomPlugins = window.RoomPlugins || {};
-/* 隐藏情报棋种：盘面是观者视图，标记不做子层（会泄漏隐藏子） */
-window.QiBoardMarks = window.QiBoardMarks || {};
-window.QiBoardMarks.stoneLayerEnabled = false;
+/* 棋子标记基于当前视角的可见盘面。 */
 window.RoomPlugins["sonar-weiqi"] = {
     shell: {
         "title": "声呐围棋",
@@ -678,11 +676,14 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (!lowerLastMoveMarker) {
                     d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
                 }
-                d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, page && page.isUserBoardMarkVisibleAt);
+                const stoneMarks = QiSquareWeiqiCanvas.stoneMarksForView(ps);
                 if (ps.showMoveNumbers) {
                     const nums = page ? page.computeStoneNumbers() : [];
-                    d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
+                    d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize,
+                        stoneMarks);
                 }
+                d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, page && page.isUserBoardMarkVisibleAt,
+                    { board: ps.board, stoneMarks, live: true });
                 d.hoverPreviewStone(ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                     tryPlayMode: ps.tryPlayMode,
                     tryPlayCurrentPlayer: ps.tryPlayCurrentPlayer,

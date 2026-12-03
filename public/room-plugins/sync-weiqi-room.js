@@ -334,7 +334,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 return true;
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers && typeof computeStoneNumbers === 'function') {
                 const nums = ps.tryPlayMode ? computeStoneNumbers() : QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
                 if (!ps.tryPlayMode) {

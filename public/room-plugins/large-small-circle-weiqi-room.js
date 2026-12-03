@@ -1020,14 +1020,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                 ctx.fillStyle = '#3a281c';
                 ctx.fillText(ch, x, y + 1);
             }
-            if (userStoneMarks && !replayMode && !tryPlayMode && !showEstimateActive) {
-                for (const key of Object.keys(userStoneMarks)) {
+            {
+                const stoneMarks = visibleStoneMarks();
+                for (const key of Object.keys(stoneMarks || {})) {
                     const v = parseInt(key, 10);
                     if (Number.isNaN(v) || v < 0 || v >= VIEW.vertexCount) continue;
                     const sv = board[v];
                     if (!QiSquareWeiqiCanvas.isStoneCellValue(sv)) continue;
                     const { x, y } = VIEW.pos[v];
-                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, stoneRadius * 2.27, userStoneMarks[key], sv === 2 ? 'dark' : 'light');
+                    QiSquareWeiqiCanvas.draw.boardMarkGlyph(ctx, x, y, stoneRadius * 2.27, stoneMarks[key], sv === 2 ? 'dark' : 'light');
                 }
             }
             const editCb = document.getElementById('editModeCheckbox');
@@ -1815,12 +1816,20 @@ komiInfo,
             return { clear: false, ch: val };
         }
 
+        function visibleStoneMarks(create = false) {
+            if (showEstimateActive) return null;
+            const snapshot = tryPlayMode ? tryPlayBoards[tryPlayStep]
+                : replayMode ? replayBoards[replayStep]
+                : liveViewStep < liveReplayBoards.length - 1 ? liveReplayBoards[liveViewStep] : null;
+            return QiSquareWeiqiCanvas.stoneMarksForSnapshot(userStoneMarks, snapshot, create);
+        }
+
         function applyUserBoardMark(vertex) {
             if (vertex < 0 || vertex >= VIEW.vertexCount) return;
             const layer = QiSquareWeiqiCanvas.boardMarkCellKind(board[vertex]) === 'stone' ? 'stone' : 'point';
             const { clear, ch } = getSelectedBoardMark();
             const key = String(vertex);
-            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, userStoneMarks, key, layer, ch, clear, false))
+            if (QiSquareWeiqiCanvas.toggleUserBoardMark(userBoardMarks, visibleStoneMarks(true), key, layer, ch, clear, false))
                 drawBoardWithOverlay();
         }
 

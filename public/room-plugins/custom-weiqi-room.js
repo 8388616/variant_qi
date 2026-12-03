@@ -1968,7 +1968,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 if (QiSquareWeiqiCanvas.isStoneCellValue(ps.board[r][c])) return false;
                 if (mustCaptureActive() && isCandidatePoint(r, c)) return false;
                 return true;
-            }, { board: ps.board, stoneMarks: ps.userStoneMarks, live: QiSquareWeiqiCanvas.boardMarksLiveLatest(ps) });
+            }, { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
                 d.moveNumbersOnStones(ctx, computeCustomStoneNumbers(), ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
