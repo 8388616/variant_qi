@@ -84,7 +84,7 @@ window.RoomPlugins['schulte-grid'] = {
                 if (newGameBtn) {
                     newGameBtn.style.display = '';
                     newGameBtn.onclick = () => {
-                        qiConfirm('确定开始新局吗？').then((ok) => { if (ok) resetToAwaiting(true); });
+                        qiConfirm('确定开始新的一局吗？').then((ok) => { if (ok) resetToAwaiting(true); });
                     };
                 }
                 if (gameTitleInfo) gameTitleInfo.textContent = '舒尔特方格';

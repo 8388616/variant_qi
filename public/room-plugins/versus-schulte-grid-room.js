@@ -319,7 +319,7 @@ window.RoomPlugins['versus-schulte-grid'] = {
                 newGameBtn.disabled = S.phase !== 'finished' || !isHost() || S.players.length < 2;
                 newGameBtn.onclick = () => {
                     if (!(S.ws && S.ws.readyState === WebSocket.OPEN)) return;
-                    qiConfirm('确定开始新局吗？').then((ok) => {
+                    qiConfirm('确定开始新的一局吗？').then((ok) => {
                         if (ok) S.ws.send(JSON.stringify({ type: 'startGame' }));
                     });
                 };

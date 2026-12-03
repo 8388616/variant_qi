@@ -199,6 +199,7 @@ async function readUserRatings(userId) {
             rating: initial, highest_rating: initial, rated_games: 0, updated_at: null, rank: rankOf(initial)
         },
         match_stats: totals,
+        match_stats_by_game: Object.fromEntries(matchStatsByGame),
         games: games.rows.map(row => ({
             ...format(row),
             game_name: gameCatalog.getGameName(row.sub_game_id),

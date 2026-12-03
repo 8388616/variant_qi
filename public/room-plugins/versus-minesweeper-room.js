@@ -652,7 +652,7 @@ const ps = {
         });
         newGameBtn.onclick = () => {
             if (!ps.ws || !ps.mySlot) { qiAlert('只有对局者可以开始新局'); return; }
-            qiConfirm('确定开始新局吗？').then((ok) => { if (ok) ps.ws.send(JSON.stringify({ type: 'requestNewGame' })); });
+            qiConfirm('确定开始新的一局吗？').then((ok) => { if (ok) ps.ws.send(JSON.stringify({ type: 'requestNewGame' })); });
         };
         buryFinishBtn.onclick = () => {
             if (!ps.ws || !ps.mySlot || ps.phase !== 'burying') return;

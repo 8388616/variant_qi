@@ -192,6 +192,11 @@ function buildKatagoSetupOpts(self, board) {
         if (!Array.isArray(self.brokenEdgeList)) throw new Error('Broken-edge topology is missing');
         opts.brokenEdges = self.brokenEdgeList.map(edge => edge.slice());
     }
+    if (engineDirId(self) === 'directed-weiqi') {
+        const edges = self.topology?.edges;
+        if (!Array.isArray(edges)) throw new Error('Missing directed-edge topology');
+        opts.directedEdges = edges.map(edge => edge.slice());
+    }
     // 坐标系不同的棋盘（六角围棋：引擎是 4n−5×4n−4 的蜂窝细格，站点是显示网格）：
     // 由棋种给出双向换算，会话在 set_position/play/genmove 时套用
     if (typeof self.katagoCoordOf === 'function' && typeof self.katagoIndexAt === 'function') {
@@ -1090,8 +1095,13 @@ async function verifyEngineState(self, session, gen, trigger) {
         self._qiKatagoBudgetProbedAt = moveCount;   // 仅供调试观察，不参与判断
     }
 
-    // 棋子一致不代表断线一致；纯文本回读拓扑，差异时用房间数据重建。
-    if (engineDirId(self) === 'broken-line-weiqi' && typeof session.verifyBrokenEdges === 'function') {
+    // 即使棋子一致，也回读一次边的拓扑。发现差异时用房间数据重建。
+    const directed = engineDirId(self) === 'directed-weiqi';
+    if (directed && typeof session.verifyDirectedEdges === 'function') {
+        try { await session.verifyDirectedEdges(self.topology?.edges); }
+        catch (error) { reasons.push('单向边校验失败：' + error.message); }
+        if (gen !== self._qiKatagoGen || session !== self._qiKatago) return;
+    } else if (engineDirId(self) === 'broken-line-weiqi' && typeof session.verifyBrokenEdges === 'function') {
         try { await session.verifyBrokenEdges(self.brokenEdgeList); }
         catch (error) { reasons.push('断线校验失败：' + error.message); }
         if (gen !== self._qiKatagoGen || session !== self._qiKatago) return;
@@ -1106,7 +1116,7 @@ async function verifyEngineState(self, session, gen, trigger) {
         await session.setupGame(buildKatagoSetupOpts(self, snap));
     } catch (err) {
         console.error('KataGo 自检后重同步失败', err && err.message ? err.message : err);
-        if (symmetry) session.destroy();
+        if (symmetry || directed) session.destroy();
     }
 }
 
@@ -1289,14 +1299,16 @@ async function ensureKatagoEngine(self, opts) {
         }
 
         const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
-        // 可能与人类落子并行：虚着也会改变对称变换和轮次，即使棋子位置没变也要重同步。
+        const trackMoveCount = symmetry || engineDirId(self) === 'directed-weiqi';
+        // 唤醒期间人类可能虚着，棋子位置不变，但轮次和着法历史仍须同步。
         for (let attempt = 0; attempt < 4; attempt++) {
             const snap = typeof self.copyBoard === 'function'
                 ? self.copyBoard(self.board)
                 : self.board.map((row) => row.slice());
             const snapKey = boardToString(self, snap);
-            const syncOpts = buildKatagoSetupOpts(self, snap);
+            let syncOpts;
             try {
+                syncOpts = buildKatagoSetupOpts(self, snap);
                 await session.setupGame(syncOpts);
                 if (symmetry && gen === self._qiKatagoGen) await session.primeNn();
             } catch (error) {
@@ -1308,8 +1320,8 @@ async function ensureKatagoEngine(self, opts) {
                 return null;
             }
             if (boardToString(self, self.board) === snapKey
-                && (!symmetry || (syncOpts.moveCount === self.moveCoords.length
-                    && syncOpts.symmetryAxis === self.getKatagoSymmetryAxis()))) break;
+                && (!trackMoveCount || syncOpts.moveCount === self.moveCoords.length)
+                && (!symmetry || syncOpts.symmetryAxis === self.getKatagoSymmetryAxis())) break;
         }
 
         // 开局同步后再前向一次：把该路数首次推理从「电脑第一手」挪到这里
@@ -1686,7 +1698,7 @@ function install(self, gameId) {
 
             if (msg.type === 'requestNewGame') {
                 if (!slot && (this.room.getPlayerBySlot('player1') || this.room.getPlayerBySlot('player2'))) return;
-                if (typeof this.resetGame === 'function') this.resetGame();
+                if (typeof this.resetGame === 'function') require('./common').qiProtocol.resetForNewGame(this, msg.reuseOpening);
                 return;
             }
 

@@ -474,7 +474,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
             case 'requestUndo': qiProtocol.weiqiRequestUndo(this, ws, slot); break;
             case 'undoResponse': qiProtocol.weiqiUndoResponse(this, ws, msg); break;
             case 'resign': qiProtocol.resign(this, ws, slot, { onResignResolved: (logic, s) => logic.onResignResolved(s) }); break;
-            case 'requestNewGame': qiProtocol.requestNewGame(this, ws, slot); break;
+            case 'requestNewGame': qiProtocol.requestNewGame(this, ws, slot, msg); break;
             case 'newGameResponse': qiProtocol.newGameResponse(this, ws, msg, { newGameDeniedMsg: '对方拒绝开始新局。' }); break;
             case 'requestDraw': qiProtocol.requestDraw(this, ws, slot); break;
             case 'drawResponse': qiProtocol.drawResponse(this, ws, msg, { onDrawResolved: (logic) => logic.onDrawResolved() }); break;
@@ -552,16 +552,20 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         return markers.map(m => ({ row: m.row, col: m.col, color: m.color }));
     }
 
-    resetGame() {
+    resetGame({ reuseOpening = false } = {}) {
         this._stopClockTicker();
         this.slotJoinedAt = { player1: null, player2: null };
         this.tcNego = null;
         this.tcSettings = null;
         this.tcClock = null;
         this.matchStarted = false;
-        const { board, bridges } = this.generateBridgesAndBoard();
-        this.board = board;
-        this.bridges = bridges;
+        if (reuseOpening) {
+            this.board = qiProtocol.copyRandomOpening(this);
+        } else {
+            const { board, bridges } = this.generateBridgesAndBoard();
+            this.board = board;
+            this.bridges = bridges;
+        }
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];

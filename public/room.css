@@ -1099,6 +1099,73 @@ body.qi-room .button-panel .ctrl-btn {
     box-sizing: border-box;
 }
 
+body.qi-room .qi-new-game-controls {
+    position: relative;
+    display: flex;
+    width: 100%;
+    max-width: 180px;
+    box-sizing: border-box;
+    border: 1px solid var(--qi-room-line);
+    border-radius: 999px;
+    background: rgba(255, 250, 241, 0.96);
+    box-shadow: 0 4px 12px rgba(94, 68, 38, 0.08);
+}
+body.qi-room .qi-new-game-controls:has(> .ctrl-btn:hover),
+body.qi-room .qi-new-game-controls:focus-within {
+    border-color: var(--qi-room-accent);
+}
+body.qi-room .button-panel .qi-new-game-controls > .ctrl-btn {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    flex: 1 1 0;
+    border: 0;
+    border-radius: 999px 0 0 999px;
+    background: transparent;
+    box-shadow: none;
+}
+body.qi-room .button-panel .qi-new-game-controls > .qi-new-game-toggle {
+    flex: 0 0 28px;
+    padding-inline: 0;
+    border-inline-start: 1px solid var(--qi-room-line);
+    border-radius: 0 999px 999px 0;
+}
+body.qi-room .button-panel .qi-new-game-controls > .ctrl-btn:hover {
+    background: #fff;
+}
+body.qi-room .button-panel .qi-new-game-controls > .ctrl-btn:active {
+    transform: none;
+}
+body.qi-room .qi-new-game-options {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 4px);
+    left: 0;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
+    background: #fffaf0;
+    border: 1px solid var(--qi-room-line);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 4px 12px rgba(94, 68, 38, 0.16);
+}
+body.qi-room .qi-new-game-options[hidden] { display: none; }
+body.qi-room .qi-new-game-options button {
+    display: block;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--qi-room-accent-strong);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+body.qi-room .qi-new-game-options button:hover,
+body.qi-room .qi-new-game-options button:focus-visible { background: #efe3d1; }
+
 /*
  * board-and-info 用 contents，让子节点直接进 main-area 三列网格。
  * 清掉旧 palette-stack 的 grid-area: board/aside/palette，
@@ -1598,6 +1665,12 @@ body.qi-room.qi-room-no-zoom .weiqi-board-scrollbar {
         flex: 1 1 0;
         padding: 6px 3px;
         font-size: 0.8rem;
+    }
+
+    body.qi-room .qi-new-game-controls {
+        flex: 1 1 0;
+        min-width: 80px;
+        width: auto;
     }
 
     /* 手机：子棋类/路数下拉框与标题（gameTitleInfo）同字号同高度 */

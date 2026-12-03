@@ -28,8 +28,8 @@ window.RoomPlugins['directed-weiqi'] = (() => {
 return {
     shell: {
         "title": "有向围棋",
-        "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机出现带箭头的单向线，气不能从逆箭头方向取得。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机出现带箭头的单向线，气不能从逆箭头方向取得。<br /><br /><strong>设计者：@east</strong>",
+        "defaultKomiText": "黑贴白3点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -297,7 +297,7 @@ return {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

@@ -3,7 +3,7 @@ window.RoomPlugins['symmetry-weiqi'] = {
     shell: {
         "title": "对称围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />每手棋随机选择一种对称。落子时，在落子点的对称点也同时落下一子，除非该点已经有棋子。<br /><br />对称共7种，包括两种棋盘中线对称、两种棋盘对角线对称、顺时针和逆时针90度旋转对称、中心对称。",
-        "defaultKomiText": "黑贴白4.25点",
+        "defaultKomiText": "黑贴白3点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -46,7 +46,7 @@ window.RoomPlugins['symmetry-weiqi'] = {
         (function () {
 const C = QiSquareWeiqiCanvas, R = QiWeiqiSquarePageRuntime;
         var ps = {
-            BOARD_SIZE: 19, KOMI: 4.25, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1, mySlot: null, gameOver: false, winner: null,
+            BOARD_SIZE: 19, KOMI: 3, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1, mySlot: null, gameOver: false, winner: null,
             lastMoveMarkers: [], showEstimateActive: false, cachedLiveBoard: null, cachedTerritory: null, waitingScoreConfirm: false, iRejected: false,
             ws: null, isMyTurn: false, slots: { player1: false, player2: false }, reconnectTimer: null,
             replayMode: false, replayBoards: [], replayMarkers: [], replayStepPlayers: [], replaySymmetryAxes: [], replayStep: 0, replayTotalSteps: 0,
@@ -364,7 +364,7 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
             page.clearMobileMovePreview();
             if (state.boardSize && state.boardSize !== ps.BOARD_SIZE) {
                 ps.BOARD_SIZE = state.boardSize;
-                ps.KOMI = (state.komi != null && Number.isFinite(state.komi)) ? state.komi : (ps.BOARD_SIZE <= 8 ? 5.25 : 4.25);
+                ps.KOMI = (state.komi != null && Number.isFinite(state.komi)) ? state.komi : (ps.BOARD_SIZE <= 8 ? 4 : 3);
                 ps.board = page.initBoardArray(ps.BOARD_SIZE);
                 page.updateBoardGeometry();
                 const sel = document.getElementById('boardSizeSelect'); if (sel) sel.value = ps.BOARD_SIZE;

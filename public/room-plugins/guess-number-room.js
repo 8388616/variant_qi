@@ -574,7 +574,7 @@ input.gn-cell { padding:0; line-height:42px; display:block; }
                     newGameBtn.disabled = !(st && seated && over);
                     newGameBtn.onclick = () => {
                         if (!st || !S.slot || !(st.phase === 'over' || st.gameOver)) return;
-                        qiConfirm('确定开始新局吗？').then((ok) => { if (ok) send({ type: 'requestNewGame' }); });
+                        qiConfirm('确定开始新的一局吗？').then((ok) => { if (ok) send({ type: 'requestNewGame' }); });
                     };
                 }
             }

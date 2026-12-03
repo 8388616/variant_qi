@@ -215,7 +215,7 @@ function createTopology(size, directedEdges, scoringOps) {
 
 const GAME_ID = 'directed-weiqi';
 const GAME_NAME = '有向围棋';
-const ARROW_EDGE_RATIO = 0.125;
+const ARROW_EDGE_RATIO = 0.2;
 
 /** 沿用断线围棋的选线条件：每点至少两条普通线，且只走普通线也能到达全盘。 */
 function selectArrowEdges(size, rand = Math.random) {
@@ -436,7 +436,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     computeLead() {
-        const komi = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25);
+        const komi = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.0 : 3.0);
         const liveBoard = this.topology.removeDeadAndDying(this.board);
         const territory = this.topology.assignTerritoryWithRange(liveBoard);
         const { blackTotal, whiteTotal } = this.topology.computeScore(liveBoard, territory);
@@ -473,7 +473,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             boardSize: this.boardSize,
             directedEdges: this.topology.edges,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -568,7 +568,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
                 break;
 
             case 'requestNewGame':
-                qiProtocol.requestNewGame(this, ws, slot);
+                qiProtocol.requestNewGame(this, ws, slot, msg);
                 break;
 
             case 'newGameResponse':
@@ -686,9 +686,9 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         return markers.map(m => ({ row: m.row, col: m.col, color: m.color }));
     }
 
-    resetGame()
+    resetGame({ reuseOpening = false } = {})
     {
-        this.resetToEmpty();
+        this.resetToEmpty(reuseOpening ? this.topology : undefined);
         qiProtocol.releaseAllSeats(this);
         this.broadcast({ type: 'newGameStarted', ...this.getState(), slots: { player1: false, player2: false } });
     }
@@ -726,7 +726,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
             gameId: GAME_ID,
             boardSize: this.boardSize,
             directedEdges: this.topology.edges,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

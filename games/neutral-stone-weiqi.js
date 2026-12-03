@@ -353,7 +353,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
                 break;
 
             case 'requestNewGame':
-                qiProtocol.requestNewGame(this, ws, slot);
+                qiProtocol.requestNewGame(this, ws, slot, msg);
                 break;
 
             case 'newGameResponse':
@@ -472,7 +472,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
         return markers.map(m => ({ row: m.row, col: m.col, color: m.color }));
     }
 
-    resetGame()
+    resetGame({ reuseOpening = false } = {})
     {
         this._stopClockTicker();
         this.slotJoinedAt = { player1: null, player2: null };
@@ -480,10 +480,14 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
         this.tcSettings = null;
         this.tcClock = null;
         this.matchStarted = false;
-        const { board, initialNeutralStones } = this.generateNeutralStonesAndBoard();
-        this.board = board;
+        if (reuseOpening) {
+            this.board = qiProtocol.copyRandomOpening(this);
+        } else {
+            const { board, initialNeutralStones } = this.generateNeutralStonesAndBoard();
+            this.board = board;
+            this.initialNeutralStones = initialNeutralStones;
+        }
         this.openingBoard = this.copyBoard(this.board);
-        this.initialNeutralStones = initialNeutralStones;
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();

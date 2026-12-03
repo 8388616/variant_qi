@@ -1352,9 +1352,9 @@ syncState,
         if (!mySlot && (slots.player1 || slots.player2)) { qiAlert('只有对局者可以开始新局。'); return; }
         const opp = mySlot === 'player1' ? 'player2' : 'player1';
         if (slots[opp]) {
-            qiConfirm('确定向对方申请开始新局吗？').then(ok => { if (ok) ws.send(JSON.stringify({ type: 'requestNewGame' })); });
+            qiConfirm('确定向对方申请开始新的一局吗？').then(ok => { if (ok) ws.send(JSON.stringify({ type: 'requestNewGame' })); });
         } else {
-            qiConfirm('确定开始新局吗？').then(ok => { if (ok) ws.send(JSON.stringify({ type: 'requestNewGame' })); });
+            qiConfirm('确定开始新的一局吗？').then(ok => { if (ok) ws.send(JSON.stringify({ type: 'requestNewGame' })); });
         }
     };
     document.getElementById('estimateBtn').onclick = () => {

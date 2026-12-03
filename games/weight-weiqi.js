@@ -552,7 +552,7 @@ class WeightWeiqiRoom extends QiTwoPlayerRoomBase {
                 break;
 
             case 'requestNewGame':
-                qiProtocol.requestNewGame(this, ws, slot);
+                qiProtocol.requestNewGame(this, ws, slot, msg);
                 break;
 
             case 'newGameResponse':
@@ -703,7 +703,7 @@ class WeightWeiqiRoom extends QiTwoPlayerRoomBase {
         return markers.map(m => ({ row: m.row, col: m.col, color: m.color }));
     }
 
-    resetGame() {
+    resetGame({ reuseOpening = false } = {}) {
         this._stopClockTicker();
         this.slotJoinedAt = { player1: null, player2: null };
         this.tcNego = null;
@@ -713,7 +713,7 @@ class WeightWeiqiRoom extends QiTwoPlayerRoomBase {
         this.importedKomi = undefined;
         this.matchStarted = false;
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
-        this.weights = this.generateWeights();  // 重新生成权重
+        if (!reuseOpening) this.weights = this.generateWeights();
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();

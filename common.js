@@ -86,8 +86,8 @@ function applyInitialPositionCompact(board, boardSize, initialPosition, opts) {
 }
 
 /**
- * 标准围棋对弈限时：主时间（分）+ 读秒（秒）+ 可超时次数。
- * 双方主时间独立；主时间用完后进入读秒；读秒用尽消耗一次超时并重新读秒；超时次数用尽后再超时判负。
+ * 对弈限时：主时间（分）+ 每轮读秒（秒）+ 读秒次数。
+ * 双方主时间独立。主时间用完后进入读秒，每轮读完消耗一次，最后一轮读完直接判负。
  */
 const qiMatchTimeControl = {
     /**
@@ -104,11 +104,11 @@ const qiMatchTimeControl = {
             const byoyomiSeconds = parseInt(String(msg.byoyomiSeconds ?? msg.byoSec ?? ''), 10);
             const maxTimeouts = parseInt(String(msg.maxTimeouts ?? msg.periods ?? ''), 10);
             if (!Number.isFinite(mainMinutes) || !Number.isFinite(byoyomiSeconds) || !Number.isFinite(maxTimeouts)) {
-                return { ok: false, error: '限时对局请填写主时间、读秒与超时次数。' };
+                return { ok: false, error: '限时对局请填写主时间、读秒与读秒次数。' };
             }
             if (mainMinutes < 1 || mainMinutes > 10080) return { ok: false, error: '主时间须在 1~10080 分钟之间。' };
             if (byoyomiSeconds < 0 || byoyomiSeconds > 7200) return { ok: false, error: '读秒须在 0~7200 秒之间。' };
-            if (maxTimeouts < 0 || maxTimeouts > 100) return { ok: false, error: '超时次数须在 0~100 之间。' };
+            if (maxTimeouts < 0 || maxTimeouts > 100) return { ok: false, error: '读秒次数须在 0~100 之间。' };
             result = {
                 ok: true,
                 timed: true,
@@ -183,7 +183,7 @@ const qiMatchTimeControl = {
         let elapsedLeft = elapsed;
         const byoMsFull = clock.byoyomiSeconds * 1000;
         for (;;) {
-            if (elapsedLeft <= 0 && !(p.inByo && p.byoMs <= 0)) break;
+            if (elapsedLeft <= 0 && (p.inByo ? p.byoMs : p.mainMs) > 0) break;
             if (!p.inByo) {
                 if (p.mainMs > 0) {
                     const take = Math.min(elapsedLeft, p.mainMs);
@@ -192,11 +192,10 @@ const qiMatchTimeControl = {
                     elapsedLeft -= take;
                     continue;
                 }
-                p.inByo = true;
-                p.mainMs = 0;
-                if (clock.byoyomiSeconds <= 0) {
+                if (byoMsFull <= 0 || clock.maxTimeouts <= 0) {
                     return { lostSlot: slot, winnerSlot: slot === 'player1' ? 'player2' : 'player1' };
                 }
+                p.inByo = true;
                 p.byoMs = byoMsFull;
                 continue;
             }
@@ -207,12 +206,12 @@ const qiMatchTimeControl = {
                 elapsedLeft -= take;
             }
             if (p.byoMs <= 0) {
-                if (p.timeoutsUsed < clock.maxTimeouts) {
-                    p.timeoutsUsed++;
-                    p.byoMs = byoMsFull;
-                    continue;
+                p.timeoutsUsed = Math.min(clock.maxTimeouts, p.timeoutsUsed + 1);
+                if (p.timeoutsUsed >= clock.maxTimeouts) {
+                    return { lostSlot: slot, winnerSlot: slot === 'player1' ? 'player2' : 'player1' };
                 }
-                return { lostSlot: slot, winnerSlot: slot === 'player1' ? 'player2' : 'player1' };
+                p.byoMs = byoMsFull;
+                continue;
             }
             break;
         }
@@ -861,6 +860,11 @@ class QiTwoPlayerRoomBase {
  * 五子棋式悔棋（historyBoards + moveHistory 同步回退）等。
  * 各 Room 在 handleMessage 里按需调用，减少 switch 重复。
  */
+const randomOpeningGames = new Set([
+    'broken-line-weiqi', 'hole-weiqi', 'bridge-weiqi', 'neutral-stone-weiqi',
+    'weight-weiqi', 'directed-weiqi', 'family-weiqi'
+]);
+
 const qiProtocol = {
     selectColor(self, ws, msg, opts = {}) {
         const occupiedMsg = opts.colorOccupiedMsg ?? '该颜色已被占用。';
@@ -1004,30 +1008,72 @@ const qiProtocol = {
         }
     },
 
-    requestNewGame(self, ws, slot) {
+    supportsCurrentBoardNewGame(gameType) {
+        return randomOpeningGames.has(gameType);
+    },
+
+    // 开局盘中的特殊格要还原到起始位置，黑白棋子则随上一局一起清空。
+    copyRandomOpening(self) {
+        return self.openingBoard.map(row => row.map(value => value === 1 || value === 2 ? 0 : value));
+    },
+
+    resetForNewGame(self, reuseOpening) {
+        const reset = self.resetGame || self.resetToEmpty;
+        if (typeof reset !== 'function') return;
+        if (qiProtocol.supportsCurrentBoardNewGame(self.room.gameType)) {
+            self.pendingNewGame = null;
+            self._qiNewGameRequest = null;
+            if (reuseOpening === true) {
+                reset.call(self, { reuseOpening: true });
+                return;
+            }
+        }
+        reset.call(self);
+    },
+
+    requestNewGame(self, ws, slot, msg = {}) {
         const room = self.room;
+        const supportsReuse = qiProtocol.supportsCurrentBoardNewGame(room.gameType);
+        const reuseOpening = supportsReuse && msg.reuseOpening === true;
         if (!room.getPlayerBySlot('player1') && !room.getPlayerBySlot('player2')) {
-            self.resetGame();
+            qiProtocol.resetForNewGame(self, reuseOpening);
             return;
         }
         if (!slot) return;
-        const newGameOpponent = room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1');
-        if (!newGameOpponent) {
-            self.resetGame();
-        } else {
-            self.pendingNewGame = ws;
-            newGameOpponent.send(JSON.stringify({ type: 'newGameRequest' }));
+        const opponent = room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1');
+        if (!opponent) {
+            qiProtocol.resetForNewGame(self, reuseOpening);
+            return;
         }
+        self.pendingNewGame = ws;
+        const request = { type: 'newGameRequest' };
+        if (supportsReuse) {
+            const requestId = (self._qiNewGameRequestId || 0) + 1;
+            self._qiNewGameRequestId = requestId;
+            self._qiNewGameRequest = { opponent, reuseOpening };
+            Object.assign(request, { reuseOpening, requestId });
+        }
+        opponent.send(JSON.stringify(request));
     },
 
     newGameResponse(self, ws, msg, opts = {}) {
-        const denyMsg = opts.newGameDeniedMsg ?? '对方拒绝开始新局。';
-        if (self.pendingNewGame && msg.accept) {
-            self.resetGame();
-        } else if (self.pendingNewGame && !msg.accept) {
-            self.pendingNewGame.send(JSON.stringify({ type: 'error', message: denyMsg }));
+        const requester = self.pendingNewGame;
+        if (!requester) return;
+        let reuseOpening = false;
+        const room = self.room;
+        if (qiProtocol.supportsCurrentBoardNewGame(room.gameType)) {
+            const request = self._qiNewGameRequest;
+            const slot = room.getSlotByWs(requester);
+            // 旧客户端只会请求新棋盘，它的应答可能没有 requestId。
+            if (!request || !slot || ws !== request.opponent
+                || room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1') !== ws
+                || ((request.reuseOpening || msg.requestId !== undefined) && msg.requestId !== self._qiNewGameRequestId)) return;
+            reuseOpening = request.reuseOpening;
+            self._qiNewGameRequest = null;
         }
         self.pendingNewGame = null;
+        if (msg.accept) qiProtocol.resetForNewGame(self, reuseOpening);
+        else requester.send(JSON.stringify({ type: 'error', message: opts.newGameDeniedMsg ?? '对方拒绝开始新局。' }));
     },
 
     requestDraw(self, ws, slot, opts = {}) {
@@ -1509,10 +1555,11 @@ const qiProtocol = {
             self[name] = function (...args) {
                 const room = this.room;
                 const editedOpening = this._qiOpeningEdited ? openingKey(this.openingBoard || this.board) : null;
+                const reuseEditedOpening = name === 'resetGame' && args[0]?.reuseOpening === true && editedOpening !== null;
                 const syncEditedOpening = () => {
                     const boardKey = openingKey(this.board);
-                    this._qiOpeningEdited = editedOpening !== null && boardKey === editedOpening
-                        && boardKey !== this._qiDefaultOpeningKey;
+                    this._qiOpeningEdited = reuseEditedOpening || (editedOpening !== null && boardKey === editedOpening
+                        && boardKey !== this._qiDefaultOpeningKey);
                     if (!this._qiOpeningEdited) this._qiDefaultOpeningKey = boardKey;
                     if (qiForcedFriendlyMatch(this)) this.friendlyMatch = true;
                 };

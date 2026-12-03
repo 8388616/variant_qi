@@ -301,20 +301,22 @@ function gtpTrafficLog(gameId, cmd, resp, isErr) {
     console.log(`[gtp:${gameId}] < ${out}`);
 }
 
-// 断线是无向边；统一端点和顺序，忽略重复项以匹配 Board::setBrokenEdges。
-function normalizeBrokenEdges(edges, height, width) {
-    if (!Array.isArray(edges)) throw new Error('Broken-edge topology is missing');
+function normalizeEdgeTopology(edges, height, width, kind) {
+    const directed = kind === 'directed';
+    if (!Array.isArray(edges)) throw new Error(`Missing ${kind}-edge topology`);
     const unique = new Map();
     for (const edge of edges) {
         if (!Array.isArray(edge) || edge.length !== 4 || !edge.every(Number.isInteger))
-            throw new Error('Invalid broken-edge coordinates');
+            throw new Error(`Invalid ${kind}-edge coordinates`);
         const [r1, c1, r2, c2] = edge;
         if (r1 < 0 || r1 >= height || r2 < 0 || r2 >= height || c1 < 0 || c1 >= width
             || c2 < 0 || c2 >= width || Math.abs(r1-r2) + Math.abs(c1-c2) !== 1)
-            throw new Error('Broken edges must join adjacent on-board points');
+            throw new Error(`Each ${kind} edge must join adjacent on-board points`);
         const a = r1 * width + c1, b = r2 * width + c2;
         const key = Math.min(a,b) + ':' + Math.max(a,b);
-        unique.set(key, a < b ? edge.slice() : [r2,c2,r1,c1]);
+        if (directed && unique.has(key)) throw new Error('Duplicate directed edge');
+        // 断线统一端点次序；单向边保留气的传递方向。
+        unique.set(key, directed || a < b ? edge.slice() : [r2,c2,r1,c1]);
     }
     return [...unique.values()].sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2] || a[3]-b[3]);
 }
@@ -685,20 +687,29 @@ class KatagoGtpSession {
     }
 
     async verifyBrokenEdges(expected) {
+        await this.verifyEdgeTopology('broken', expected);
+    }
+
+    async verifyDirectedEdges(expected) {
+        await this.verifyEdgeTopology('directed', expected);
+    }
+
+    async verifyEdgeTopology(kind, expected) {
         const height = this.boardHeight, width = this.boardWidth;
-        const want = normalizeBrokenEdges(expected, height, width);
-        const raw = String(await this.command('get_broken_edges')).trim();
+        const want = normalizeEdgeTopology(expected, height, width, kind);
+        const command = `get_${kind}_edges`;
+        const raw = String(await this.command(command)).trim();
         const tokens = raw ? raw.split(/\s+/) : [];
-        if (tokens.length % 2) throw new Error('Malformed get_broken_edges response');
+        if (tokens.length % 2) throw new Error(`Malformed ${command} response`);
         const edges = [];
         for (let i = 0; i < tokens.length; i += 2) {
             const a = fromGtpVertex(tokens[i], width, height), b = fromGtpVertex(tokens[i+1], width, height);
-            if (!a || !b || a.pass || b.pass) throw new Error('Invalid broken-edge vertex from engine');
+            if (!a || !b || a.pass || b.pass) throw new Error(`Invalid vertex in ${command} response`);
             edges.push([a.row,a.col,b.row,b.col]);
         }
-        const got = normalizeBrokenEdges(edges, height, width);
+        const got = normalizeEdgeTopology(edges, height, width, kind);
         if (JSON.stringify(got) !== JSON.stringify(want))
-            throw new Error('Broken-edge synchronization failed (room ' + want.length + ', engine ' + got.length + ' edges)');
+            throw new Error(`Engine ${kind} edges differ from room (room ${want.length}, engine ${got.length})`);
     }
 
     /**
@@ -847,8 +858,12 @@ class KatagoGtpSession {
         const { boardWidth, boardHeight } = resolveBoardDimensions(this.gameId, opts);
         // Freeze and validate topology before mutating the engine. Never fall back to random numbers.
         const cellNumbers = twist ? flattenTwistCellNumbers(opts.cellNumbers, boardHeight, boardWidth) : null;
-        const brokenEdges = this.gameId === 'broken-line-weiqi'
-            ? normalizeBrokenEdges(opts.brokenEdges, boardHeight, boardWidth) : null;
+        const edgeKind = this.gameId === 'broken-line-weiqi' ? 'broken'
+            : this.gameId === 'directed-weiqi' ? 'directed' : null;
+        const edges = edgeKind
+            ? normalizeEdgeTopology(edgeKind === 'broken' ? opts.brokenEdges : opts.directedEdges,
+                boardHeight, boardWidth, edgeKind)
+            : null;
         const komi = Number(opts.komi);
         // 同步期间先作废「引擎着法史手数」基准：中途抛错时基于陈旧基准的判断会误报（见 verifyEngineState）
         this.lastSyncMoveNum = null;
@@ -891,13 +906,13 @@ class KatagoGtpSession {
             this._nnPrimedForSize = null;
         }
         await this.command('clear_board');
-        if (brokenEdges) {
-            // clear_board 会随机生成断线，必须在 set_position / 历史重放之前覆盖；空数组也要发。
-            const vertices = brokenEdges.flatMap(([r1,c1,r2,c2]) => [
+        if (edges) {
+            // clear_board 会随机生成边，必须在 set_position / 历史重放之前覆盖；空数组也要发。
+            const vertices = edges.flatMap(([r1,c1,r2,c2]) => [
                 toGtpVertex(r1,c1,boardWidth,boardHeight), toGtpVertex(r2,c2,boardWidth,boardHeight)
             ]);
-            await this.command('set_broken_edges' + (vertices.length ? ' ' + vertices.join(' ') : ''));
-            await this.verifyBrokenEdges(brokenEdges);
+            await this.command([`set_${edgeKind}_edges`, ...vertices].join(' '));
+            await this.verifyEdgeTopology(edgeKind, edges);
         }
         if (cellNumbers) {
             await this.command(`kata-set-cell-numbers ${cellNumbers.join(' ')}`);
@@ -1078,7 +1093,7 @@ class KatagoGtpSession {
         try {
             await this.command(pairs.length ? `set_position ${pairs.join(' ')}` : 'set_position');
         } catch (err) {
-            if (this.gameId === 'symmetry-weiqi') throw err;
+            if (this.gameId === 'symmetry-weiqi' || this.gameId === 'directed-weiqi') throw err;
             // 仅黑白时回退 play（无特殊格的旧引擎）
             const onlyBW = pairs.every((p, i) => i % 2 === 1 || p === 'B' || p === 'W');
             if (!onlyBW || !pairs.length) throw err;

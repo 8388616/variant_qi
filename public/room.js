@@ -256,8 +256,70 @@
      * @property {()=>void} [onRoomReset]
      * @property {(msg:any)=>void} [onBoardSizeChanged]
      * @property {boolean} [standardWeiqiMatchTime] 标准围棋房间：限时协商与计时面板
-     * @property {number} [timeControlMainByoScale] 仅主时间/步时倍率（超时次数不受影响）
+     * @property {number} [timeControlMainByoScale] 仅主时间/步时倍率（读秒次数不受影响）
      */
+
+    const BYOYOMI_WARNING_SECONDS = 10;
+    const BYOYOMI_ANNOUNCEMENTS = ['start', 'two-left', 'last'];
+
+    function createByoyomiVoice() {
+        const AudioContext = global.AudioContext || global.webkitAudioContext;
+        if (!AudioContext || global.__qiTsumego) return null;
+
+        const clips = new Map();
+        let audio = null;
+        let playing = null;
+
+        function prepare(event) {
+            if (!event.isTrusted) return;
+            if (!audio) {
+                try { audio = new AudioContext(); } catch (_) { return; }
+                const numbers = Array.from({ length: BYOYOMI_WARNING_SECONDS }, (_, i) => i + 1);
+                for (const name of [...numbers, ...BYOYOMI_ANNOUNCEMENTS]) {
+                    fetch(`/qi/assets/audio/byoyomi/${name}.mp3`)
+                        .then(response => response.ok ? response.arrayBuffer() : null)
+                        .then(data => data && audio.decodeAudioData(data))
+                        .then(clip => clips.set(name, clip))
+                        .catch(() => clips.set(name, null));
+                }
+            }
+            if (audio.state !== 'running') audio.resume().catch(() => { /* 等待下次页面交互 */ });
+        }
+
+        // 鼠标、触屏和键盘各自的激活时机不同，解锁后就可立即读当前秒数。
+        for (const type of ['pointerdown', 'pointerup', 'keydown']) {
+            document.addEventListener(type, prepare, { capture: true, passive: true });
+        }
+
+        function stop() {
+            if (!playing) return;
+            const { source } = playing;
+            playing = null;
+            source.stop();
+        }
+        global.addEventListener('pagehide', stop);
+
+        return {
+            stop,
+            isAnnouncing: () => typeof playing?.name === 'string',
+            play(name) {
+                const clip = clips.get(name);
+                if (clip === null) return null; // 下载或解码失败，跳过这段。
+                if (audio?.state !== 'running' || !clip) return false;
+                stop();
+                const source = audio.createBufferSource();
+                source.buffer = clip;
+                source.connect(audio.destination);
+                source.onended = () => {
+                    source.disconnect();
+                    if (playing?.source === source) playing = null;
+                };
+                source.start();
+                playing = { source, name };
+                return true;
+            }
+        };
+    }
 
     function qiCreateStandardWeiqiMatchTimeController(ctx) {
         const S = ctx.pageState;
@@ -270,6 +332,11 @@
         let clockSample = null;
         let clockProbeId = 0;
         let clockProbeSentAt = -Infinity;
+        const byoyomiVoice = createByoyomiVoice();
+        let voicePeriod = null;
+        let lastSpokenSecond = Infinity;
+        let pendingAnnouncement = null;
+        const announcedPhases = new Set();
 
         function getDefaultTimeControlByBoardSize(boardSize) {
             if (typeof ctx.getTimeControlDefaults === 'function') {
@@ -353,7 +420,7 @@
   <div class="qi-time-control-fields">
     <label class="qi-time-control-field"><span>基本用时(分)</span><input type="number" id="qiTcMainMin" min="1" max="20000" value=""></label>
     <label class="qi-time-control-field"><span>步时(秒)</span><input type="number" id="qiTcByoSec" min="0" max="2000" value=""></label>
-    <label class="qi-time-control-field"><span>超时次数</span><input type="number" id="qiTcMaxT" min="0" max="100" value=""></label>
+    <label class="qi-time-control-field"><span>读秒次数</span><input type="number" id="qiTcMaxT" min="0" max="100" value=""></label>
   </div>
   <div class="qi-time-control-row qi-time-control-color-row" id="qiTcColorRow" style="display:none;">
     <label class="qi-time-control-radio"><input type="radio" name="qiColorChoice" value="player1" checked> 执黑</label>
@@ -734,7 +801,7 @@
                 }
                 if (p.timed !== false) {
                     if (!Number.isFinite(p.mainMinutes) || !Number.isFinite(p.byoyomiSeconds) || !Number.isFinite(p.maxTimeouts)) {
-                        qiAlert('请填写主时间、读秒与超时次数。');
+                        qiAlert('请填写主时间、读秒与读秒次数。');
                         return;
                     }
                 }
@@ -751,7 +818,7 @@
                     const p = readPayloadFromInputs();
                     if (p.timed !== false) {
                         if (!Number.isFinite(p.mainMinutes) || !Number.isFinite(p.byoyomiSeconds) || !Number.isFinite(p.maxTimeouts)) {
-                            qiAlert('请填写主时间、读秒与超时次数。');
+                            qiAlert('请填写主时间、读秒与读秒次数。');
                             return;
                         }
                     }
@@ -1016,9 +1083,12 @@
             }
         }
 
+        function countdownDisplaySeconds(ms) {
+            return Number.isFinite(ms) ? Math.floor(Math.max(0, ms) / 1000) : 0;
+        }
+
         function formatHMS(ms) {
-            if (!Number.isFinite(ms) || ms < 0) ms = 0;
-            const t = Math.floor(ms / 1000);
+            const t = countdownDisplaySeconds(ms);
             const h = Math.floor(t / 3600);
             const m = Math.floor((t % 3600) / 60);
             const s = t % 60;
@@ -1059,14 +1129,15 @@
         }
 
         function setByoyomiWarning(block, remainingMs) {
-            const urgent = Number.isFinite(remainingMs) && remainingMs <= 10000;
+            const urgent = Number.isFinite(remainingMs)
+                && countdownDisplaySeconds(remainingMs) <= BYOYOMI_WARNING_SECONDS;
             block.classList.toggle('is-byoyomi-urgent', urgent);
             if (!urgent) {
                 block.style.removeProperty('--qi-byoyomi-glow');
                 return;
             }
             // 从每秒半次脉动起步，按倒计时连续加速，避免变速时跳变。
-            const elapsed = 10 - Math.max(0, remainingMs) / 1000;
+            const elapsed = BYOYOMI_WARNING_SECONDS + 1 - Math.max(0, remainingMs) / 1000;
             const cycles = elapsed * (0.5 + 0.04 * elapsed);
             const opacity = 0.35 + 0.65 * (1 - Math.cos(2 * Math.PI * cycles)) / 2;
             block.style.setProperty('--qi-byoyomi-glow', opacity.toFixed(3));
@@ -1074,6 +1145,58 @@
 
         function clearByoyomiWarning(panel) {
             panel?.querySelectorAll('.is-byoyomi-urgent').forEach(el => setByoyomiWarning(el, null));
+        }
+
+        function resetByoyomiVoice() {
+            voicePeriod = null;
+            lastSpokenSecond = Infinity;
+            pendingAnnouncement = null;
+            byoyomiVoice?.stop();
+        }
+
+        function byoyomiAnnouncement(slot, timeoutsUsed, settings) {
+            if (!(Number(settings.byoyomiSeconds) >= 5)) return null;
+            const periodsLeft = (settings.maxTimeouts || 0) - timeoutsUsed;
+            if (periodsLeft <= 0) return null;
+            const name = periodsLeft === 1 ? 'last' : periodsLeft === 2 ? 'two-left'
+                : timeoutsUsed === 0 ? 'start' : null;
+            if (!name) return null;
+            const announced = slot + ':' + name;
+            if (announcedPhases.has(announced)) return null;
+            announcedPhases.add(announced);
+            return name;
+        }
+
+        function updateByoyomiVoice(slot, clockPlayer, active, remainingMs, settings) {
+            if (!byoyomiVoice) return;
+            if (!active) {
+                resetByoyomiVoice();
+                return;
+            }
+            if (!Number.isFinite(remainingMs) || remainingMs <= 0 || (clockSocket && clockSocket.readyState !== 1)) {
+                byoyomiVoice.stop();
+                return;
+            }
+            const timeoutsUsed = clockPlayer.timeoutsUsed || 0;
+            const period = `${slot}:${S.numberOfHands}:${timeoutsUsed}`;
+            if (voicePeriod !== period) {
+                resetByoyomiVoice();
+                voicePeriod = period;
+                pendingAnnouncement = byoyomiAnnouncement(slot, timeoutsUsed, settings);
+            }
+            if (pendingAnnouncement) {
+                const result = byoyomiVoice.play(pendingAnnouncement);
+                if (result !== false) pendingAnnouncement = null;
+                if (result !== null) return;
+            }
+            if (byoyomiVoice.isAnnouncing()) return;
+            const second = countdownDisplaySeconds(remainingMs);
+            if (second > BYOYOMI_WARNING_SECONDS) {
+                byoyomiVoice.stop();
+            } else if (second > 0 && second < lastSpokenSecond && byoyomiVoice.play(second)) {
+                // 提示结束后只读当前显示的数字；校时回跳时不重读。
+                lastSpokenSecond = second;
+            }
         }
 
         function receiveClockSync(event) {
@@ -1121,8 +1244,10 @@
         function updateTimerPanel() {
             const panel = document.getElementById('goTimerPanel');
             const mt = S.matchTime;
+            if (!panel || !mt?.settings) resetByoyomiVoice();
             if (!panel) return;
             if (!mt || !mt.settings) {
+                announcedPhases.clear();
                 clearByoyomiWarning(panel);
                 // 对局已开始但有人退出：时间框保持可见，把「已退出」写进 goTimerBlackTitle/goTimerWhiteTitle（与围棋一致）
                 const slotsNow = (ctx.getSlots && ctx.getSlots()) || S.slots || {};
@@ -1162,6 +1287,8 @@
             const gameOver = ctx.getGameOver ? ctx.getGameOver() : S.gameOver;
             const elapsed = isTimed && clk && !gameOver ? elapsedSinceClockUpdate(clk) : 0;
             const mySlot = ctx.getMySlot ? ctx.getMySlot() : S.mySlot;
+            let myClockActive = false;
+            let myByoyomiMs = null;
 
             function line(slot) {
                 const active = isTimed && (syncMode ? !!clk.display[slot + 'Live'] : clk?.activeSlot === slot);
@@ -1177,7 +1304,10 @@
                         ms = Math.max(0, base - elapsed);
                     }
                     countdown = formatHMS(ms);
-                    if (slot === mySlot && running && p.inByo) byoyomiMs = ms;
+                    if (slot === mySlot) {
+                        myClockActive = active && !gameOver;
+                        if (running && p.inByo) myByoyomiMs = byoyomiMs = ms;
+                    }
                     const rem = Math.max(0, (mt.settings.maxTimeouts || 0) - (p.timeoutsUsed || 0));
                     const tot = mt.settings.maxTimeouts || 0;
                     ox = `${rem}/${tot}`;
@@ -1204,6 +1334,7 @@
             }
             line('player1');
             line('player2');
+            updateByoyomiVoice(mySlot, clk?.[mySlot], myClockActive, myByoyomiMs, mt.settings);
             updateSeatAbsentNotice();
         }
 
@@ -1243,6 +1374,8 @@
         }
 
         function resetTimerPanelToInitial() {
+            announcedPhases.clear();
+            resetByoyomiVoice();
             const panel = document.getElementById('goTimerPanel');
             clearByoyomiWarning(panel);
             if (!panel) return;
@@ -1313,6 +1446,8 @@
                 updateTimerPanel();
                 tickRaf();
             } else {
+                announcedPhases.clear();
+                resetByoyomiVoice();
                 const panel = document.getElementById('goTimerPanel');
                 clearByoyomiWarning(panel);
                 if (panel) panel.hidden = true;
@@ -1476,6 +1611,56 @@
             if (target.id === 'passBtn') opts.runPass();
             else opts.runUndo();
         }, true);
+    }
+
+    function installNewGameOptions(newGameBtn, requestNewGame) {
+        const controls = document.createElement('div');
+        controls.className = 'qi-new-game-controls';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'ctrl-btn qi-new-game-toggle';
+        toggle.textContent = '▾';
+        toggle.setAttribute('aria-label', '展开新局选项');
+
+        const menu = document.createElement('div');
+        menu.id = 'qiNewGameOptions';
+        menu.className = 'qi-new-game-options';
+        toggle.setAttribute('aria-controls', menu.id);
+        const setOpen = open => {
+            menu.hidden = !open;
+            toggle.setAttribute('aria-expanded', String(open));
+        };
+        setOpen(false);
+        for (const [text, reuseOpening] of [
+            ['在新棋盘上开始新局', false],
+            ['在当前棋盘上开始新局', true]
+        ]) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.textContent = text;
+            item.onclick = () => {
+                setOpen(false);
+                toggle.focus();
+                requestNewGame(reuseOpening);
+            };
+            menu.append(item);
+        }
+        newGameBtn.before(controls);
+        controls.append(newGameBtn, toggle, menu);
+        toggle.onclick = () => setOpen(menu.hidden);
+        newGameBtn.addEventListener('click', () => setOpen(false));
+        document.addEventListener('pointerdown', event => {
+            if (!controls.contains(event.target)) setOpen(false);
+        });
+        controls.addEventListener('focusout', event => {
+            if (!controls.contains(event.relatedTarget)) setOpen(false);
+        });
+        controls.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || menu.hidden) return;
+            event.preventDefault();
+            setOpen(false);
+            toggle.focus();
+        });
     }
 
     function createWeiqiMessageBindings(ctx) {
@@ -2539,7 +2724,11 @@
                     updateVsComputerBtn();
                     break;
                 case 'newGameRequest':
-                    qiConfirm('对方请求开始新的一局，是否同意？').then(ok => { ws.send(JSON.stringify({ type: 'newGameResponse', accept: !!ok })); });
+                    qiConfirm(msg.reuseOpening === true
+                        ? '对方请求在当前棋盘上开始新的一局，是否同意？'
+                        : '对方请求开始新的一局，是否同意？').then(ok => {
+                        ws.send(JSON.stringify({ type: 'newGameResponse', accept: !!ok, requestId: msg.requestId }));
+                    });
                     break;
                 case 'undoRequest':
                     qiConfirm('对方请求悔棋，是否同意？').then(ok => { ws.send(JSON.stringify({ type: 'undoResponse', accept: !!ok })); });
@@ -2828,33 +3017,27 @@
         };
 
         const newGameBtn = document.getElementById('newGameBtn');
-        if (newGameBtn !== null) 
-        {
-            newGameBtn.onclick = () => {
+        if (newGameBtn) {
+            function requestNewGame(reuseOpening) {
                 if (S.soloMode) {
                     if (!ctx.getMySlot() && S.soloOccupied) { qiAlert('只有对局者可以开始新局。'); return; }
-                    qiConfirm('确定开始新局吗？').then(ok => { if (ok) S.ws.send(JSON.stringify({ type: 'requestNewGame' })); });
-                    return;
-                }
-                if (!S.mySlot) {
-                    if ((S.slots.player1 || S.slots.player2) && !S.computerSlot) {
-                        qiAlert('只有对局者可以开始新局。');
-                        return;
-                    }
-                    qiConfirm('确定开始新局吗？').then(ok => {
-                        if (ok) S.ws.send(JSON.stringify({ type: 'requestNewGame' }));
-                    });
+                } else if (!S.mySlot && (S.slots.player1 || S.slots.player2) && !S.computerSlot) {
+                    qiAlert('只有对局者可以开始新局。');
                     return;
                 }
                 const opponentSlot = S.mySlot === 'player1' ? 'player2' : 'player1';
-                const hasHumanOpponent = S.slots[opponentSlot] && S.computerSlot !== opponentSlot;
-                if (hasHumanOpponent) {
-                    qiConfirm('确定向对方申请开始新局吗？').then(ok => { if (ok) S.ws.send(JSON.stringify({ type: 'requestNewGame' })); });
-                } else {
-                    qiConfirm('确定开始新局吗？').then(ok => { if (ok) S.ws.send(JSON.stringify({ type: 'requestNewGame' })); });
-                }
-                return;
-            };
+                const askOpponent = !S.soloMode && S.mySlot && S.slots[opponentSlot] && S.computerSlot !== opponentSlot;
+                const confirmation = reuseOpening
+                    ? (askOpponent ? '确定向对方申请在当前棋盘上开始新的一局吗？' : '确定在当前棋盘上开始新的一局吗？')
+                    : (askOpponent ? '确定向对方申请开始新的一局吗？' : '确定开始新的一局吗？');
+                qiConfirm(confirmation).then(ok => {
+                    if (ok) S.ws.send(JSON.stringify({ type: 'requestNewGame', reuseOpening: reuseOpening || undefined }));
+                });
+            }
+            newGameBtn.onclick = () => requestNewGame(false);
+            if (global.__qiRoomRoute?.supportsCurrentBoardNewGame && !global.__qiTsumego) {
+                installNewGameOptions(newGameBtn, requestNewGame);
+            }
         }
 
         const estimateBtn = document.getElementById('estimateBtn');
@@ -3136,7 +3319,7 @@
             const solo = global.__qiSoloSeatState;
             if (solo && solo.soloMode) {
                 if (!getMySlot() && solo.soloOccupied) { qiAlert('只有对局者可以开始新局。'); return; }
-                qiConfirm('确定开始新局吗？').then((ok) => { if (ok) send({ type: 'requestNewGame' }); });
+                qiConfirm('确定开始新的一局吗？').then((ok) => { if (ok) send({ type: 'requestNewGame' }); });
                 return;
             }
             if (!getMySlot()) {
@@ -3146,7 +3329,7 @@
                     return;
                 }
             }
-            qiConfirm('确定开始新局吗？').then((ok) => { if (ok) send({ type: 'requestNewGame' }); });
+            qiConfirm('确定开始新的一局吗？').then((ok) => { if (ok) send({ type: 'requestNewGame' }); });
         });
         bind('undoBtn', () => {
             if (!getMySlot()) { qiAlert('只有对局者可以悔棋'); return; }
@@ -3232,11 +3415,12 @@
 
     const petalRingContours = (() => {
         // 内外轮廓沿半径保持等宽，只保留轻微起伏。
-        const bandWidth = 0.575;
+        const scale = 0.95;
+        const bandWidth = 0.575 * scale;
         const outer = [], inner = [];
         for (let i = 0; i < 24; i++) {
             const angle = i * Math.PI / 12;
-            const edge = 1.068 + 0.013 * Math.cos(3 * angle + 0.42) + 0.006 * Math.sin(2 * angle - 0.7);
+            const edge = scale * (1.068 + 0.008 * Math.cos(3 * angle + 0.42) + 0.004 * Math.sin(2 * angle - 0.7));
             const x = Math.cos(angle), y = Math.sin(angle);
             outer.push([x * edge, y * edge]);
             inner.push([x * (edge - bandWidth), y * (edge - bandWidth)]);
@@ -6294,6 +6478,7 @@
     function bindBoardEditDrag(canvas, { isEditing, sampleSpacing, apply, onEnd }) {
         let stroke = null;
         let suppressClick = false;
+        let suppressContextMenu = false;
 
         function finish() {
             if (!stroke) return;
@@ -6320,23 +6505,26 @@
                 stroke.x = clientX;
                 stroke.y = clientY;
             }
-            if (samples.length) apply(samples, stroke.visited);
+            if (samples.length) apply(samples, stroke.visited, stroke.erase);
         }
 
         canvas.addEventListener('pointerdown', event => {
-            if (!event.isPrimary || event.button !== 0) return;
-            suppressClick = false;
+            if (!event.isPrimary || (event.button !== 0 && event.button !== 2)) return;
+            const erase = event.button === 2;
+            if (erase) suppressContextMenu = false;
+            else suppressClick = false;
             if (!isEditing()) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
-            stroke = { id: event.pointerId, x: event.clientX, y: event.clientY, visited: new Set() };
-            suppressClick = true;
-            apply([[stroke.x, stroke.y]], stroke.visited);
+            stroke = { id: event.pointerId, x: event.clientX, y: event.clientY, visited: new Set(), erase };
+            suppressClick = !erase;
+            suppressContextMenu = erase;
+            apply([[stroke.x, stroke.y]], stroke.visited, erase);
         }, true);
         canvas.addEventListener('pointermove', event => {
             if (event.pointerId !== stroke?.id) return;
-            if (!isEditing() || !(event.buttons & 1)) {
+            if (!isEditing() || !(event.buttons & (stroke.erase ? 2 : 1))) {
                 finish();
                 return;
             }
@@ -6346,7 +6534,7 @@
         canvas.addEventListener('pointerup', event => {
             if (event.pointerId !== stroke?.id) return;
             event.stopImmediatePropagation();
-            if (isEditing()) extend(event);
+            if (isEditing() && event.button === (stroke.erase ? 2 : 0)) extend(event);
             finish();
         }, true);
         for (const type of ['pointercancel', 'lostpointercapture']) {
@@ -6363,7 +6551,7 @@
             event.preventDefault();
             if (handled) return;
             // 保留没有指针按下事件的点击入口。
-            apply([[event.clientX, event.clientY]], new Set());
+            apply([[event.clientX, event.clientY]], new Set(), false);
             onEnd?.();
         }, true);
         // 棋种已有的触屏长按标记和拖动平移在编辑时让给编辑手势。
@@ -6373,10 +6561,16 @@
             }, { capture: true, passive: true });
         }
         canvas.addEventListener('contextmenu', event => {
-            if ((!stroke && !isEditing()) || (event.pointerType !== 'touch'
-                && !event.sourceCapabilities?.firesTouchEvents)) return;
+            const fromTouch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
+            const handled = !fromTouch && (stroke?.erase || (suppressContextMenu && event.button === 2));
+            if (handled) suppressContextMenu = false;
+            if (!handled && !isEditing() && !(fromTouch && stroke)) return;
             event.preventDefault();
             event.stopImmediatePropagation();
+            // 右键已由指针事件处理；保留仅收到 contextmenu 的单点擦除入口。
+            if (fromTouch || handled) return;
+            apply([[event.clientX, event.clientY]], new Set(), true);
+            onEnd?.();
         }, true);
     }
 
@@ -6793,8 +6987,8 @@
             });
         }
 
-        function editSamples(samples, visited) {
-            if (ps.editEdgeTool) {
+        function editSamples(samples, visited, erase) {
+            if (!erase && ps.editEdgeTool) {
                 const current = editEdges.read();
                 let next = current;
                 for (const [x, y] of samples) {
@@ -6820,7 +7014,7 @@
             }
             const board = currentBoard();
             let next = board;
-            const v = toolValue();
+            const v = erase ? toolValueMap.empty : toolValue();
             for (const [x, y] of samples) {
                 const hit = opts.pickAtClient(x, y);
                 if (!hit) continue;
@@ -6854,29 +7048,6 @@
             },
             apply: editSamples
         });
-
-        canvas.addEventListener('contextmenu', (e) => {
-            if (!ps.editModeEnabled) return;
-            e.stopImmediatePropagation();
-            e.preventDefault();
-            const hit = opts.pickAtClient(e.clientX, e.clientY);
-            if (!hit) return;
-            // 右键清除：写入「空」工具值（围棋 0；字符串棋盘（象棋）为 ''）
-            const emptyVal = Object.prototype.hasOwnProperty.call(toolValueMap, 'empty')
-                ? toolValueMap['empty'] : 0;
-            const board = currentBoard();
-            const nb = deepCopy(board);
-            if (mode === 'flat') {
-                const i = hit.index != null ? hit.index : hit.v;
-                if (i == null || i < 0 || nb[i] === emptyVal) return;
-                nb[i] = emptyVal;
-            } else {
-                const { row, col } = hit;
-                if (row == null || col == null || row < 0 || col < 0 || nb[row][col] === emptyVal) return;
-                nb[row][col] = emptyVal;
-            }
-            applyEditChange(nb);
-        }, true);
 
         const api = {
             updateEditModeUI,

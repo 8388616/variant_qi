@@ -299,7 +299,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
 
     /** 形势判断 / 数点：用 Benson 档（公共口径）；本棋种贴目比普通围棋高 */
     computeLead() {
-        const { lead } = computeBensonWeiqiLead(this.board, qiEffectiveKomi(this, this.boardSize <= 8 ? 5.25 : 4.25), squareWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeBensonWeiqiLead(this.board, qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3), squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -376,7 +376,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
     {
         return {
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 5.25 : 4.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             board: this.board,
             numberOfHands: 1 + this.historyBoards.length,
             currentPlayer: this.currentPlayer,
@@ -671,7 +671,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: '对称围棋',
             gameId: 'symmetry-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 5.25 : 4.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

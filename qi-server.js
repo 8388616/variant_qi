@@ -17,6 +17,7 @@ const { isKatagoAvailable } = require('./katago-gtp');
 const { attachToRoom: attachKatagoOpponent } = require('./qi-katago-opponent');
 const { disposeRoom: disposeKatagoOpponent } = require('./qi-katago-opponent');
 const gameCatalog = require('./public/game-catalog');
+const { qiProtocol } = require('./common');
 const localPlay = require('./qi-local-play');
 const recordTree = require('./qi-record-tree');
 const accounts = require('./qi-accounts');
@@ -818,8 +819,10 @@ function serveRoomPage(request, response) {
     const game = findGameIdByRoomId(roomId);
     // 房间不存在/已销毁：照样发房间页（注入 gameType:null），让页面弹自己的「无效的房间链接。」提示
     const page = (game && !usesRoomShell(game)) ? `${game}.html` : 'room.html';
+    const route = { gameType: game || null, roomId };
+    if (qiProtocol.supportsCurrentBoardNewGame(game)) route.supportsCurrentBoardNewGame = true;
     return sendPublicHtmlInjected(response, page,
-        `<script>window.__qiRoomRoute=${JSON.stringify({ gameType: game || null, roomId })};</script>`);
+        `<script>window.__qiRoomRoute=${JSON.stringify(route)};</script>`);
 }
 
 Express.get('/rooms/:roomId', serveRoomPage);
@@ -914,9 +917,8 @@ wss.on('connection', (ws, req) => {
             if (!room.observers.has(ws) && !room.getSlotByWs(ws)) return;
             room.purgeDeadClients();
             if (!room.getSlotByWs(ws) && room.getHumanCount()) return;
-            const reset = room.gameLogic.resetGame || room.gameLogic.resetToEmpty;
-            if (typeof reset !== 'function') return;
-            reset.call(room.gameLogic);
+            if (typeof (room.gameLogic.resetGame || room.gameLogic.resetToEmpty) !== 'function') return;
+            qiProtocol.resetForNewGame(room.gameLogic, msg.reuseOpening);
             if (!room.gameLogic.resetGame) room.broadcast({ type: 'roomReset', ...room.gameLogic.getState() });
             room.syncSwitchState();
             room.syncSoloSeatState();

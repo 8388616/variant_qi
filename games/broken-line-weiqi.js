@@ -377,7 +377,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
      * 但气 / 死子 / 归属全部按**断线后的邻接**算；归属里的「距离扩张」是图上 BFS 距离（不穿断线）。
      */
     computeLead() {
-        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25);
+        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3);
         const nb = this._nb();
         const isPoint = (r, c) => this._isValidPoint(r, c);
         const bensonOf = (bd) => gridGraphWeiqiRules.bensonAlive(bd, this.boardSize, this.boardSize, nb, isPoint);
@@ -438,7 +438,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
             : this.copyBoard(this.board);
         const st = {
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -547,7 +547,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
                 break;
 
             case 'requestNewGame':
-                qiProtocol.requestNewGame(this, ws, slot);
+                qiProtocol.requestNewGame(this, ws, slot, msg);
                 break;
 
             case 'newGameResponse':
@@ -672,7 +672,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         return markers.map(m => ({ row: m.row, col: m.col, color: m.color }));
     }
 
-    resetGame()
+    resetGame({ reuseOpening = false } = {})
     {
         this._stopClockTicker();
         this.slotJoinedAt = { player1: null, player2: null };
@@ -683,8 +683,10 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         this.recordResultText = null;
         this.importedKomi = undefined;
         this.matchStarted = false;
-        this.brokenEdgeList = [];
-        this._generateBrokenEdges();
+        if (!reuseOpening) {
+            this.brokenEdgeList = [];
+            this._generateBrokenEdges();
+        }
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
@@ -742,7 +744,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: RECORD_GAME_TYPE,
             gameId: RECORD_GAME_ID,
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             brokenEdges: this._brokenEdgesForState(),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),

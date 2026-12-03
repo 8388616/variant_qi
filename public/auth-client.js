@@ -84,7 +84,6 @@
     }
     async function loadRatings() {
       const accountId = user.id;
-      const subGameId = currentSubGameId;
       ratingInfo.textContent = '等级分读取中…';
       positionMenu();
       try {
@@ -102,17 +101,19 @@
         total.textContent = '总等级分：' + label(data.overall);
         summary.append(total);
         ratingInfo.append(summary);
-        if (isRoom && subGameId) {
-          const current = document.createElement('div');
-          current.textContent = '本棋类：' + label(data.games.find(row => row.sub_game_id === subGameId));
-          summary.append(current);
-        }
-        if (isRoom) {
+        if (isRoom && currentSubGameId) {
+          const game = data.games.find(row => row.sub_game_id === currentSubGameId);
+          const counts = data.match_stats_by_game?.[currentSubGameId] ?? game?.match_stats;
           const stats = document.createElement('div');
           stats.className = 'qi-account-match-stats';
-          for (const [title, key] of [['总对局场数', 'total'], ['胜场数', 'wins'], ['负场数', 'losses']]) {
+          const name = document.createElement('strong');
+          name.textContent = game?.game_name || window.QiGameCatalog?.getGameName(currentSubGameId) || currentSubGameId;
+          const current = document.createElement('div');
+          current.textContent = '等级分：' + label(game);
+          stats.append(name, current);
+          for (const [title, key] of [['对局场数', 'total'], ['胜场数', 'wins'], ['负场数', 'losses']]) {
             const line = document.createElement('div');
-            line.textContent = `${title}：${data.match_stats?.[key] ?? '—'}`;
+            line.textContent = `${title}：${counts?.[key] ?? 0}`;
             stats.append(line);
           }
           ratingInfo.append(stats);

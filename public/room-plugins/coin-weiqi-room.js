@@ -1367,11 +1367,7 @@
             e.preventDefault();
             const { x, y } = canvasCoordsFromClient(e.clientX, e.clientY);
             const [gx, gy] = pxToGame(x, y);
-            if (editModeEnabled) {
-                const near = findNearestStone(gx, gy, 0.6);
-                if (near) applyEditChange(stones.filter(s => !stonesEqual(s, near)));
-                return;
-            }
+            if (editModeEnabled) return;
             const nearest = findNearestStone(gx, gy, PIECE_RADIUS);
             if (nearest) applyUserBoardMarkAt(nearest.ix, nearest.iy);
             else if (gx >= 0 && gy >= 0 && gx <= boardLength && gy <= boardLength) applyUserBoardMarkAt(gx, gy);
@@ -1388,17 +1384,21 @@
         QiWeiqiSquarePageRuntime.bindBoardEditDrag(canvas, {
             isEditing: () => editModeEnabled && !waitingScoreConfirm,
             sampleSpacing: rect => Math.max(0.5, rect.width * scale / (5 * BOARD_SIZE_PX)),
-            apply(samples) {
+            apply(samples, _visited, erase) {
                 const before = dragStones || stones;
                 let next = before;
+                const clearing = erase || editTool === 'empty';
                 const color = editTool === 'black' ? 1 : 2;
                 for (const [clientX, clientY] of samples) {
                     const { x, y } = canvasCoordsFromClient(clientX, clientY);
                     const [gx, gy] = pxToGame(x, y);
+                    if (clearing) {
+                        const near = findNearestStone(gx, gy, erase ? 0.6 : PIECE_RADIUS, next);
+                        if (near) next = next.filter(stone => !stonesEqual(stone, near));
+                        continue;
+                    }
                     const { position, point, near } = editPlacement(gx, gy, next);
-                    if (editTool === 'empty') {
-                        if (near) next = position;
-                    } else if (point && near?.color !== color) {
+                    if (point && near?.color !== color) {
                         const [cx, cy] = point;
                         next = [...position, { ix: cx, iy: cy, color }];
                     }
@@ -1451,7 +1451,7 @@
     window.RoomPlugins["coin-weiqi"] = {
         shell: {
             "title": "硬币围棋",
-            "rulesHtml": "黑先，双方轮流在棋盘任意位置落子或虚着。棋子可以相切，不能重叠。<br /><br /><strong>接触和空位：</strong>只有恰好相切的棋子才算接触。同色棋子相切连成一块。能再放一颗棋子贴住棋块、且不重叠的位置叫空位。<br /><br /><strong>提子：</strong>同时提掉没有空位的所有对方棋块。提子后，己方每块棋都须有空位。<br /><br /><strong>劫：</strong>对方刚提一子时，不能立即只提回对方刚落的那颗子。新局面的带色挡气图也不能与本局任何已有局面同构。挡气图同时记录相切和有效挡气关系。<br /><br /><strong>终局与计分：</strong>连续两次虚着即终局，按最终盘面计分。棋盘上的面积归离它最近的棋子，黑白等距的部分平分。终局保留盘上所有棋子，按 512 × 512 栅格计分。默认不贴目。<br /><br /><strong>设计者：MO</strong>。<br /><br />",
+            "rulesHtml": "黑先，双方轮流在棋盘任意位置落子或虚着。棋子可以相切，不能重叠。<br /><br /><strong>接触和空位：</strong>只有恰好相切的棋子才算接触。同色棋子相切连成一块。能再放一颗棋子贴住棋块、且不重叠的位置叫空位。<br /><br /><strong>提子：</strong>同时提掉没有空位的所有对方棋块。提子后，己方每块棋都须有空位。<br /><br /><strong>劫：</strong>对方刚提一子时，不能立即只提回对方刚落的那颗子。新局面的带色挡气图也不能与本局任何已有局面同构。挡气图同时记录相切和有效挡气关系。<br /><br /><strong>终局与计分：</strong>连续两次虚着即终局，按最终盘面计分。棋盘上的面积归离它最近的棋子，黑白等距的部分平分。终局保留盘上所有棋子，按 512 × 512 栅格计分。默认不贴目。<br /><br /><strong>设计者：@MO</strong>。<br /><br />",
             "defaultKomiText": "不贴目",
             "recordDownloadPrefix": "硬币围棋",
             "boardSizeMin": 5,
