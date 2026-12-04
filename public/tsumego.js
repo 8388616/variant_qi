@@ -511,6 +511,12 @@
         if (message.type === 'requestUndo') { await undo(); return; }
         if (['move', 'pass', 'quoridorPawn', 'quoridorWall'].includes(message.type) && !api.authoring) { await play(message); return; }
         if (!api.authoring) return;
+        if (message.type === 'endRecordVariations') {
+            room.endRecordVariations(socket.client, message);
+            room._pendingRound = null;
+            room._pendingRecordMoves = null;
+            return;
+        }
         if (message.type === 'beginRecordVariations') {
             room._pendingRound = null;
             room._pendingRecordMoves = null;

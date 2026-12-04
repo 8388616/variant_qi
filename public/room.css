@@ -358,6 +358,11 @@ body.qi-room.qi-tryplay #undoBtn {
     display: inline-block !important;
 }
 
+/* 自绘棋盘可能仍按已开局状态隐藏「试下」，终局后使用房间状态显示。 */
+body.qi-room #tryPlayBtn.qi-tryplay-match-finished {
+    display: inline-block !important;
+}
+
 body.qi-room .replay-nav-btn {
     padding: 6px 10px;
     font-size: 0.85rem;

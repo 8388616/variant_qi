@@ -17,7 +17,7 @@ function rememberCandidates(study, selected, replay) {
 }
 
 // 棋谱树与对局盘面分开保存。选择支线只在临时房间计算，不改变真实房间。
-function install(room, createScratch, disposeScratch) {
+function install(room, createScratch, disposeScratch, { canAddVariations = () => true } = {}) {
     const logic = room.gameLogic;
     if (!logic || logic._qiRecordTreeInstalled || typeof logic.importRecord !== 'function') return;
     logic._qiRecordTreeInstalled = true;
@@ -27,13 +27,19 @@ function install(room, createScratch, disposeScratch) {
     let pending = null;
     let version = 0;
     let writing = false;
+    let editingClients = new WeakMap();
+
+    function clearRecordTree() {
+        room.recordTree = null;
+        editingClients = new WeakMap();
+    }
 
     logic.importRecord = (data, client) => {
         try {
             const tree = Tree.parse(data && data.moves || [], { terminals: data && data.format === 'muzei-tsumego' });
             const main = Tree.path(tree);
             pending = main.moves.length ? { tree, record: clone(data), path: main.ids, version: ++version, cache: new Map() } : null;
-            room.recordTree = null;
+            clearRecordTree();
             return originalImport({ ...data, moves: main.moves }, client);
         } catch (error) {
             pending = null;
@@ -51,10 +57,10 @@ function install(room, createScratch, disposeScratch) {
                 recordPath: study.path, recordTreeVersion: study.version };
         } else if (['roomReset', 'newGameStarted', 'boardSizeChanged', 'subGameChanged'].includes(message.type)) {
             if (message.type === 'roomReset') pending = null;
-            room.recordTree = null;
+            clearRecordTree();
         } else if (room.recordTree && message.type === 'broadcast' && originalExport
             && JSON.stringify(originalExport().moves || []) !== JSON.stringify(room.recordTree.exportedMain)) {
-            room.recordTree = null;
+            clearRecordTree();
             originalBroadcast({ type: 'recordTreeCleared' });
         }
         return originalBroadcast(message, exclude);
@@ -70,7 +76,7 @@ function install(room, createScratch, disposeScratch) {
         if (typeof logic[method] !== 'function') continue;
         const reset = logic[method].bind(logic);
         logic[method] = (...args) => {
-            room.recordTree = null;
+            clearRecordTree();
             return reset(...args);
         };
     }
@@ -82,11 +88,21 @@ function install(room, createScratch, disposeScratch) {
             recordEnded: !!logic.gameOver }));
     };
 
+    room.endRecordVariations = (client, message) => {
+        if (editingClients.get(client)?.id === message.recordEditId) editingClients.delete(client);
+    };
+
     room.beginRecordVariations = async (client, message) => {
+        const edit = { id: message.recordEditId, study: null };
         if (!logic.gameOver || !originalExport) {
-            client.send(JSON.stringify({ type: 'error', message: '只有对局结束后才能在回放中添加分支。' }));
+            client.send(JSON.stringify({ type: 'error', message: '只有对局结束后才能在回放中添加分支。', recordEditId: edit.id }));
             return;
         }
+        if (!canAddVariations()) {
+            client.send(JSON.stringify({ type: 'error', message: '只有单人模式可以添加分支。', recordEditId: edit.id }));
+            return;
+        }
+        editingClients.set(client, edit);
         try {
             let study = room.recordTree;
             if (!study) {
@@ -94,10 +110,12 @@ function install(room, createScratch, disposeScratch) {
                 const tree = Tree.parse(record.moves || []);
                 const main = Tree.path(tree);
                 const replayData = await replayVariation(room, record, createScratch, disposeScratch);
-                if (!logic.gameOver) return;
-                study = { tree, record, path: main.ids, replayData, version: ++version,
-                    exportedMain: clone(record.moves || []), cache: new Map() };
-                room.recordTree = study;
+                if (!logic.gameOver || !canAddVariations() || editingClients.get(client) !== edit) return;
+                if (!room.recordTree) {
+                    room.recordTree = { tree, record, path: main.ids, replayData, version: ++version,
+                        exportedMain: clone(record.moves || []), cache: new Map() };
+                }
+                study = room.recordTree;
             }
             const selected = Tree.path(study.tree, message.nodeId === undefined
                 ? study.path[Math.max(0, Number(message.step) - 1)] || 0 : message.nodeId);
@@ -108,19 +126,33 @@ function install(room, createScratch, disposeScratch) {
                 replayData = await replayVariation(room, { ...study.record, moves: selected.moves,
                     result: null, resultText: null }, createScratch, disposeScratch);
             replayData = rememberCandidates(study, selected, replayData);
-            if (!logic.gameOver || room.recordTree !== study) throw new Error('房间已开始新对局，请结束后再添加分支。');
+            if (editingClients.get(client) !== edit || !logic.gameOver || !canAddVariations() || room.recordTree !== study) return;
+            edit.study = study;
             client.send(JSON.stringify({ type: 'recordTree', recordTree: study.record.moves,
                 recordNodes: study.tree.nodes, recordPath: selected.ids, recordTreeVersion: study.version, replayData,
-                recordStep: Math.max(0, Math.min(selected.ids.length, Number(message.step) || 0)), recordEditing: true, recordEnded: !!logic.gameOver }));
+                recordStep: Math.max(0, Math.min(selected.ids.length, Number(message.step) || 0)), recordEditing: true, recordEditId: edit.id, recordEnded: !!logic.gameOver }));
         } catch (error) {
-            client.send(JSON.stringify({ type: 'error', message: '无法开始分支编辑：' + error.message }));
+            if (editingClients.get(client) !== edit) return;
+            editingClients.delete(client);
+            client.send(JSON.stringify({ type: 'error', message: '无法开始分支编辑：' + error.message, recordEditId: edit.id }));
         }
     };
 
     room.addRecordVariation = async (client, message) => {
         const study = room.recordTree;
-        if (!logic.gameOver || !study || message.recordTreeVersion !== study.version) {
-            client.send(JSON.stringify({ type: 'error', message: '对局尚未结束或棋谱已更新，不能添加分支。' }));
+        const edit = editingClients.get(client);
+        const recordEditId = message.recordEditId;
+        if (!canAddVariations()) {
+            client.send(JSON.stringify({ type: 'error', message: '只有单人模式可以添加分支。', recordEditId }));
+            return;
+        }
+        if (!edit || edit.id !== recordEditId || !study || edit.study !== study || !logic.gameOver) {
+            client.send(JSON.stringify({ type: 'error', message: '请先开启添加分支。', recordEditId }));
+            return;
+        }
+        const editIsCurrent = () => editingClients.get(client) === edit && room.recordTree === study && logic.gameOver && canAddVariations();
+        if (message.recordTreeVersion !== study.version) {
+            client.send(JSON.stringify({ type: 'error', message: '棋谱已更新，请重新选择起点。' }));
             return;
         }
         if (writing) {
@@ -171,7 +203,8 @@ function install(room, createScratch, disposeScratch) {
                 }
                 return { move: after[after.length - 1], defaultSide };
             });
-            if (room.recordTree !== study || !logic.gameOver || message.recordTreeVersion !== study.version)
+            if (!editIsCurrent()) return;
+            if (message.recordTreeVersion !== study.version)
                 throw new Error('棋谱已被其他页面更新，请重新选择起点。');
             const candidateTree = { nodes: clone(study.tree.nodes), hasBranches: study.tree.hasBranches };
             candidateTree.root = candidateTree.nodes[0];
@@ -180,11 +213,13 @@ function install(room, createScratch, disposeScratch) {
             const selected = Tree.path(candidateTree, addedId);
             const replayData = rememberCandidates(study, selected, await replayVariation(room, { ...study.record, moves: selected.moves,
                 result: null, resultText: null }, createScratch, disposeScratch));
-            if (room.recordTree !== study || message.recordTreeVersion !== study.version) throw new Error('棋谱已更新，请重试。');
+            if (!editIsCurrent()) return;
+            if (message.recordTreeVersion !== study.version) throw new Error('棋谱已更新，请重试。');
             const main = Tree.path(candidateTree);
             const mainReplay = JSON.stringify(main.ids) === JSON.stringify(study.path) ? study.replayData
                 : await replayVariation(room, { ...study.record, moves: main.moves }, createScratch, disposeScratch);
-            if (room.recordTree !== study || message.recordTreeVersion !== study.version) throw new Error('棋谱已更新，请重试。');
+            if (!editIsCurrent()) return;
+            if (message.recordTreeVersion !== study.version) throw new Error('棋谱已更新，请重试。');
             study.tree = candidateTree;
             study.record.moves = Tree.serialize(study.tree);
             study.path = main.ids;
@@ -196,8 +231,9 @@ function install(room, createScratch, disposeScratch) {
                 recordNodes: study.tree.nodes, recordTreeVersion: study.version,
                 recordPath: study.path, replayData: study.replayData, recordEnded: !!logic.gameOver });
             client.send(JSON.stringify({ type: 'recordVariation', replayData, recordPath: selected.ids,
-                recordTreeVersion: study.version, recordStep: selected.ids.indexOf(addedId) + 1, recordEditing: true }));
+                recordTreeVersion: study.version, recordStep: selected.ids.indexOf(addedId) + 1, recordEditing: true, recordEditId }));
         } catch (error) {
+            if (!editIsCurrent()) return;
             client.send(JSON.stringify(error.code === 'ILLEGAL_RECORD_MOVE'
                 ? { type: 'recordVariationIgnored' }
                 : { type: 'error', message: '无法添加分支：' + error.message }));

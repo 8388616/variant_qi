@@ -8822,7 +8822,7 @@ function bensonCoreGraph(opts) {
         }
         if (replayPanel) replayPanel.style.display = '';
         if (tryPlayBtn) {
-            tryPlayBtn.style.display = showMatchControlButtons ? 'none' : '';
+            tryPlayBtn.style.display = showMatchControlButtons && !ps.gameOver ? 'none' : '';
             tryPlayBtn.innerText = ps.tryPlayMode ? '试下结束' : '试下';
         }
     }

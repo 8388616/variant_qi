@@ -9,7 +9,7 @@
         const slider = document.getElementById('replaySlider');
         if (!canvas || !slider || typeof ctx.enterReplayMode !== 'function' || typeof ctx.setReplayStep !== 'function') return { handle() {} };
         let tree = null, path = [], version = null, active = false, busy = false, editing = false, source = null, ended = false;
-        let pendingPoint = null;
+        let pendingPoint = null, editRequest = null, nextEditId = 0, soloMode = null;
         let successfulNodes = new Set();
         function refreshOutcomes() {
             successfulNodes = new Set();
@@ -110,40 +110,64 @@
             if (answerButton) answerButton.before(addButton, passButton);
             else panel.append(addButton, passButton);
         }
+        function stopEditing() {
+            const request = editRequest;
+            if (!request) return;
+            editRequest = null;
+            editing = false;
+            busy = false;
+            source = null;
+            pendingPoint = null;
+            if (request.socket.readyState === 1) {
+                request.socket.send(JSON.stringify({ type: 'endRecordVariations', recordEditId: request.id }));
+            }
+        }
+        function canAddVariations() {
+            if (window.__qiTsumego) return !!window.QiTsumego?.authoring;
+            return ended && (soloMode === 'local' || soloMode === 'computer');
+        }
+        function canAddMove() {
+            return editing && canAddVariations() && active && ctx.getReplayMode() && editRequest?.socket === ctx.getWs()
+                && editRequest.socket.readyState === 1 && !state.tryPlayMode && !editingOpening();
+        }
         function syncButton() {
             if (window.__qiTsumego) ended = !!window.QiTsumego?.authoring;
-            if (!ended) editing = false;
-            addButton.hidden = !ended;
-            addButton.disabled = busy || !!state.tryPlayMode;
-            addButton.textContent = editing ? '结束添加' : '添加分支';
+            const canEdit = canAddVariations();
+            if (editRequest && (!canEdit || state.tryPlayMode || editingOpening()
+                || editRequest.socket !== ctx.getWs() || editRequest.socket.readyState !== 1
+                || editing && !ctx.getReplayMode())) stopEditing();
+            addButton.hidden = !canEdit;
+            addButton.disabled = (busy && !editRequest) || !!state.tryPlayMode;
+            addButton.textContent = editRequest ? '结束添加' : '添加分支';
             if (variationEditor) {
                 // 棋种可暂存输入，直到当前分支起点的着法完整后再提交。
                 const step = recordStep();
                 const parentId = step === 0 ? 0 : path[step - 1];
-                const editKey = tree && editing && !busy && !state.tryPlayMode && parentId !== undefined
+                const editKey = tree && canAddMove() && !busy && parentId !== undefined
                     ? `${version}/${parentId}` : null;
                 editorUi = variationEditor.update(editKey);
                 passButton.hidden = !editorUi?.passLabel;
                 if (editorUi?.passLabel && passButton.textContent !== editorUi.passLabel)
                     passButton.textContent = editorUi.passLabel;
-            } else passButton.hidden = !editing || !String(ctx.gameType || '').endsWith('weiqi');
+            } else passButton.hidden = !canAddMove() || !String(ctx.gameType || '').endsWith('weiqi');
             passButton.disabled = busy;
         }
         function beginEditing() {
-            if (!ended || busy) return;
+            if (!canAddVariations() || busy || editRequest || state.tryPlayMode || editingOpening()) return;
             const socket = ctx.getWs();
             if (!socket || socket.readyState !== 1) return;
+            editRequest = { socket, id: ++nextEditId };
             busy = true; syncButton();
             const step = recordStep();
-            socket.send(JSON.stringify({ type: 'beginRecordVariations', step,
+            socket.send(JSON.stringify({ type: 'beginRecordVariations', step, recordEditId: editRequest.id,
                 nodeId: tree ? step === 0 ? 0 : path[step - 1] : undefined }));
         }
         addButton.onclick = () => {
-            if (editing) { editing = false; source = null; pendingPoint = null; syncButton(); refresh(); return; }
+            if (editRequest) { stopEditing(); refresh(); return; }
             beginEditing();
         };
         function addMove(move) {
-            if (!tree || busy || !editing) return;
+            if (!tree || busy || !canAddMove()) return;
             const step = recordStep();
             const parentId = step === 0 ? 0 : path[step - 1];
             if (variationEditor) {
@@ -153,7 +177,7 @@
                 if (!move) { refresh(); return; }
             }
             busy = true; source = null; syncButton(); refresh();
-            ctx.getWs().send(JSON.stringify({ type: 'addRecordVariation', parentId, move, recordTreeVersion: version }));
+            editRequest.socket.send(JSON.stringify({ type: 'addRecordVariation', parentId, move, recordTreeVersion: version, recordEditId: editRequest.id }));
         }
         passButton.onclick = () => addMove({ type: 'pass' });
         function placeAt(clientX, clientY) {
@@ -168,10 +192,10 @@
                     : { type: 'move', row: point.row, col: point.col });
         }
         canvas.addEventListener('click', (event) => {
-            if (state.tryPlayMode || editingOpening() || (!(editing && active) && !authoringAnswer())) return;
+            if (state.tryPlayMode || editingOpening() || (!canAddMove() && !authoringAnswer())) return;
             event.preventDefault(); event.stopImmediatePropagation();
             if (busy) return;
-            if (!editing || !active) {
+            if (!canAddMove()) {
                 // 空题目还没有回放棋树；先初始化，再提交触发编辑的这一点击。
                 pendingPoint = { x: event.clientX, y: event.clientY };
                 beginEditing(); return;
@@ -179,7 +203,7 @@
             placeAt(event.clientX, event.clientY);
         }, true);
         canvas.addEventListener('mousemove', (event) => {
-            if (state.tryPlayMode || editingOpening() || (!(editing && active) && !authoringAnswer())) return;
+            if (state.tryPlayMode || editingOpening() || (!canAddMove() && !authoringAnswer())) return;
             // 原有对局 hover 按真实对局的行棋方判断；编辑时由当前回放节点决定。
             event.stopImmediatePropagation();
             hoverPosition = { x: event.clientX, y: event.clientY };
@@ -273,7 +297,7 @@
         function updateHover() {
             hoverPreview.hidden = true;
             if (!hoverPosition || busy || editingOpening() || state.tryPlayMode || !contextMenu.hidden
-                || (!(editing && ctx.getReplayMode()) && !authoringAnswer())) return;
+                || (!canAddMove() && !authoringAnswer())) return;
             const point = pick(hoverPosition.x, hoverPosition.y);
             if (!point) return;
             const board = ctx.getBoard();
@@ -349,7 +373,8 @@
             frame = requestAnimationFrame(update);
         }
         function refresh() { signature = ''; syncButton(); if (!frame) frame = requestAnimationFrame(update); }
-        function clear() {
+        function clear(keepEditRequest = false) {
+            if (!keepEditRequest) stopEditing();
             active = false; tree = null; path = []; busy = false; editing = false; source = null;
             successfulNodes.clear();
             pendingPoint = null;
@@ -357,16 +382,20 @@
             pointsLayer.replaceChildren(); hoverPosition = null; hoverPreview.hidden = true; closeMenu(); refresh();
         }
         function handle(message) {
+            const starting = message.type === 'recordTree' && message.recordEditing;
+            if (starting && (!editRequest || editRequest.id !== message.recordEditId || editRequest.socket !== ctx.getWs()
+                || !canAddVariations() || state.tryPlayMode || editingOpening())) return;
             const live = message.type === 'joined' ? message.state : message;
+            if (message.type === 'joined' || live?.soloMode !== undefined) soloMode = live?.soloMode ?? null;
             if (!['recordTreeUpdated', 'recordVariation'].includes(message.type)) {
                 if (live && live.gameOver !== undefined) ended = !!live.gameOver;
             }
             if (message.recordEnded !== undefined) ended = !!message.recordEnded;
             if (message.type === 'importSuccess' || message.type === 'recordTree') {
-                const pending = message.recordEditing ? pendingPoint : null;
-                const saved = message.type === 'recordTree' && !message.recordEditing && message.recordRestore !== false
+                const pending = starting ? pendingPoint : null;
+                const saved = message.type === 'recordTree' && !starting && message.recordRestore !== false
                     ? JSON.parse(sessionStorage.getItem(storageKey) || 'null') : null;
-                clear();
+                clear(starting);
                 if (!message.recordTree) return;
                 tree = window.QiRecordTree.parse(message.recordTree, { terminals: !!window.__qiTsumego });
                 if (message.recordNodes) { tree.nodes = message.recordNodes; tree.root = tree.nodes[0]; }
@@ -378,7 +407,7 @@
                 if (message.type === 'recordTree') {
                     ctx.enterReplayMode(message.replayData);
                     if (message.recordStep !== undefined) ctx.setReplayStep(message.recordStep * stride);
-                    editing = !!message.recordEditing;
+                    editing = !!starting;
                     if (saved && saved.version === version && tree.nodes[saved.nodeId]) {
                         busy = true;
                         ctx.getWs().send(JSON.stringify({ type: 'selectRecordVariation', nodeId: saved.nodeId,
@@ -423,14 +452,16 @@
                 }
                 refresh();
             } else if (message.type === 'recordVariation' && message.recordTreeVersion === version) {
+                if (message.recordEditing && (!canAddMove() || editRequest.id !== message.recordEditId)) return;
                 busy = false;
                 path = message.recordPath;
                 if (state.tryPlayMode) ctx.exitTryPlay();
                 ctx.enterReplayMode(message.replayData);
                 ctx.setReplayStep(message.recordStep * stride);
-                if (message.recordEditing) editing = true;
                 refresh();
             } else if (message.type === 'error' || message.type === 'recordVariationIgnored') {
+                if (message.recordEditId !== undefined && editRequest?.id !== message.recordEditId) return;
+                if (message.type === 'error' && (message.recordEditId !== undefined || !editing)) stopEditing();
                 pendingPoint = null;
                 busy = false;
                 refresh();

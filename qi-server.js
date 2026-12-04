@@ -396,7 +396,7 @@ function installRecordTree(room) {
         const scratch = new BaseGameRoom('', source.gameType, false, null);
         require(findGameModulePath(source.gameType)).initRoom(scratch);
         return scratch;
-    }, disposeRoom);
+    }, disposeRoom, { canAddVariations: () => !!room.getSoloMode() });
 }
 
 function disposeRoom(room) {
@@ -936,9 +936,9 @@ wss.on('connection', (ws, req) => {
             room.syncSwitchState();
             return;
         }
-        if (['selectRecordVariation', 'beginRecordVariations', 'addRecordVariation', 'deleteRecordVariation', 'setMainRecordVariation', 'setSideRecordVariation'].includes(msg.type)) {
+        if (['selectRecordVariation', 'beginRecordVariations', 'endRecordVariations', 'addRecordVariation', 'deleteRecordVariation', 'setMainRecordVariation', 'setSideRecordVariation'].includes(msg.type)) {
             const handlers = { selectRecordVariation: 'selectRecordVariation',
-                beginRecordVariations: 'beginRecordVariations', addRecordVariation: 'addRecordVariation',
+                beginRecordVariations: 'beginRecordVariations', endRecordVariations: 'endRecordVariations', addRecordVariation: 'addRecordVariation',
                 deleteRecordVariation: 'deleteRecordVariation', setMainRecordVariation: 'setMainRecordVariation', setSideRecordVariation: 'setSideRecordVariation' };
             if ((room.players.has(ws) || room.observers.has(ws)
                 || room.localPlay && ws._qiLocalPlay === room.localPlay) && room[handlers[msg.type]])

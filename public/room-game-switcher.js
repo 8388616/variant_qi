@@ -142,6 +142,19 @@
         }
     }
 
+    function syncFinishedTryPlay(message) {
+        if (window.__qiTsumego) return;
+        const state = message.type === 'joined' ? message.state : message;
+        const startsMatch = ['newGameStarted', 'roomReset', 'matchStarted'].includes(message.type);
+        if (typeof state?.gameOver !== 'boolean' && !startsMatch) return;
+
+        // 历史盘面通常没有终局标志，以服务器的房间状态为准。
+        const button = document.getElementById('tryPlayBtn');
+        if (typeof button?.onclick === 'function') {
+            button.classList.toggle('qi-tryplay-match-finished', state?.gameOver === true);
+        }
+    }
+
     // 在棋种插件创建连接前安装，使独立页面和自建 WebSocket 的插件也能同步切换。
     const NativeWebSocket = window.WebSocket;
     window.WebSocket = class RoomSwitchWebSocket extends NativeWebSocket {
@@ -156,6 +169,7 @@
             this.addEventListener('message', (e) => {
                 let msg;
                 try { msg = JSON.parse(e.data); } catch (_) { return; }
+                if (socket === this) syncFinishedTryPlay(msg);
                 if (msg.type === 'localGameTransferred') {
                     sessionStorage.removeItem('qiLocalPlay_' + window.__qiRoomRoute.roomId);
                     window.__qiRoomLeaving = true;
