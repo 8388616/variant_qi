@@ -327,7 +327,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         const scoreConfirmYes = document.getElementById('scoreConfirmYes');
         const scoreConfirmNo = document.getElementById('scoreConfirmNo');
         const boardMarkSelect = document.getElementById('boardMarkSelect');
-        const styleSelect = document.getElementById('styleSelect');
 
         QiSquareWeiqiCanvas.initBoardMarkSelectDom(boardMarkSelect, BOARD_MARK_CHAR_LIST);
         QiSquareWeiqiCanvas.initBoardMarkFoldDom(

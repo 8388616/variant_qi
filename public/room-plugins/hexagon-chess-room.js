@@ -970,31 +970,34 @@ return {
             }
 
             // 棋子
+            const drawPieceAt = (piece, r, c) => {
+                const dp = displayPos(r, c);
+                const { x, y } = cellCenter(dp.row, dp.col);
+                const isWhite = piece[0] === 'w';
+                // 黑棋比白棋略大（与国际象棋一致）
+                const fontSize = CELL * 0.8 * (isWhite ? 1 : 1.05);
+                ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                const glyph = R.pieceLabel(piece);
+                if (isWhite) {
+                    ctx2d.lineWidth = Math.max(1.5, CELL * 0.035);
+                    ctx2d.strokeStyle = '#1a1a1a';
+                    ctx2d.fillStyle = '#f7f7f7';
+                    ctx2d.strokeText(glyph, x, y + CELL * 0.03);
+                    ctx2d.fillText(glyph, x, y + CELL * 0.03);
+                } else {
+                    ctx2d.fillStyle = '#1a1a1a';
+                    ctx2d.fillText(glyph, x, y + CELL * 0.03);
+                }
+            };
             for (let r = 0; r < R.ROWS; r++) {
                 for (let c = 0; c < R.rowLen(r); c++) {
                     const piece = ps.board[r][c];
-                    if (!piece) continue;
-                    const dp = displayPos(r, c);
-                    const { x, y } = cellCenter(dp.row, dp.col);
-                    const isWhite = piece[0] === 'w';
-                    // 黑棋比白棋略大（与国际象棋一致）
-                    const fontSize = CELL * 0.8 * (isWhite ? 1 : 1.05);
-                    ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    const glyph = R.pieceLabel(piece);
-                    if (isWhite) {
-                        ctx2d.lineWidth = Math.max(1.5, CELL * 0.035);
-                        ctx2d.strokeStyle = '#1a1a1a';
-                        ctx2d.fillStyle = '#f7f7f7';
-                        ctx2d.strokeText(glyph, x, y + CELL * 0.03);
-                        ctx2d.fillText(glyph, x, y + CELL * 0.03);
-                    } else {
-                        ctx2d.fillStyle = '#1a1a1a';
-                        ctx2d.fillText(glyph, x, y + CELL * 0.03);
-                    }
+                    if (piece) drawPieceAt(piece, r, c);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             // 选中
             if (ps.selectedRow >= 0 && R.isValidCoord(ps.selectedRow, ps.selectedCol)) {

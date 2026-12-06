@@ -527,7 +527,7 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
             return;
         }
         if (!this._timeAllowsPlay(moveSlot)) {
-            if (moveSlot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+            qiProtocol.notifyTimeControlRequired(this, ws, moveSlot);
             return;
         }
         if (!this._drainClockBeforeMove(moveSlot)) return;
@@ -576,7 +576,7 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
         const passSlot = this.room.getSlotByWs(ws);
         if (this.phase === 'burying') return;
         if (!this._timeAllowsPlay(passSlot)) {
-            if (passSlot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+            qiProtocol.notifyTimeControlRequired(this, ws, passSlot);
             return;
         }
         if (!this._drainClockBeforeMove(passSlot)) return;

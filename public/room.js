@@ -1696,9 +1696,14 @@
         if (S._prevSeatVacant === undefined) S._prevSeatVacant = null;
         if (S.katagoAvailable === undefined) S.katagoAvailable = false;
         if (S.computerSlot === undefined) S.computerSlot = null;
+        function canUseSeat(seat) {
+            return S.seatAvailability?.[seat] !== false;
+        }
+
         function syncSoloRoomState(msg) {
             const data = msg.type === 'joined' ? msg.state : msg;
             if (!data) return;
+            if (msg.type === 'joined' || data.seatAvailability) S.seatAvailability = data.seatAvailability;
             if (data.soloMode !== undefined) S.soloMode = data.soloMode;
             if (data.soloOccupied !== undefined) S.soloOccupied = !!data.soloOccupied;
             global.__qiSoloSeatState = { soloMode: S.soloMode, soloOccupied: S.soloOccupied };
@@ -2108,7 +2113,7 @@
                             if (!w || w.readyState !== WebSocket.OPEN) return;
                             const slots = ctx.getSlots();
                             if (action === 'continue-solo') {
-                                if (!S.soloMode || S.soloOccupied || S._soloResumePending) return;
+                                if (!S.soloMode || S.soloOccupied || !canUseSeat('solo') || S._soloResumePending) return;
                                 S._soloResumePending = true;
                                 btn.disabled = true;
                                 w.send(JSON.stringify({ type: 'continueSoloGame' }));
@@ -2133,26 +2138,9 @@
                                 refreshColorStatus();
                                 updateSeatOverlay();
                                 if (typeof ctx.updateTurn === 'function') ctx.updateTurn();
-                            } else if (action === 'continue-player1') {
-                                w.send(JSON.stringify({ type: 'takeSeat', color: 'player1' }));
-                                w.send(JSON.stringify({ type: 'selectColor', color: 'player1' }));
-                                S._optimisticSeat = 'player1';
-                                S._seatRetryOther = false;
-                                ctx.setMySlot('player1');
-                                slots.player1 = true;
-                                refreshColorStatus();
-                                updateSeatOverlay();
-                                if (typeof ctx.updateTurn === 'function') ctx.updateTurn();
-                            } else if (action === 'continue-player2') {
-                                w.send(JSON.stringify({ type: 'takeSeat', color: 'player2' }));
-                                w.send(JSON.stringify({ type: 'selectColor', color: 'player2' }));
-                                S._optimisticSeat = 'player2';
-                                S._seatRetryOther = false;
-                                ctx.setMySlot('player2');
-                                slots.player2 = true;
-                                refreshColorStatus();
-                                updateSeatOverlay();
-                                if (typeof ctx.updateTurn === 'function') ctx.updateTurn();
+                            } else if (action === 'continue-player1' || action === 'continue-player2') {
+                                const color = action === 'continue-player1' ? 'player1' : 'player2';
+                                if (canUseSeat(color)) w.send(JSON.stringify({ type: 'takeSeat', color }));
                             }
                         });
                     } else {
@@ -2207,15 +2195,16 @@
             const btnLocal = overlay.querySelector('[data-seat-action="local"]');
             const btnContinueSolo = overlay.querySelector('[data-seat-action="continue-solo"]');
             if (btnContinueSolo) btnContinueSolo.hidden = true;
+            const hideForPage = !!ctx.hideSeatOverlay?.();
             if (S.soloMode) {
                 [btnSit, btnCB, btnCW, btnCancel, btnComputer, btnLocal].forEach((button) => { if (button) button.hidden = true; });
-                const vacant = !mySlot && !S.soloOccupied && !S.tryPlayMode;
+                const vacant = !mySlot && !S.soloOccupied && canUseSeat('solo') && !S.tryPlayMode;
                 if (btnCancel) btnCancel.hidden = !vacant;
                 if (btnContinueSolo) {
                     btnContinueSolo.hidden = !vacant;
                     btnContinueSolo.disabled = !!S._soloResumePending;
                 }
-                setAllSeatOverlaysHidden(!vacant || S.seatOverlayLocalHide);
+                setAllSeatOverlaysHidden(!vacant || S.seatOverlayLocalHide || hideForPage);
                 refreshColorStatus();
                 updatePlayerLeftIndicators();
                 notifySeatOverlayVisibility();
@@ -2226,7 +2215,7 @@
             if (btnLocal) btnLocal.hidden = !canStartSolo;
 
             const gameOver = typeof ctx.getGameOver === 'function' && !!ctx.getGameOver();
-            const forceHide = !!(S.seatOverlayForceHide || S.tryPlayMode || (S.replayMode && !matchStarted));
+            const forceHide = !!(S.seatOverlayForceHide || hideForPage || S.tryPlayMode || (S.replayMode && !matchStarted));
             if (forceHide || S.seatOverlayLocalHide || gameOver) {
                 /* 对局已结束：不再提供续坐蒙版，进入者直接观战 */
                 setAllSeatOverlaysHidden(true);
@@ -2267,8 +2256,8 @@
                 return;
             }
 
-            const needPlayer1 = !slots.player1;
-            const needPlayer2 = !slots.player2;
+            const needPlayer1 = !slots.player1 && canUseSeat('player1');
+            const needPlayer2 = !slots.player2 && canUseSeat('player2');
             if (!needPlayer1 && !needPlayer2) {
                 setAllSeatOverlaysHidden(true);
                 refreshColorStatus();
@@ -2307,6 +2296,7 @@
                 if (state.computerSlot !== undefined) S.computerSlot = state.computerSlot;
             }
             switch (msg.type) {
+                case 'roomSeatAvailability':
                 case 'soloSeatState':
                     S._soloResumePending = false;
                     updateSeatOverlay();
@@ -2529,6 +2519,7 @@
                 return;
             }
             switch (msg.type) {
+                case 'roomSeatAvailability':
                 case 'soloSeatState':
                     S._soloResumePending = false;
                     updateSeatOverlay();
@@ -3495,7 +3486,14 @@
         const outline = resolveStoneShape(shape, color);
         if (outline === 'square') {
             const half = radius * 0.9;
-            ctx.rect(x - half, y - half, 2 * half, 2 * half);
+            const corner = half * 0.28;
+            const left = x - half, right = x + half, top = y - half, bottom = y + half;
+            ctx.moveTo(left + corner, top);
+            ctx.arcTo(right, top, right, bottom, corner);
+            ctx.arcTo(right, bottom, left, bottom, corner);
+            ctx.arcTo(left, bottom, left, top, corner);
+            ctx.arcTo(left, top, right, top, corner);
+            ctx.closePath();
             return;
         }
         if (outline === 'ring') {
@@ -3525,27 +3523,10 @@
         ctx.closePath();
     }
 
-    function bindStoneShapeSelect(defaultShape) {
-        const label = document.getElementById('showNumbersCheck')?.closest('label');
-        if (!label) return;
-        const group = document.createElement('span');
-        group.className = 'stone-shape-controls';
-        const select = document.createElement('select');
-        select.id = 'stoneShapeSelect';
-        select.className = 'board-size-select';
-        select.setAttribute('aria-label', '棋子形状');
-        select.add(new Option('圆形', 'round'));
-        select.add(new Option('方形', 'square'));
-        select.add(new Option('四瓣形', 'four-lobed'));
-        select.add(new Option('瓣环组合', 'petal-ring'));
-        currentStoneShape = defaultShape;
-        select.value = defaultShape;
-        select.addEventListener('change', () => {
-            currentStoneShape = select.value;
-            global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
-        });
-        label.before(group);
-        group.append(label, select);
+    function setStoneShape(shape) {
+        if (shape === currentStoneShape) return;
+        currentStoneShape = shape;
+        global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
     }
 
     function getStarPoints(boardSize) {
@@ -4068,13 +4049,19 @@
             ctx.clearRect(0, 0, s, s);
         },
 
-        grid(ctx, boardSize, padding, cellSize, canvasSize, strokeInvScale) {
+        grid(ctx, boardSize, padding, cellSize, canvasSize, strokeInvScale, traceGrid) {
             const cs = canvasSize != null ? canvasSize : DEFAULT_CANVAS_SIZE;
             ctx.strokeStyle = GRID_LINE_COLOR;
             let lw = 1.5;
             if (strokeInvScale != null && strokeInvScale > 0 && strokeInvScale < 1)
                 lw = Math.max(0.5, 28 / boardSize * strokeInvScale);
             ctx.lineWidth = lw;
+            if (traceGrid) {
+                ctx.beginPath();
+                traceGrid(ctx);
+                ctx.stroke();
+                return;
+            }
             for (let i = 0; i < boardSize; i++) {
                 ctx.beginPath();
                 ctx.moveTo(padding + i * cellSize, padding);
@@ -4366,11 +4353,9 @@
                     ctx.fillStyle = ['#222', '#fff', '#aa2620', '#2a4baf'][cellVal - 1];
                     ctx.fill();
                 } else if (cellVal === -1 && RT) {
-                    if (holeStyle === 'void' && RT.drawVoidHole)
-                        RT.drawVoidHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
-                    else if (holeStyle === 'hole' && RT.drawPitHole)
+                    if (holeStyle === 'hole' && RT.drawPitHole)
                         RT.drawPitHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize, () => true);
-                    else if (RT.drawRedBlockHole)
+                    else if (holeStyle !== 'void' && RT.drawRedBlockHole)
                         RT.drawRedBlockHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
                 } else if (cellVal === -2 && RT && RT.drawBridge) {
                     RT.drawBridge(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
@@ -4697,11 +4682,11 @@
     }
 
     /** 标准方格盘的透明底层：只有几何、视角或物理分辨率改变时才重新画格线和坐标。 */
-    function drawSquareBoardBase(ctx, boardSize, padding, cellSize, canvasSize, z, vcx, vcy) {
+    function drawSquareBoardBase(ctx, boardSize, padding, cellSize, canvasSize, z, vcx, vcy, grid) {
         const cs = canvasSize || DEFAULT_CANVAS_SIZE;
         const transform = ctx.getTransform();
         const key = 'square-grid|' + [boardSize, padding, cellSize, cs, ctx.canvas.width, ctx.canvas.height,
-            transform.a, transform.b, transform.c, transform.d, transform.e, transform.f, z, vcx, vcy].join('|');
+            transform.a, transform.b, transform.c, transform.d, transform.e, transform.f, z, vcx, vcy, grid?.key].join('|');
         const layer = cachedBoardCanvas(key, (ownerDocument) => {
             const canvas = ownerDocument.createElement('canvas');
             canvas.width = ctx.canvas.width; canvas.height = ctx.canvas.height;
@@ -4710,7 +4695,7 @@
             if (z > 1) {
                 base.translate(cs / 2, cs / 2); base.scale(z, z); base.translate(-vcx, -vcy);
             }
-            draw.grid(base, boardSize, padding, cellSize, cs, z > 1 ? 1 / z : undefined);
+            draw.grid(base, boardSize, padding, cellSize, cs, z > 1 ? 1 / z : undefined, grid?.trace);
             draw.starPoints(base, boardSize, padding, cellSize);
             draw.coordLabels(base, boardSize, padding, cellSize);
             return canvas;
@@ -5125,7 +5110,7 @@
     const QiSquareWeiqiCanvas = {
         DEFAULT_CANVAS_SIZE,
         GRID_LINE_COLOR,
-        bindStoneShapeSelect,
+        setStoneShape,
         traceStoneOutline,
         stoneHighlightOffset,
         stoneShadeStrength,
@@ -5300,6 +5285,7 @@
      *   tryPlaceStone?: (boardBefore: number[][], row: number, col: number, playerVal: number) => number[][]|null,
      *   enforceTryPlaySuperko?: boolean,
      *   drawBoard?: () => void,
+     *   getBoardGrid?: () => { key: string, trace: (ctx: CanvasRenderingContext2D) => void }|undefined,
      *   afterDrawBoard?: () => void,
      *   syncState?: (state: any) => void,
      *   setReplayStep?: (step: number) => void,
@@ -5350,6 +5336,16 @@
         const key = String(tool);
         if (Object.prototype.hasOwnProperty.call(valueMap, key)) return valueMap[key];
         return 0;
+    }
+
+    function drawEditPiecePreview(ctx, ps, drawPiece) {
+        if (!ps.editModeEnabled || !ps.isHoverValid || ps.hoverRow < 0 || ps.hoverCol < 0) return;
+        const piece = resolveEditToolCellValue(ps.editTool, ps.editToolValueMap || DEFAULT_EDIT_CELL_BY_TOOL);
+        if (!piece) return;
+        ctx.save();
+        ctx.globalAlpha *= 0.45;
+        try { drawPiece(piece, ps.hoverRow, ps.hoverCol); }
+        finally { ctx.restore(); }
     }
 
     /** 统计棋盘上黑白子数量（支持二维 / 一维 flat） */
@@ -5829,7 +5825,7 @@
             const cellSize = ps.CELL_SIZE;
             const { z, vcx, vcy } = getBoardViewTransform();
             d.clear(dom.ctx, cs);
-            C().drawSquareBoardBase(dom.ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, cs, z, vcx, vcy);
+            C().drawSquareBoardBase(dom.ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, cs, z, vcx, vcy, opts.getBoardGrid?.());
             const useView = z > 1;
             const invZ = useView ? 1 / z : 1;
             if (useView) {
@@ -6909,7 +6905,7 @@
 
     /**
      * 非 Runtime.create 的棋种：安装空/黑/白编辑 UI 与按住拖动。
-     * opts: { ps, canvas, pickAtClient(clientX,clientY)->{row,col}|{index}|null,
+     * opts: { ps, canvas 或 canvases, pickAtClient(clientX,clientY,canvas)->{row,col}|{index}|null,
      *   drawBoard, deepCopyBoard?, emptyBoard?, isEditableCell?(row,col)|isEditableIndex?(i),
      *   mode:'grid2d'|'flat', getBoard(), setBoard(b), sendBoard(b) }
      */
@@ -6944,8 +6940,8 @@
 
     function installBoardEditUI(opts) {
         const ps = opts.ps;
-        const canvas = opts.canvas;
-        if (!ps || !canvas) return null;
+        const canvases = opts.canvases || [opts.canvas];
+        if (!ps || !canvases[0]) return null;
         if (ps.editModeEnabled === undefined) ps.editModeEnabled = false;
         if (ps.editTool === undefined) ps.editTool = 'empty';
         if (ps.gameStarted === undefined) ps.gameStarted = false;
@@ -6959,6 +6955,7 @@
         });
         const mode = opts.mode || 'grid2d';
         const toolValueMap = buildEditToolValueMap(opts);
+        ps.editToolValueMap = toolValueMap;
         const syncLiveOpening = !!opts.syncLiveOpening;
         const editEdges = opts.editEdges;
         let edgesBeforeEdit = null;
@@ -6992,6 +6989,15 @@
                 }
             }
             return n;
+        }
+
+        function clearEditHover() {
+            const hadHover = !!ps.hoverEditEdge || ps.hoverRow >= 0 || ps.isHoverValid;
+            ps.hoverEditEdge = null;
+            ps.hoverRow = -1;
+            ps.hoverCol = -1;
+            ps.isHoverValid = false;
+            return hadHover;
         }
 
         function updateEditModeUI() {
@@ -7028,6 +7034,7 @@
                 ps._suppressEditCheckboxChange = false;
                 if (editToolSelect) editToolSelect.classList.add('hidden');
                 if (clearBoardBtn) clearBoardBtn.classList.add('hidden');
+                opts.onEditModeChange?.(false);
             }
         }
 
@@ -7177,6 +7184,7 @@
             editModeCheckbox.addEventListener('change', () => {
                 if (ps._suppressEditCheckboxChange) return;
                 const on = !!editModeCheckbox.checked;
+                const hadHover = clearEditHover();
                 if (on) {
                     ps.editModeEnabled = true;
                     edgesBeforeEdit = editEdges ? editEdges.read() : null;
@@ -7188,7 +7196,6 @@
                     if (clearBoardBtn) clearBoardBtn.classList.remove('hidden');
                 } else {
                     // 关闭编辑 = 编辑完成 → 强制提交当前棋盘（即使 dirty 标记丢失）
-                    ps.hoverEditEdge = null;
                     commitEditToServer(true);
                     edgeDraft = null;
                     edgesBeforeEdit = null;
@@ -7196,6 +7203,8 @@
                     if (editToolSelect) editToolSelect.classList.add('hidden');
                     if (clearBoardBtn) clearBoardBtn.classList.add('hidden');
                 }
+                opts.onEditModeChange?.(on);
+                if (hadHover) opts.drawBoard?.();
             });
         }
         if (editToolSelect) {
@@ -7206,60 +7215,6 @@
                 if (typeof opts.drawBoard === 'function') opts.drawBoard();
             });
         }
-        // 编辑中未入座/非己方回合时，公共 hoverPreview 也要能画：同步 hover 坐标并重绘
-        canvas.addEventListener('mousemove', (e) => {
-            if (!ps.editModeEnabled) return;
-            if (ps.editEdgeTool) {
-                const edge = e.buttons ? null : opts.pickEdgeAtClient(e.clientX, e.clientY);
-                const previous = ps.hoverEditEdge || null;
-                if (edge ? edge.every((part, i) => part === previous?.[i]) : !previous) return;
-                ps.hoverEditEdge = edge;
-                opts.drawBoard();
-                return;
-            }
-            if (typeof opts.pickAtClient !== 'function') return;
-            const hit = opts.pickAtClient(e.clientX, e.clientY);
-            if (!hit) {
-                if (ps.hoverRow >= 0 || ps.isHoverValid) {
-                    ps.hoverRow = -1;
-                    ps.hoverCol = -1;
-                    ps.isHoverValid = false;
-                    if (typeof opts.drawBoard === 'function') opts.drawBoard();
-                }
-                return;
-            }
-            if (mode === 'flat') {
-                const i = hit.index != null ? hit.index : hit.v;
-                if (i == null || i < 0) return;
-                if (opts.isEditableIndex && !opts.isEditableIndex(i)) return;
-                // flat 棋盘用 hoverRow 存 index，供自绘插件使用；方格盘仍用 row/col
-                if (ps.hoverRow !== i || !ps.isHoverValid) {
-                    ps.hoverRow = i;
-                    ps.hoverCol = 0;
-                    ps.isHoverValid = true;
-                    if (typeof opts.drawBoard === 'function') opts.drawBoard();
-                }
-                return;
-            }
-            const { row, col } = hit;
-            if (row == null || col == null || row < 0 || col < 0) return;
-            if (opts.isEditableCell && !opts.isEditableCell(row, col)) return;
-            if (ps.hoverRow !== row || ps.hoverCol !== col || !ps.isHoverValid) {
-                ps.hoverRow = row;
-                ps.hoverCol = col;
-                ps.isHoverValid = true;
-                if (typeof opts.drawBoard === 'function') opts.drawBoard();
-            }
-        });
-        canvas.addEventListener('mouseleave', () => {
-            if (!ps.editModeEnabled) return;
-            if (!ps.hoverEditEdge && ps.hoverRow < 0 && !ps.isHoverValid) return;
-            ps.hoverEditEdge = null;
-            ps.hoverRow = -1;
-            ps.hoverCol = -1;
-            ps.isHoverValid = false;
-            if (typeof opts.drawBoard === 'function') opts.drawBoard();
-        });
         if (clearBoardBtn) {
             clearBoardBtn.addEventListener('click', () => {
                 if (editEdges && ps.editModeEnabled) {
@@ -7312,6 +7267,11 @@
                     edgeDraft = null;
                 }
                 writeBoard(restore);
+                if (opts.onCancelEdit) {
+                    api.clearEditModeUi();
+                    opts.onCancelEdit();
+                    return;
+                }
                 ps._editLocalBoard = deepCopy(restore);
                 syncOpeningCaches(restore);
                 if (typeof opts.drawBoard === 'function') opts.drawBoard();
@@ -7320,12 +7280,12 @@
             });
         }
 
-        function editSamples(samples, visited, erase) {
+        function editSamples(canvas, samples, visited, erase) {
             if (!erase && ps.editEdgeTool) {
                 const current = editEdges.read();
                 let next = current;
                 for (const [x, y] of samples) {
-                    const edge = opts.pickEdgeAtClient(x, y);
+                    const edge = opts.pickEdgeAtClient(x, y, canvas);
                     if (!edge) continue;
                     const key = edge.join(',');
                     if (visited.has(key)) continue;
@@ -7349,7 +7309,7 @@
             let next = board;
             const v = erase ? toolValueMap.empty : toolValue();
             for (const [x, y] of samples) {
-                const hit = opts.pickAtClient(x, y);
+                const hit = opts.pickAtClient(x, y, canvas);
                 if (!hit) continue;
                 if (mode === 'flat') {
                     const i = hit.index ?? hit.v;
@@ -7372,15 +7332,49 @@
             }
         }
 
-        bindBoardEditDrag(canvas, {
-            isEditing: () => ps.editModeEnabled,
-            sampleSpacing(rect) {
-                const board = currentBoard();
-                const size = ps.BOARD_SIZE || ps.boardSize || Math.max(board.length, board[0]?.length || 0);
-                return Math.max(0.5, Math.min(4, Math.min(rect.width, rect.height) / (5 * size * (ps.viewZoom || 1))));
-            },
-            apply: editSamples
-        });
+        for (const canvas of canvases) {
+            // 编辑中未入座/非己方回合时，公共 hoverPreview 也要能画：同步 hover 坐标并重绘
+            canvas.addEventListener('mousemove', (e) => {
+                if (!ps.editModeEnabled) return;
+                if (ps.editEdgeTool) {
+                    const edge = e.buttons ? null : opts.pickEdgeAtClient(e.clientX, e.clientY, canvas);
+                    const previous = ps.hoverEditEdge || null;
+                    if (edge ? edge.every((part, i) => part === previous?.[i]) : !previous) return;
+                    ps.hoverEditEdge = edge;
+                    opts.drawBoard();
+                    return;
+                }
+                if (typeof opts.pickAtClient !== 'function') return;
+                const hit = opts.pickAtClient(e.clientX, e.clientY, canvas);
+                const row = mode === 'flat' ? (hit?.index ?? hit?.v) : hit?.row;
+                const col = mode === 'flat' ? 0 : hit?.col;
+                const hasPoint = Number.isInteger(row) && row >= 0 && Number.isInteger(col) && col >= 0;
+                const editable = hasPoint && (mode === 'flat'
+                    ? !opts.isEditableIndex || opts.isEditableIndex(row)
+                    : !opts.isEditableCell || opts.isEditableCell(row, col));
+                if (!editable) {
+                    if (clearEditHover()) opts.drawBoard?.();
+                    return;
+                }
+                if (ps.hoverRow === row && ps.hoverCol === col && ps.isHoverValid) return;
+                ps.hoverRow = row;
+                ps.hoverCol = col;
+                ps.isHoverValid = true;
+                opts.drawBoard?.();
+            });
+            canvas.addEventListener('mouseleave', () => {
+                if (ps.editModeEnabled && clearEditHover()) opts.drawBoard?.();
+            });
+            bindBoardEditDrag(canvas, {
+                isEditing: () => ps.editModeEnabled,
+                sampleSpacing(rect) {
+                    const board = currentBoard();
+                    const size = ps.BOARD_SIZE || ps.boardSize || Math.max(board.length, board[0]?.length || 0);
+                    return Math.max(0.5, Math.min(4, Math.min(rect.width, rect.height) / (5 * size * (ps.viewZoom || 1))));
+                },
+                apply: (samples, visited, erase) => editSamples(canvas, samples, visited, erase)
+            });
+        }
 
         const api = {
             updateEditModeUI,
@@ -7396,7 +7390,7 @@
             clearEditModeUi() {
                 // 强制退出不提交（新局等）
                 ps.editModeEnabled = false;
-                ps.hoverEditEdge = null;
+                clearEditHover();
                 edgeDraft = null;
                 edgesBeforeEdit = null;
                 ps.editDirty = false;
@@ -7410,6 +7404,7 @@
                 ps._suppressEditCheckboxChange = false;
                 if (editToolSelect) editToolSelect.classList.add('hidden');
                 if (clearBoardBtn) clearBoardBtn.classList.add('hidden');
+                opts.onEditModeChange?.(false);
             },
             toolValueMap
         };
@@ -8242,7 +8237,7 @@ function bensonCoreGraph(opts) {
         ctx.fillRect(innerLeft, innerTop, innerWidth, innerHeight);
 
         const shadowWidth = Math.max(4, cellSize * 0.2);
-        if (!isHole(row - 1, col)) {
+        if (!isHole(row + 1, col)) {
             const shadowTop = padding + Math.max(boardSize - 1 - row - 0.5, 0) * cellSize;
             const gradTop = ctx.createLinearGradient(innerLeft, shadowTop, innerLeft, shadowTop + shadowWidth);
             gradTop.addColorStop(0, 'rgba(0,0,0,0.45)');
@@ -8303,26 +8298,6 @@ function bensonCoreGraph(opts) {
         ctx.arc(highlightX, highlightY, radius, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.restore();
-    }
-
-    function drawVoidHole(row, col, ctx, padding, cellSize, boardSize)
-    {
-        const strip = Math.max(4, cellSize * 0.3);
-        const halfStrip = strip / 2;
-        ctx.fillStyle = '#deb887';
-
-        const x = padding + col * cellSize;
-        const y = padding + (boardSize - 1 - row) * cellSize;
-        // 上下相邻格(行号相邻即相邻,方向语义无关)
-        if (row > 0)
-            ctx.fillRect(x - halfStrip, y + halfStrip, strip, cellSize - 1);
-        if (row < boardSize - 1)
-            ctx.fillRect(x - halfStrip, 1 + padding + (boardSize - 1 - row - 1) * cellSize, strip, cellSize - 1);
-        if (col > 0)
-            ctx.fillRect(1 + padding + (col - 1) * cellSize, y - halfStrip, cellSize - 1, strip);
-        if (col < boardSize - 1)
-            ctx.fillRect(x, y - halfStrip, cellSize - 1, strip);
         ctx.restore();
     }
 
@@ -9244,6 +9219,7 @@ function bensonCoreGraph(opts) {
         applyInitialPositionCompact,
         bindBoardEditDrag,
         installBoardEditUI,
+        drawEditPiecePreview,
         DEFAULT_EDIT_CELL_BY_TOOL,
         buildEditToolValueMap,
         resolveEditToolCellValue,
@@ -9254,7 +9230,6 @@ function bensonCoreGraph(opts) {
         pickRichestBoard,
         drawPitHole,
         drawRedBlockHole,
-        drawVoidHole,
         drawBridge,
         drawNeutralStone,
         drawMine,
@@ -9274,6 +9249,219 @@ function bensonCoreGraph(opts) {
         buildSquareDiagonalFourReplaySnapshotsFromMoves,
     };
 })(typeof window !== 'undefined' ? window : global);
+
+/* 偏好按账号同步；访客的样式存在当前浏览器。 */
+(function () {
+    const guestKey = 'qiRoomPreferences';
+    const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring']);
+    const holeStyles = new Set(['block', 'hole', 'void']);
+    const storageKey = id => id === null ? guestKey : guestKey + ':' + id;
+    let gameType, gameTitle, subGameId, supportsStoneShape, ui;
+    let displayedHoleStyle = 'block';
+    let autoSingleCaptureEnabled = false;
+    let active = readProfile(null);
+    const profiles = new Map([[null, active]]);
+
+    function readProfile(id) {
+        let values = {}, changes = [];
+        try {
+            const saved = JSON.parse(localStorage.getItem(storageKey(id))) || {};
+            ({ values = {}, changes = [] } = saved);
+            if (id === null && !Object.hasOwn(values, 'holeStyle')) {
+                const oldStyle = localStorage.getItem('holeWeiqiDisplayStyle_hole-weiqi');
+                if (holeStyles.has(oldStyle)) values.holeStyle = oldStyle;
+            }
+        } catch (_) { /* 浏览器存储不可用时使用页面内的偏好 */ }
+        return { id, values, pending: new Map(changes), loaded: id === null };
+    }
+
+    function cache(profile) {
+        try {
+            localStorage.setItem(storageKey(profile.id), JSON.stringify({
+                values: profile.values, changes: [...profile.pending]
+            }));
+            return true;
+        } catch (_) { return false; }
+    }
+
+    function applyChange(values, { setting, game, value }) {
+        let target = values, key = setting;
+        if (setting === 'gameStoneShape') {
+            target = values.stoneShapeByGame ??= {};
+            key = game;
+        }
+        if (value === null) delete target[key];
+        else target[key] = value;
+    }
+
+    function acceptServerValues(profile, values) {
+        profile.values = values;
+        for (const change of profile.pending.values()) applyChange(values, change);
+        cache(profile);
+        if (profile === active) render();
+    }
+
+    function showStatus(message = '') {
+        if (!ui) return;
+        ui.status.hidden = !message;
+        ui.status.textContent = message;
+    }
+
+    async function loadOrSave(profile) {
+        if (profile.id === null || profile.syncing) return;
+        profile.syncing = true;
+        try {
+            if (!profile.loaded) {
+                const response = await fetch('/qi/auth/preferences', { cache: 'no-store' });
+                if (!response.ok) throw new Error('preferences read failed');
+                const data = await response.json();
+                if (String(data.userId) !== profile.id) return;
+                profile.loaded = true;
+                acceptServerValues(profile, data.preferences);
+            }
+            while (profile === active && profile.pending.size) {
+                const [key, change] = profile.pending.entries().next().value;
+                const response = await fetch('/qi/auth/preferences', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...change, accountId: profile.id })
+                });
+                if (!response.ok) throw new Error('preferences write failed');
+                const data = await response.json();
+                if (profile.pending.get(key) === change) profile.pending.delete(key);
+                acceptServerValues(profile, data.preferences);
+            }
+            if (profile === active) showStatus();
+        } catch (_) {
+            if (profile === active) showStatus(cache(profile)
+                ? '暂时无法同步账号偏好，当前浏览器仍可使用。'
+                : '暂时无法保存账号偏好。');
+        } finally { profile.syncing = false; }
+    }
+
+    function accountChanged() {
+        const id = window.qiAccountUserId == null ? null : String(window.qiAccountUserId);
+        if (!profiles.has(id)) profiles.set(id, readProfile(id));
+        active = profiles.get(id);
+        showStatus();
+        render();
+        void loadOrSave(active);
+    }
+
+    function update(setting, value, game) {
+        const change = { setting, value, ...(game ? { game } : {}) };
+        applyChange(active.values, change);
+        if (active.id !== null) active.pending.set(game || setting, change);
+        if (!cache(active) && active.id === null) showStatus('当前浏览器无法保存偏好。');
+        render();
+        void loadOrSave(active);
+    }
+
+    function render() {
+        const values = active.values;
+        const generalShape = stoneShapes.has(values.stoneShape) ? values.stoneShape : 'round';
+        const directed = gameType === 'directed-weiqi';
+        const byGame = values.stoneShapeByGame || {};
+        const gameShape = Object.hasOwn(byGame, subGameId) && stoneShapes.has(byGame[subGameId]) ? byGame[subGameId] : '';
+        const effectiveShape = gameShape || (directed ? 'four-lobed' : generalShape);
+        if (supportsStoneShape) window.QiSquareWeiqiCanvas.setStoneShape(effectiveShape);
+        const holeStyle = holeStyles.has(values.holeStyle) ? values.holeStyle : 'block';
+        if (displayedHoleStyle !== holeStyle) {
+            displayedHoleStyle = holeStyle;
+            window.dispatchEvent(new Event('qiHoleAppearanceChanged'));
+        }
+        // 自动落子会改变对局，须等到当前身份和对应偏好都已确认。
+        const greedyReady = gameType === 'greedy-weiqi' && !window.__qiTsumego
+            && window.qiAccountUserId !== undefined && active.loaded;
+        const autoSingleCapture = greedyReady && values.greedyAutoSingleCapture === true;
+        if (autoSingleCaptureEnabled !== autoSingleCapture) {
+            autoSingleCaptureEnabled = autoSingleCapture;
+            window.dispatchEvent(new Event('qiGreedyAutoSingleCaptureChanged'));
+        }
+        if (!ui) return;
+        if (ui.greedyAutoSingle) {
+            ui.greedyAutoSingle.checked = values.greedyAutoSingleCapture === true;
+            ui.greedyAutoSingle.disabled = !greedyReady;
+        }
+        ui.hole.value = holeStyle;
+        ui.general.value = generalShape;
+        ui.game.value = directed ? effectiveShape : gameShape;
+        ui.game.disabled = !supportsStoneShape;
+        ui.game.title = supportsStoneShape ? '' : '此棋类不支持切换';
+        const name = window.QiGameCatalog?.getGameName(subGameId);
+        ui.gameTab.textContent = name && name !== subGameId ? name : gameTitle;
+    }
+
+    function bindDialog(button) {
+        const dialog = document.getElementById('roomPreferencesDialog');
+        const tabs = [...dialog.querySelectorAll('[role="tab"]')];
+        const panels = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')));
+        ui = {
+            gameTab: tabs[1],
+            hole: document.getElementById('holeStyleSelect'),
+            general: document.getElementById('roomGeneralStoneShapeSelect'),
+            game: document.getElementById('roomGameStoneShapeSelect'),
+            greedyAutoSingle: document.getElementById('greedyAutoSingleCaptureCheckbox'),
+            status: document.getElementById('roomPreferencesStatus')
+        };
+        function selectTab(index) {
+            tabs.forEach((tab, i) => {
+                const selected = index === i;
+                tab.setAttribute('aria-selected', String(selected));
+                tab.tabIndex = selected ? 0 : -1;
+                panels[i].hidden = !selected;
+            });
+            tabs[index].focus();
+        }
+        tabs.forEach((tab, i) => {
+            tab.onclick = () => selectTab(i);
+            tab.onkeydown = event => {
+                const indices = { ArrowLeft: 1 - i, ArrowRight: 1 - i, Home: 0, End: 1 };
+                if (!Object.hasOwn(indices, event.key)) return;
+                const index = indices[event.key];
+                event.preventDefault();
+                selectTab(index);
+            };
+        });
+        ui.hole.onchange = () => update('holeStyle', ui.hole.value);
+        if (gameType === 'directed-weiqi') ui.game.options[0].remove();
+        ui.general.onchange = () => update('stoneShape', ui.general.value);
+        ui.game.onchange = () => update('gameStoneShape', ui.game.value || null, subGameId);
+        if (ui.greedyAutoSingle) {
+            document.getElementById('roomGreedyPreferences').hidden = gameType !== 'greedy-weiqi';
+            ui.greedyAutoSingle.onchange = () => update('greedyAutoSingleCapture', ui.greedyAutoSingle.checked);
+        }
+        button.onclick = () => {
+            dialog.showModal();
+            selectTab(0);
+            void loadOrSave(active);
+        };
+        button.hidden = false;
+    }
+
+    window.QiRoomPreferences = {
+        getHoleStyle: () => displayedHoleStyle,
+        getGreedyAutoSingleCapture: () => autoSingleCaptureEnabled,
+        init(game, title, stone) {
+            gameType = subGameId = game;
+            gameTitle = title;
+            supportsStoneShape = stone;
+            const button = document.getElementById('roomPreferencesBtn');
+            if (!button || window.__qiTsumego) {
+                render();
+                return;
+            }
+            bindDialog(button);
+            window.addEventListener('qiRoomSubGameChanged', event => {
+                subGameId = event.detail;
+                render();
+            });
+            window.addEventListener('qiAccountChanged', accountChanged);
+            window.addEventListener('online', () => void loadOrSave(active));
+            accountChanged();
+        }
+    };
+})();
 
 /* ========== 5. 房间壳 boot ========== */
 (function () {
@@ -9384,7 +9572,7 @@ function bensonCoreGraph(opts) {
         } else if (tool.value === 'neutral') {
             R.drawNeutralStone(1, 1, ctx, pad, cell, 3);
         } else if (tool.value === 'hole') {
-            const style = config.features.holeStyle ? document.getElementById('styleSelect')?.value : 'block';
+            const style = config.features.holeStyle ? window.QiRoomPreferences.getHoleStyle() : 'block';
             if (style === 'hole') R.drawPitHole(1, 1, ctx, pad, cell, 3, (r, c) => r === 1 && c === 1);
             else if (style === 'void') {
                 // 显示洞四周剩下的格线，中心保留木色。
@@ -9490,7 +9678,10 @@ function bensonCoreGraph(opts) {
             renderCurrent();
             if (!panel.classList.contains('hidden')) renderItems();
         });
-        document.getElementById('styleSelect')?.addEventListener('change', renderCurrent);
+        window.addEventListener('qiHoleAppearanceChanged', () => {
+            renderCurrent();
+            if (!panel.classList.contains('hidden')) renderItems();
+        });
     }
 
     function fillEditToolSelect(select, config) {
@@ -9502,6 +9693,38 @@ function bensonCoreGraph(opts) {
         ];
         select.replaceChildren(...tools.map(t => new Option(t.label, t.value)));
         createEditToolPicker(select, tools, config);
+    }
+
+    function bindMobileColorStatus(status) {
+        if (!status) return;
+        const sides = { 黑: 'black', 白: 'white', 红: 'red', 蓝: 'blue', 绿: 'green' };
+        const update = () => {
+            const label = status.textContent.trim();
+            const role = label.includes('重连') ? 'reconnecting'
+                : label.startsWith('本地对战') ? 'local'
+                : /^(观战|未选择阵营)$/.test(label) ? 'spectator' : 'player';
+            const side = role === 'player' && sides[label.match(/[黑白红蓝绿]/)?.[0]];
+            status.title = label;
+            status.dataset.mobileRole = role;
+            if (side) status.dataset.mobileSide = side;
+            else delete status.dataset.mobileSide;
+        };
+        update();
+        // 棋类插件继续更新原来的状态文字，手机端图标跟随文字变化。
+        new MutationObserver(update).observe(status, { childList: true, characterData: true, subtree: true });
+    }
+
+    function bindResponsiveEditActions(editControls) {
+        const actions = editControls?.querySelector('.room-edit-actions');
+        const rightButtons = editControls?.closest('.room-top-panel')?.querySelector('.right-buttons');
+        if (!actions || !rightButtons) return;
+        const mobile = window.matchMedia('(max-width: 700px)');
+        const positionActions = () => {
+            if (mobile.matches) rightButtons.before(actions);
+            else editControls.appendChild(actions);
+        };
+        mobile.addEventListener('change', positionActions);
+        positionActions();
     }
 
     function applyShellChrome(config, gameType) {
@@ -9532,15 +9755,12 @@ function bensonCoreGraph(opts) {
         const category = window.QiGameCatalog?.games.find(game => game.id === gameType)?.category;
         const stoneCategories = ['围棋/占地', '五子棋/成型', '不围棋/封锁', '结子棋/成型', '贯棋/连接', '国际跳棋/全歼'];
         const hasStoneShape = stoneCategories.includes(category) || ['halma', 'salta', 'quoridor'].includes(gameType);
-        if (hasStoneShape && gameType !== 'nogrid-weiqi' && gameType !== 'coin-weiqi') {
-            window.QiSquareWeiqiCanvas.bindStoneShapeSelect(gameType === 'directed-weiqi' ? 'four-lobed' : 'round');
-        }
+        window.QiRoomPreferences.init(gameType, config.title,
+            hasStoneShape && gameType !== 'nogrid-weiqi' && gameType !== 'coin-weiqi');
         if (features.editBoard) {
             fillEditToolSelect(document.getElementById('editToolSelect'), config);
+            bindResponsiveEditActions(edit);
         }
-
-        const styleSelect = document.getElementById('styleSelect');
-        if (styleSelect) styleSelect.hidden = !features.holeStyle;
 
         const setHidden = (id, on) => {
             const el = document.getElementById(id);
@@ -9758,6 +9978,7 @@ function bensonCoreGraph(opts) {
 
         const roomPassword = sessionStorage.getItem('roomPassword_' + room.roomId) || null;
         applyShellChrome(config, room.gameType);
+        bindMobileColorStatus(document.getElementById('colorStatus'));
 
         if (config.features && config.features.xiangqi) {
             // 染色象棋 / 国际象棋等：规则内联在插件内，不加载通用象棋规则
@@ -9804,7 +10025,7 @@ function bensonCoreGraph(opts) {
         // 壳层统一绑定标记折叠，避免部分棋种插件未初始化导致 expand 无效
         ensureBoardMarkFoldControls();
 
-        // 聊天预设不阻塞棋盘首屏：下一帧再拉 CSV / 绑 UI
+        // 聊天 UI 延至下一帧绑定。
         requestAnimationFrame(() => {
             if (!window.__qiTsumego) try { RoomChat.init(); } catch (e) { console.warn('RoomChat.init failed', e); }
         });
@@ -9846,7 +10067,7 @@ function bensonCoreGraph(opts) {
         }
     }
 
-    /** 房间预设聊天（消息表见根目录 chat-messages.csv） */
+    /** 房间预设聊天：服务端按当前座位发送可选文案。 */
     const RoomChat = (function () {
         let socket = null;
         let getWs = null;
@@ -9909,6 +10130,8 @@ function bensonCoreGraph(opts) {
         function fillSelect() {
             const sel = document.getElementById('roomChatSelect');
             if (!sel) return;
+            const btn = document.getElementById('roomChatSendBtn');
+            if (btn) btn.disabled = presets.length === 0;
             sel.innerHTML = '';
             if (!presets.length) {
                 sel.disabled = true;
@@ -9927,38 +10150,12 @@ function bensonCoreGraph(opts) {
             clearSelection();
         }
 
-        function parseCsv(text) {
-            const list = [];
-            const lines = String(text || '').split(/\r?\n/);
-            for (const raw of lines) {
-                const line = raw.trim();
-                if (!line || line.startsWith('#')) continue;
-                const comma = line.indexOf(',');
-                if (comma <= 0) continue;
-                const id = line.slice(0, comma).trim();
-                const content = line.slice(comma + 1).trim();
-                if (!id || !content) continue;
-                list.push({ id, content });
-            }
-            return list;
-        }
-
-        async function loadPresets() {
-            try {
-                const res = await fetch('/qi/chat-messages.csv');
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                presets = parseCsv(await res.text());
-            } catch (e) {
-                console.warn('加载聊天预设失败', e);
-                presets = [];
-            }
-            fillSelect();
-        }
-
         function hookSocket(ws) {
             if (!ws || ws.__roomChatHooked) return;
             ws.__roomChatHooked = true;
+            ws.addEventListener('close', () => { if (socket === ws) setSocket(null); });
             ws.addEventListener('message', (e) => {
+                if (socket && socket !== ws) return;
                 let msg;
                 try {
                     msg = JSON.parse(e.data);
@@ -9966,10 +10163,7 @@ function bensonCoreGraph(opts) {
                     return;
                 }
                 if (!msg || typeof msg !== 'object') return;
-                if (msg.type === 'chat' || msg.type === 'chatHistory' || msg.type === 'chatError') {
-                    consumeIncoming(msg);
-                    if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-                }
+                if (consumeIncoming(msg)) e.stopImmediatePropagation?.();
             }, true);
         }
 
@@ -10023,6 +10217,11 @@ function bensonCoreGraph(opts) {
 
         function consumeIncoming(msg) {
             if (!msg || typeof msg !== 'object') return false;
+            if (msg.type === 'chatPresets') {
+                presets = Array.isArray(msg.presets) ? msg.presets : [];
+                if (ready) fillSelect();
+                return true;
+            }
             if (msg.type === 'chat') {
                 appendEntry(msg);
                 return true;
@@ -10050,7 +10249,10 @@ function bensonCoreGraph(opts) {
         }
 
         function setSocket(ws) {
-            socket = ws || null;
+            if (socket === ws) return;
+            socket = ws;
+            presets = [];
+            if (ready) fillSelect();
             hookSocket(socket);
         }
 
@@ -10095,7 +10297,7 @@ function bensonCoreGraph(opts) {
                     }
                 });
             }
-            loadPresets();
+            fillSelect();
         }
 
         return {

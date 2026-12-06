@@ -23,6 +23,13 @@ const recordTree = require('./qi-record-tree');
 const accounts = require('./qi-accounts');
 const matchRecords = require('./qi-match-records');
 
+const RESERVED_SEAT_MESSAGE = '该座位为原账号保留，请使用原账号登入后继续对局。';
+const RESERVED_MATCH_MESSAGE = '当前对局有为原账号保留的座位，请等待原玩家回来。';
+const RESERVED_MATCH_MUTATIONS = new Set([
+    'requestNewGame', 'newGameResponse', 'resetRoom', 'importRecord', 'setCustomRules',
+    'undoResponse', 'drawResponse', 'endResponse', 'scoreResponse'
+]);
+
 const Express = express();
 Express.set("trust proxy", "127.0.0.1");
 const PORT = 3100;
@@ -41,7 +48,10 @@ accounts.mount(Express);
 
 const rooms = {};
 
-const CHAT_MESSAGES_PATH = path.join(__dirname, 'chat-messages.csv');
+const CHAT_MESSAGES_PATHS = {
+    player: path.join(__dirname, 'chat-messages.csv'),
+    observer: path.join(__dirname, 'chat-spectator-messages.csv')
+};
 const CHAT_LOG_LIMIT = 80;
 
 function parseChatMessagesCsv(text) {
@@ -60,17 +70,15 @@ function parseChatMessagesCsv(text) {
     return map;
 }
 
-function loadChatMessages() {
+function loadChatMessages(role) {
+    const file = CHAT_MESSAGES_PATHS[role];
     try {
-        if (!fs.existsSync(CHAT_MESSAGES_PATH)) return new Map();
-        return parseChatMessagesCsv(fs.readFileSync(CHAT_MESSAGES_PATH, 'utf8'));
-    } catch (e) {
-        console.error('加载 chat-messages.csv 失败', e);
+        return parseChatMessagesCsv(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+        if (error.code !== 'ENOENT') console.error('加载聊天预设失败', error);
         return new Map();
     }
 }
-
-let chatMessages = loadChatMessages();
 
 function usesRoomShell(gameId) {
     const game = gameCatalog.games.find(entry => entry.id === gameId);
@@ -131,6 +139,7 @@ function detachClientFromRoom(ws) {
         ws._qiLocalPlay.disconnect(ws);
         return;
     }
+    room.reserveSeat(ws);
     try {
         if (room.gameLogic && typeof room.gameLogic.onPlayerLeave === 'function') {
             room.gameLogic.onPlayerLeave(ws);
@@ -159,9 +168,25 @@ class BaseGameRoom
         this.maxPlayers = maxPlayers;
         this.players = new Map();
         this.slotOccupancy = new Map();
+        this.reservedSeats = new Map();
         this.observers = new Set();
         this.gameLogic = null;
         this.destroyTimer = null;
+    }
+
+    getChatRole(client) {
+        const seated = this.players.has(client) || this.localPlay?.client === client
+            || (Array.isArray(this.gameLogic?.seats) && this.gameLogic.seats.includes(client));
+        return seated ? 'player' : 'observer';
+    }
+
+    syncChatPresets(client) {
+        if (client?.room !== this || client.readyState !== ws.OPEN || client._qiDetached) return;
+        const role = this.getChatRole(client);
+        if (role === client._qiChatRole || (role === 'observer' && !this.observers.has(client))) return;
+        const presets = Array.from(loadChatMessages(role), ([id, content]) => ({ id, content }));
+        client.send(JSON.stringify({ type: 'chatPresets', presets }));
+        client._qiChatRole = role;
     }
 
     /** 进房顺序编号，用于「观战者N」 */
@@ -178,6 +203,7 @@ class BaseGameRoom
 
     /** 入座（含从观战转为棋手时从 observers 中移除，避免重复登记） */
     setPlayerSlot(ws, slot) {
+        if (!this.canClaimSeat(ws, slot)) return false;
         this.observers.delete(ws);
         this.players.set(ws, slot);
         this.slotOccupancy.set(slot, ws);
@@ -185,10 +211,13 @@ class BaseGameRoom
             this.chatSeatCounter += 1;
             ws._chatSeatNo = this.chatSeatCounter;
         }
+        this.releaseSeatReservation(slot);
+        return true;
     }
 
     /** 将已入座玩家改到另一座位（先清旧位再占新位） */
     reassignPlayerSlot(ws, newSlot) {
+        if (!this.canClaimSeat(ws, newSlot)) return;
         const old = this.players.get(ws);
         if (old) this.slotOccupancy.delete(old);
         this.setPlayerSlot(ws, newSlot);
@@ -283,6 +312,64 @@ class BaseGameRoom
         return this.localPlay ? 'local' : this.gameLogic && this.gameLogic.computerSlot ? 'computer' : null;
     }
 
+    isMatchInProgress() {
+        return !!this.gameLogic?.matchStarted && !this.gameLogic.gameOver;
+    }
+
+    hasSeatReservations() {
+        return this.reservedSeats.size > 0 && this.isMatchInProgress();
+    }
+
+    getSoloSeat() {
+        if (this.localPlay) return 'local';
+        const computerSlot = this.gameLogic?.computerSlot;
+        if (computerSlot) return computerSlot === 'player1' ? 'player2' : 'player1';
+        return null;
+    }
+
+    reserveSeat(client) {
+        const id = client.auth?.user?.id;
+        if (id == null || !this.isMatchInProgress()) return;
+        const slot = this.localPlay?.client === client ? 'local' : this.players.get(client);
+        if (!slot) return;
+        this.reservedSeats.set(slot, String(id));
+        this.syncSeatAvailability();
+    }
+
+    canClaimSeat(client, slot) {
+        const owner = this.reservedSeats.get(slot);
+        const id = client.auth?.user?.id;
+        return owner === undefined || !this.isMatchInProgress() || (id != null && String(id) === owner);
+    }
+
+    releaseSeatReservation(slot) {
+        if (this.reservedSeats.delete(slot)) this.syncSeatAvailability();
+    }
+
+    clearSeatReservations() {
+        if (!this.reservedSeats.size) return false;
+        this.reservedSeats.clear();
+        this.syncSeatAvailability();
+        return true;
+    }
+
+    getSeatAvailability(client) {
+        return {
+            player1: this.canClaimSeat(client, 'player1'),
+            player2: this.canClaimSeat(client, 'player2'),
+            solo: this.canClaimSeat(client, this.getSoloSeat())
+        };
+    }
+
+    sendSeatAvailability(client) {
+        if (client.readyState !== ws.OPEN) return;
+        client.send(JSON.stringify({ type: 'roomSeatAvailability', seatAvailability: this.getSeatAvailability(client) }));
+    }
+
+    syncSeatAvailability() {
+        for (const client of this.observers) this.sendSeatAvailability(client);
+    }
+
     getSeatCapacity() {
         return this.getSoloMode() ? 1 : this.maxPlayers;
     }
@@ -301,12 +388,16 @@ class BaseGameRoom
 
     broadcast(data, exclude = null) {
         if (this.retired) return;
+        const clearedReservations = !this.isMatchInProgress() && this.clearSeatReservations();
         const allClients = [...this.players.keys(), ...this.observers];
         for (const client of allClients) {
             if (client !== exclude && client.readyState === ws.OPEN) {
                 client.send(JSON.stringify(data));
+                this.syncChatPresets(client);
             }
         }
+        this.syncChatPresets(this.localPlay?.client);
+        if (clearedReservations) this.syncSwitchState();
     }
 
     clearDestroyTimer() {
@@ -325,13 +416,16 @@ class BaseGameRoom
     }
 
     switchState() {
-        return { type: 'roomSwitchState', canSwitch: this.getSeatedCount() < 2 };
+        const reserved = this.hasSeatReservations();
+        return { type: 'roomSwitchState', canSwitch: !reserved && this.getSeatedCount() < 2,
+            ...(reserved ? { message: RESERVED_MATCH_MESSAGE } : {}) };
     }
 
     syncSwitchState() {
         const state = this.switchState();
-        if (state.canSwitch === this._lastCanSwitch) return;
-        this._lastCanSwitch = state.canSwitch;
+        const signature = JSON.stringify(state);
+        if (signature === this._lastSwitchState) return;
+        this._lastSwitchState = signature;
         this.broadcast(state);
         this.syncSoloSeatState();
     }
@@ -425,6 +519,7 @@ function switchRoomGame(room, client, game) {
     if (!room.players.has(client) && !room.observers.has(client)
         && !(room.localPlay && client._qiLocalPlay === room.localPlay)) return reject('请先加入房间。');
     room.purgeDeadClients();
+    if (room.hasSeatReservations()) return reject(RESERVED_MATCH_MESSAGE);
     if (room.getSeatedCount() >= 2) return reject('已有多人落座，不能切换棋类。');
     if (typeof game !== 'string' || !gameCatalog.games.some((g) => g.id === game && g.enabled)) {
         return reject('该棋类未开放。');
@@ -769,16 +864,9 @@ Express.get("/qi/room.js", (request, response) =>
 Express.get("/qi/sgf.js", (request, response) =>
     sendCachedPublic(response, path.join(PUBLIC_ROOT, "sgf.js")));
 Express.get("/qi/chat-messages.csv", (request, response) => {
-    chatMessages = loadChatMessages();
     response.type('text/csv; charset=utf-8');
-    if (!fs.existsSync(CHAT_MESSAGES_PATH)) {
-        return response.send('# id,content\n');
-    }
-    // 聊天文案白名单：只回内存解析结果，不把任意路径文件交给客户端
     let body = '# id,content\n';
-    try {
-        body = fs.readFileSync(CHAT_MESSAGES_PATH, 'utf8');
-    } catch (_) { /* keep header */ }
+    try { body = fs.readFileSync(CHAT_MESSAGES_PATHS.player, 'utf8'); } catch (_) { /* keep header */ }
     return response.send(body);
 });
 Express.get("/qi/room-plugins/:plugin", (request, response) => {
@@ -876,7 +964,7 @@ wss.on('connection', (ws, req) => {
         catch (e) {
             return;
         }
-        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg) || ws._qiDetached) return;
         if (msg.type !== 'join' && !room.players.has(ws) && !room.observers.has(ws) && !ws._qiLocalPlay) return;
         if (msg.type === 'clockSync') {
             const now = Date.now();
@@ -894,7 +982,13 @@ wss.on('connection', (ws, req) => {
                 if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'accountAuthenticated', success: false }));
                 return;
             }
+            if (ws.auth && String(ws.auth.user.id) !== String(auth.user.id)
+                && room.isMatchInProgress() && room.getSlotByWs(ws)) {
+                ws.close(1008, '房间账号已变更，请重新进入房间');
+                return;
+            }
             if (!accounts.bindSocket(ws, auth)) return;
+            room.sendSeatAvailability(ws);
             matchRecords.refreshIdentity(room, ws);
             room.broadcast({ type: 'playerIdentities', playerIdentities: matchRecords.identities(room) });
             ws.send(JSON.stringify({ type: 'accountAuthenticated', success: true }));
@@ -909,10 +1003,31 @@ wss.on('connection', (ws, req) => {
             return;
         }
         if (msg.type === 'continueSoloGame') {
+            room.purgeDeadClients();
+            if (!room.canClaimSeat(ws, room.getSoloSeat())) {
+                room.sendSeatAvailability(ws);
+                ws.send(JSON.stringify({ type: 'error', message: RESERVED_SEAT_MESSAGE }));
+                return;
+            }
             localPlay.resume(room, ws);
             return;
         }
-        if (room.getSoloMode() && ['takeSeat', 'selectColor'].includes(msg.type)) return;
+        if (msg.type === 'takeSeat' || msg.type === 'selectColor') {
+            if (room.getSoloMode()) return;
+            room.purgeDeadClients();
+            if (!room.getSlotByWs(ws) && !room.canClaimSeat(ws, msg.color)) {
+                room.sendSeatAvailability(ws);
+                ws.send(JSON.stringify({ type: 'error', message: RESERVED_SEAT_MESSAGE }));
+                return;
+            }
+        }
+        if (RESERVED_MATCH_MUTATIONS.has(msg.type)) {
+            room.purgeDeadClients();
+            if (room.hasSeatReservations() && !room.getSlotByWs(ws)) {
+                ws.send(JSON.stringify({ type: 'error', message: RESERVED_MATCH_MESSAGE }));
+                return;
+            }
+        }
         if (room.getSoloMode() && msg.type === 'requestNewGame') {
             if (!room.observers.has(ws) && !room.getSlotByWs(ws)) return;
             room.purgeDeadClients();
@@ -927,10 +1042,12 @@ wss.on('connection', (ws, req) => {
         if (room.getSoloMode() && msg.type === 'leaveSeat' && room.getSlotByWs(ws)) {
             if (room.localPlay) room.localPlay.disconnect(ws);
             else {
+                room.reserveSeat(ws);
                 if (room.gameLogic.onPlayerLeave) room.gameLogic.onPlayerLeave(ws);
                 room.removeClient(ws);
             }
             room.addObserver(ws);
+            room.sendSeatAvailability(ws);
             ws.send(JSON.stringify({ type: 'seatLeft', ...room.gameLogic.getState(), localPlay: false }));
             room.syncSoloSeatState();
             room.syncSwitchState();
@@ -949,9 +1066,10 @@ wss.on('connection', (ws, req) => {
             if (!room.players.has(ws) && !room.observers.has(ws)
                 && !(room.localPlay && ws._qiLocalPlay === room.localPlay)) return;
             room.purgeDeadClients();
-            if (room.getSeatedCount() >= 2) {
-                ws.send(JSON.stringify({ type: 'error', message: '已有多人落座，不能切换子棋类或棋盘大小。' }));
-                ws.send(JSON.stringify(room.switchState()));
+            const state = room.switchState();
+            if (!state.canSwitch) {
+                ws.send(JSON.stringify({ type: 'error', message: state.message || '已有多人落座，不能切换子棋类或棋盘大小。' }));
+                ws.send(JSON.stringify(state));
                 return;
             }
         }
@@ -971,8 +1089,7 @@ wss.on('connection', (ws, req) => {
             let slot = null;
             if (!room.getSoloMode() && room.gameLogic && room.gameLogic.assignSlot)
                 slot = room.gameLogic.assignSlot(ws, msg.requestedSlot);
-            if (slot) {
-                room.setPlayerSlot(ws, slot);
+            if (slot && room.setPlayerSlot(ws, slot)) {
                 const joinState = room.gameLogic.getStateForClient
                     ? room.gameLogic.getStateForClient(ws)
                     : (room.gameLogic.getState ? room.gameLogic.getState() : {});
@@ -980,7 +1097,7 @@ wss.on('connection', (ws, req) => {
                     type: 'joined',
                     role: 'player',
                     slot,
-                    state: joinState
+                    state: { ...joinState, seatAvailability: room.getSeatAvailability(ws) }
                 }));
                 room.broadcast({ type: 'slotOccupied', slot }, ws);
             } else {
@@ -991,7 +1108,7 @@ wss.on('connection', (ws, req) => {
                 ws.send(JSON.stringify({
                     type: 'joined',
                     role: 'observer',
-                    state: obsState
+                    state: { ...obsState, seatAvailability: room.getSeatAvailability(ws) }
                 }));
             }
             // 房间有人了，取消销毁定时器
@@ -1010,7 +1127,7 @@ wss.on('connection', (ws, req) => {
             try { ws.close(); } catch (_) { /* ignore */ }
         }
         else if (msg.type === 'chat') {
-            chatMessages = loadChatMessages();
+            const chatMessages = loadChatMessages(room.getChatRole(ws));
             const messageId = msg.messageId != null ? String(msg.messageId).trim() : '';
             const content = messageId ? chatMessages.get(messageId) : null;
             if (!messageId || content == null) {
@@ -1057,6 +1174,7 @@ wss.on('connection', (ws, req) => {
         } catch (error) { console.error('[room message]', error.message); }
         finally {
             try {
+            room.syncChatPresets(ws);
             matchRecords.inspect(room);
             const identities = matchRecords.identities(room);
             const signature = JSON.stringify(identities);

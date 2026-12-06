@@ -281,7 +281,11 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
                 || ps.slots.player1 || ps.slots.player2;
             label.hidden = false;
             const cb = document.getElementById('aiCandidatesCheckbox');
-            if (cb) cb.disabled = started;
+            if (cb) {
+                cb.disabled = started;
+                // 禁用的复选框不派发点击，让外层标签响应提示。
+                cb.style.pointerEvents = started ? 'none' : '';
+            }
         }
 
         function choiceSync(state) {
@@ -535,8 +539,7 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
                 return;
             }
             _baseHandleMessage(msg);
-            // timeControlAgreed 不触发 syncState：开局后补一次复选框禁用更新
-            if (msg && msg.type === 'timeControlAgreed') {
+            if (msg && ['slotOccupied', 'slotReleased', 'playerLeft', 'colorAssigned', 'colorsFinalized', 'seatLeft', 'timeControlAgreed'].includes(msg.type)) {
                 updateAiCandidatesLabelVisibility(null);
             }
         };
@@ -648,8 +651,16 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
         const aiCandidatesLabel = document.getElementById('aiCandidatesLabel');
         const aiCandidatesCheckbox = document.getElementById('aiCandidatesCheckbox');
         updateAiCandidatesLabelVisibility(null);   // 初始：开局前显示
+        if (aiCandidatesLabel && aiCandidatesCheckbox) {
+            aiCandidatesLabel.addEventListener('click', (event) => {
+                if (!aiCandidatesCheckbox.disabled || !(ps.slots.player1 || ps.slots.player2)) return;
+                event.preventDefault();
+                window.qiAlert?.('已有玩家落座，不可以修改该选项。');
+            });
+        }
         if (aiCandidatesCheckbox) {
             aiCandidatesCheckbox.addEventListener('change', () => {
+                if (aiCandidatesCheckbox.disabled) return;
                 if (ps.ws && ps.ws.readyState === WebSocket.OPEN) {
                     ps.ws.send(JSON.stringify({ type: 'setAiCandidates', enabled: aiCandidatesCheckbox.checked }));
                 }

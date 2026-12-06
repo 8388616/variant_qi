@@ -774,49 +774,52 @@ return {
                 }
             }
 
-            for (let r = 0; r < R.BOARD_H; r++) {
-                for (let c = 0; c < R.BOARD_W; c++) {
-                    const piece = ps.board[r][c];
-                    if (!piece) continue;
-                    const d = toDisplayCoord(r, c);
-                    const { x, y } = squareCenter(d.row, d.col);
-                    const isWhite = piece[0] === 'w';
-                    const fontSize = cellSize * 0.78 * (isWhite ? 1 : 1.05);
-                    // 与编辑下拉框同一字体栈（XiangqiPiece 不含国际象棋字形时回退 Segoe UI Symbol）
-                    ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    const glyph = R.pieceLabel(piece);
-                    const gy = y + cellSize * 0.03;
-                    // 象与士倒置显示（旋转 180°）
-                    const upsideDown = piece === 'wb' || piece === 'bb' || piece === 'wf' || piece === 'bf';
-                    if (upsideDown) {
-                        ctx2d.save();
-                        ctx2d.translate(x, y);
-                        ctx2d.rotate(Math.PI);
-                        if (isWhite) {
-                            ctx2d.lineWidth = Math.max(1.5, cellSize * 0.03);
-                            ctx2d.strokeStyle = '#1a1a1a';
-                            ctx2d.fillStyle = '#f7f7f7';
-                            ctx2d.strokeText(glyph, 0, cellSize * 0.1);
-                            ctx2d.fillText(glyph, 0, cellSize * 0.1);
-                        } else {
-                            ctx2d.fillStyle = '#1a1a1a';
-                            ctx2d.fillText(glyph, 0, cellSize * 0.1);
-                        }
-                        ctx2d.restore();
-                    } else if (isWhite) {
+            const drawPieceAt = (piece, r, c) => {
+                const d = toDisplayCoord(r, c);
+                const { x, y } = squareCenter(d.row, d.col);
+                const isWhite = piece[0] === 'w';
+                const fontSize = cellSize * 0.78 * (isWhite ? 1 : 1.05);
+                // 与编辑下拉框同一字体栈（XiangqiPiece 不含国际象棋字形时回退 Segoe UI Symbol）
+                ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                const glyph = R.pieceLabel(piece);
+                const gy = y + cellSize * 0.03;
+                // 象与士倒置显示（旋转 180°）
+                const upsideDown = piece === 'wb' || piece === 'bb' || piece === 'wf' || piece === 'bf';
+                if (upsideDown) {
+                    ctx2d.save();
+                    ctx2d.translate(x, y);
+                    ctx2d.rotate(Math.PI);
+                    if (isWhite) {
                         ctx2d.lineWidth = Math.max(1.5, cellSize * 0.03);
                         ctx2d.strokeStyle = '#1a1a1a';
                         ctx2d.fillStyle = '#f7f7f7';
-                        ctx2d.strokeText(glyph, x, gy);
-                        ctx2d.fillText(glyph, x, gy);
+                        ctx2d.strokeText(glyph, 0, cellSize * 0.1);
+                        ctx2d.fillText(glyph, 0, cellSize * 0.1);
                     } else {
                         ctx2d.fillStyle = '#1a1a1a';
-                        ctx2d.fillText(glyph, x, gy);
+                        ctx2d.fillText(glyph, 0, cellSize * 0.1);
                     }
+                    ctx2d.restore();
+                } else if (isWhite) {
+                    ctx2d.lineWidth = Math.max(1.5, cellSize * 0.03);
+                    ctx2d.strokeStyle = '#1a1a1a';
+                    ctx2d.fillStyle = '#f7f7f7';
+                    ctx2d.strokeText(glyph, x, gy);
+                    ctx2d.fillText(glyph, x, gy);
+                } else {
+                    ctx2d.fillStyle = '#1a1a1a';
+                    ctx2d.fillText(glyph, x, gy);
+                }
+            };
+            for (let r = 0; r < R.BOARD_H; r++) {
+                for (let c = 0; c < R.BOARD_W; c++) {
+                    const piece = ps.board[r][c];
+                    if (piece) drawPieceAt(piece, r, c);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             if (ps.selectedRow >= 0) {
                 const d = toDisplayCoord(ps.selectedRow, ps.selectedCol);

@@ -1481,7 +1481,7 @@ function handleStartVsComputer(self, ws, msg) {
 
 function handleHumanPassVsComputer(self, ws, slot) {
     if (!self._timeAllowsPlay || !self._timeAllowsPlay(slot)) {
-        if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+        require('./common').qiProtocol.notifyTimeControlRequired(self, ws, slot);
         return;
     }
     if (typeof self._drainClockBeforeMove === 'function' && self._drainClockBeforeMove(slot) === false) return;

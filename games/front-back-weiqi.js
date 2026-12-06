@@ -4,36 +4,8 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
     constructor(room) {
         super(room);
         this.boardSize = 15;
-        this.boardA = this.emptyBoard();
-        this.boardB = this.emptyBoard();
-        /** 雷：仅占位、提供气、不可被提；不可落子，但选择该点会清除雷 */
-        this.minesA = [];
-        this.minesB = [];
-        /** 下一手序号（从 1 起）；第一手为黑 @ A */
-        this.nextMoveNumber = 1;
-        this.lastMoveMarkers = [];
-        this.moveCoords = [];
-        this.gameOver = false;
-        this.winner = null;
-        this.passCounter = 0;
-        this.positionHistorySet = new Set();
-        this.historySnapshots = [];
-        this.pendingNewGame = null;
-        this.pendingUndo = null;
-        this.pendingDraw = null;
-        this.pendingEnd = null;
-        this.pendingScore = null;
-        this.scoreProposalData = null;
-        this.recordResultText = null;
-        this.slotJoinedAt = { player1: null, player2: null };
-        this.tcNego = null;
-        this.tcSettings = null;
-        this.tcClock = null;
         this._clockInterval = null;
-        this.matchStarted = false;
-
-        this.pushSnapshot();
-        this.positionHistorySet.add(this.stateToString());
+        this.resetToEmpty();
     }
 
     _stopClockTicker() {
@@ -101,6 +73,47 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
 
     emptyBoard() {
         return Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+    }
+
+    setOpeningBoards(boardA, boardB) {
+        this.boardA = boardA;
+        this.boardB = boardB;
+        this.minesA = [];
+        this.minesB = [];
+        this.nextMoveNumber = 1;
+        this.passCounter = 0;
+        this.lastMoveMarkers = [];
+        this.historySnapshots = [];
+        this.pushSnapshot();
+        this.positionHistorySet = new Set([this.stateToString()]);
+        this.initialPosition = [];
+        for (const [side, board] of [['A', boardA], ['B', boardB]]) {
+            for (let row = 0; row < this.boardSize; row++) {
+                for (let col = 0; col < this.boardSize; col++) {
+                    const color = board[row][col];
+                    if (color) this.initialPosition.push((color === 1 ? 'B' : 'W') + side + row + ',' + col);
+                }
+            }
+        }
+    }
+
+    applyEditBoard(ws, { boardA, boardB }) {
+        const validBoard = board => Array.isArray(board) && board.length === this.boardSize
+            && board.every(row => Array.isArray(row) && row.length === this.boardSize
+                && row.every(value => value === 0 || value === 1 || value === 2));
+        if (!validBoard(boardA) || !validBoard(boardB)) {
+            ws.send(JSON.stringify({ type: 'error', message: '无效的棋盘数据' }));
+            return;
+        }
+        const unchanged = (before, after) => before.every((row, r) => row.every((value, c) => value === after[r][c]));
+        if (unchanged(this.boardA, boardA) && unchanged(this.boardB, boardB)) {
+            this.sendState(ws);
+            return;
+        }
+        this.setOpeningBoards(this.copyBoard(boardA), this.copyBoard(boardB));
+        this._qiOpeningEdited = true;
+        this.friendlyMatch = true;
+        this.broadcast({ type: 'editBoardAccepted', ...this.getState() });
     }
 
     copyMineList(src) {
@@ -331,6 +344,7 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
     getState() {
         return {
             boardSize: this.boardSize,
+            initialPosition: this.initialPosition,
             boardA: this.boardA,
             boardB: this.boardB,
             minesA: this.minesA,
@@ -409,20 +423,10 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     resetToEmpty() {
-        this.boardA = this.emptyBoard();
-        this.boardB = this.emptyBoard();
-        this.minesA = [];
-        this.minesB = [];
-        this.nextMoveNumber = 1;
-        this.lastMoveMarkers = [];
+        this.setOpeningBoards(this.emptyBoard(), this.emptyBoard());
         this.moveCoords = [];
         this.gameOver = false;
         this.winner = null;
-        this.passCounter = 0;
-        this.positionHistorySet = new Set();
-        this.historySnapshots = [];
-        this.pushSnapshot();
-        this.positionHistorySet.add(this.stateToString());
         this.pendingNewGame = null;
         this.pendingUndo = null;
         this.pendingDraw = null;
@@ -495,6 +499,7 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
             gameId: 'front-back-weiqi',
             boardSize: this.boardSize,
             players: { player1: null, player2: null },
+            initialPosition: this.initialPosition.slice(),
             moves: this.moveCoords.map(m => {
                 if (m.type === 'pass') return (m.player === 'player1' ? 'B' : 'W') + 'p';
                 if (m.type === 'clearMine') return `${m.player === 'player1' ? 'B' : 'W'}m${m.board}${m.row},${m.col}`;
@@ -538,8 +543,28 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中棋盘大小无效' }));
             return;
         }
+        const initialPosition = data.initialPosition ?? [];
+        const openingA = Array.from({ length: newSize }, () => Array(newSize).fill(0));
+        const openingB = this.copyBoard(openingA);
+        if (!Array.isArray(initialPosition) || !initialPosition.every(stone => {
+            const match = typeof stone === 'string' && /^([BW])([AB])(\d+),(\d+)$/.exec(stone);
+            if (!match) return false;
+            const board = match[2] === 'A' ? openingA : openingB;
+            const row = Number(match[3]), col = Number(match[4]);
+            if (row >= newSize || col >= newSize || board[row][col] !== 0) return false;
+            board[row][col] = match[1] === 'B' ? 1 : 2;
+            return true;
+        })) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中的正反面开局盘无效' }));
+            return;
+        }
         this.boardSize = newSize;
         this.resetToEmpty();
+        if (initialPosition.length) {
+            this.setOpeningBoards(openingA, openingB);
+            this._qiOpeningEdited = true;
+            this.friendlyMatch = true;
+        }
 
         const raw = data.moves || [];
         for (let i = 0; i < raw.length; i++) {
@@ -645,7 +670,7 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
         this.broadcast({
             type: 'importSuccess',
             ...this.getState(),
-            replayData: { moves: this.moveCoords.map(m => ({ ...m })) }
+            replayData: { initialPosition: this.initialPosition.slice(), moves: this.moveCoords.map(m => ({ ...m })) }
         });
     }
 

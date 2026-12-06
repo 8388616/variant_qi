@@ -866,6 +866,13 @@ const randomOpeningGames = new Set([
 ]);
 
 const qiProtocol = {
+    // 限时校验也会拒绝已终局或已经换手的请求，确认提示只适用于对局设置未完成。
+    notifyTimeControlRequired(self, ws, slot) {
+        if (!slot || self.gameOver) return;
+        if (self.matchStarted && !self.tcNego && self.tcSettings != null) return;
+        ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+    },
+
     selectColor(self, ws, msg, opts = {}) {
         const occupiedMsg = opts.colorOccupiedMsg ?? '该颜色已被占用。';
         const slot = self.room.getSlotByWs(ws);

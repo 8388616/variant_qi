@@ -99,7 +99,6 @@ window.RoomPlugins['hole-weiqi'] = {
             isHoverValid: false,
             holes: [],
             liveOpeningBoard: null,
-            holeDisplayStyle: 'block',
             gameStarted: false,
             editModeEnabled: false,
             editTool: 'empty'
@@ -132,7 +131,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         const scoreConfirmYes = document.getElementById('scoreConfirmYes');
         const scoreConfirmNo = document.getElementById('scoreConfirmNo');
         const boardMarkSelect = document.getElementById('boardMarkSelect');
-        const styleSelect = document.getElementById('styleSelect');
 
         QiSquareWeiqiCanvas.initBoardMarkSelectDom(boardMarkSelect, BOARD_MARK_CHAR_LIST);
         QiSquareWeiqiCanvas.initBoardMarkFoldDom(
@@ -144,22 +142,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
         const R = () => QiWeiqiSquarePageRuntime;
 
-        const holeStyleKey = `holeWeiqiDisplayStyle_${gameType}`;
-        try {
-            const s = localStorage.getItem(holeStyleKey);
-            if (s === 'hole' || s === 'block' || s === 'void') {
-                ps.holeDisplayStyle = s;
-                if (styleSelect) styleSelect.value = s;
-            }
-        } catch (e) { /* ignore */ }
-
-        if (styleSelect) {
-            styleSelect.addEventListener('change', () => {
-                ps.holeDisplayStyle = styleSelect.value;
-                try { localStorage.setItem(holeStyleKey, ps.holeDisplayStyle); } catch (e) { /* ignore */ }
-                drawBoard();
-            });
-        }
+        window.addEventListener('qiHoleAppearanceChanged', () => drawBoard());
 
         function holeTryPlaceStone(boardBefore, row, col, playerVal) {
             return R().tryPlaceStoneNLiberty(
@@ -216,88 +199,53 @@ const scoreTitle = document.getElementById('scoreTitle');
             return r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE && ps.board[r][c] === -1;
         }
 
-        /** 与扫雷围棋「洞」样式一致：仅在两端均非洞时绘制网格线段 */
-        function holeDrawGridMinesweeperStyle() {
-            const z = ps.CELL_SIZE;
-            const n = ps.BOARD_SIZE;
-            const pad = ps.PADDING;
-            ctx.lineWidth = 1.5;
-            ctx.strokeStyle = '#3a281c';
-            for (let c = 0; c < n; c++) {
-                for (let r = 0; r < n - 1; r++) {
-                    if (ps.board[r][c] !== -1 && ps.board[r + 1][c] !== -1) {
-                        ctx.beginPath();
-                        ctx.moveTo(pad + c * z, pad + r * z);
-                        ctx.lineTo(pad + c * z, pad + (r + 1) * z);
-                        ctx.stroke();
+        function traceGridWithoutHoles(path, isHole) {
+            const { BOARD_SIZE: size, CELL_SIZE: cell, PADDING: pad } = ps;
+            for (let row = 0; row < size; row++) {
+                const y = pad + (size - 1 - row) * cell;
+                for (let col = 0; col < size; col++) {
+                    if (isHole(row, col)) continue;
+                    const x = pad + col * cell;
+                    if (col + 1 < size && !isHole(row, col + 1)) {
+                        path.moveTo(x, y);
+                        path.lineTo(x + cell, y);
                     }
-                }
-            }
-            for (let r = 0; r < n; r++) {
-                for (let c = 0; c < n - 1; c++) {
-                    if (ps.board[r][c] !== -1 && ps.board[r][c + 1] !== -1) {
-                        ctx.beginPath();
-                        ctx.moveTo(pad + c * z, pad + r * z);
-                        ctx.lineTo(pad + (c + 1) * z, pad + r * z);
-                        ctx.stroke();
+                    if (row + 1 < size && !isHole(row + 1, col)) {
+                        path.moveTo(x, y);
+                        path.lineTo(x, y - cell);
                     }
                 }
             }
         }
 
-        /** 与扫雷围棋一致：天元/星位落在洞上时不画 */
-        function holeDrawStarPointsSkipHoles() {
-            const z = ps.CELL_SIZE;
-            const pad = ps.PADDING;
-            ctx.fillStyle = '#3a281c';
-            for (const [r, c] of QiSquareWeiqiCanvas.getStarPoints(ps.BOARD_SIZE)) {
-                if (r >= ps.BOARD_SIZE || c >= ps.BOARD_SIZE) continue;
-                if (ps.board[r][c] === -1) continue;
-                ctx.beginPath();
-                ctx.arc(pad + c * z, pad + r * z, z * 0.12, 0, 2 * Math.PI);
-                ctx.fill();
+        function drawHoles(drawHole) {
+            const { BOARD_SIZE: size, CELL_SIZE: cell, PADDING: pad } = ps;
+            for (let row = 0; row < size; row++) {
+                for (let col = 0; col < size; col++) {
+                    if (isHoleCell(row, col)) drawHole(row, col, ctx, pad, cell, size, isHoleCell);
+                }
             }
         }
 
         function holeDrawBoard() {
-            const d = QiSquareWeiqiCanvas.draw;
-            const cs = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
-            const cellSize = ps.CELL_SIZE;
+            const C = QiSquareWeiqiCanvas;
+            const d = C.draw;
+            const cs = C.DEFAULT_CANVAS_SIZE;
+            const { BOARD_SIZE: size, CELL_SIZE: cellSize, PADDING: pad } = ps;
+            const holeStyle = window.QiRoomPreferences?.getHoleStyle() || 'block';
+            const hasGaps = holeStyle !== 'block';
+            const previewHole = ps.editModeEnabled && ps.editTool === 'hole' && ps.isHoverValid;
+            const breaksGrid = (row, col) => isHoleCell(row, col)
+                || (previewHole && row === ps.hoverRow && col === ps.hoverCol);
+
             d.clear(ctx, cs);
-            const isHole = (r, c) => isHoleCell(r, c);
-            if (ps.holeDisplayStyle === 'hole')
-            {
-                for (let r = 0; r < ps.BOARD_SIZE; r++)
-                {
-                    for (let c = 0; c < ps.BOARD_SIZE; c++) 
-                    {
-                        if (ps.board[r][c] === -1)
-                            R().drawPitHole(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE, isHole);
-                    }
-                }
-                holeDrawGridMinesweeperStyle();
-                holeDrawStarPointsSkipHoles();
-                d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            } 
-            else 
-            {
-                d.grid(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, cs);
-                d.starPoints(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-                d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-                
-                for (let r = 0; r < ps.BOARD_SIZE; r++)
-                {
-                    for (let c = 0; c < ps.BOARD_SIZE; c++) 
-                    {
-                        if (ps.board[r][c] !== -1)
-                            continue;
-                        if (ps.holeDisplayStyle === 'block')
-                            R().drawRedBlockHole(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
-                        else if (ps.holeDisplayStyle === 'void') 
-                            R().drawVoidHole(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
-                    }
-                }
-            }
+            if (holeStyle === 'hole') drawHoles(R().drawPitHole);
+            d.grid(ctx, size, pad, cellSize, cs, undefined,
+                hasGaps ? (path) => traceGridWithoutHoles(path, breaksGrid) : undefined);
+            d.starPoints(ctx, size, pad, cellSize,
+                hasGaps ? C.getStarPoints(size).filter(([row, col]) => !breaksGrid(row, col)) : undefined);
+            d.coordLabels(ctx, size, pad, cellSize);
+            if (holeStyle === 'block') drawHoles(R().drawRedBlockHole);
             const stoneRadius = cellSize * 0.44;
             const markLenDefault = cellSize * 0.352;
             const lowerLastMoveMarker = ps.showMoveNumbers || ps.showEstimateActive;
@@ -330,7 +278,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                 hoverCapture: !!ps.hoverCapture,
                 pageState: ps,
                 editModeEnabled: !!ps.editModeEnabled,
-                editTool: ps.editTool
+                editTool: ps.editTool,
+                holeDisplayStyle: holeStyle
             });
             if (ps.showEstimateActive && ps.cachedLiveBoard && ps.cachedTerritory) {
                 d.estimateOverlay(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, ps.cachedLiveBoard, ps.cachedTerritory);

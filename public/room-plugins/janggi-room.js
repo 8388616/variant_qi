@@ -805,44 +805,47 @@ return {
                 ctx2d.fillRect(x - half, y - half, half * 2, half * 2);
             }
 
+            const drawPieceAt = (piece, r, c) => {
+                const d = toDisplayCoord(r, c);
+                const x = offsetX + d.col * cellSize;
+                const y = offsetY + d.row * cellSize;
+                const sizeScale = pieceSizeScaleAt(r, c);
+                const radius = cellSize * 0.42 * sizeScale;
+                const color = piece[0] === 'r' ? '#1a5fa8' : '#932c13';
+                                                                            // 朝鲜将棋式：正面与侧壁阴影同为「正八角形」且顶部对齐——外圈更大、顶边齐平，
+                // 形似八角棱柱侧壁的投影。EXTRUDE 越大侧壁越宽。
+                const EXTRUDE = radius * 0.12;
+                const apothem = (r) => r * Math.cos(Math.PI / 8);
+                const outerRad = radius + EXTRUDE;
+                // 顶边对齐：外圈圆心比正面圆心低（外圈边心距 - 正面边心距）
+                const cyOuter = y + (apothem(outerRad) - apothem(radius));
+                ctx2d.shadowOffsetY = radius * 0.12;
+                ctx2d.shadowBlur = radius * 0.22;
+                ctx2d.shadowColor = 'rgba(0,0,0,0.35)';
+                pathOctagon(x, cyOuter, outerRad);
+                ctx2d.fillStyle = 'rgba(200,160,104,1)';
+                ctx2d.fill();
+                ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
+                pathOctagon(x, y, radius);
+                ctx2d.fillStyle = '#fbdea5';
+                ctx2d.fill();
+                ctx2d.strokeStyle = 'rgba(200,160,104,1)';
+                ctx2d.lineWidth = 1.5;
+                pathOctagon(x, cyOuter, outerRad);
+                ctx2d.stroke();
+                ctx2d.fillStyle = color;
+                ctx2d.font = `${cellSize * 0.60 * sizeScale}px XiangqiPiece`;
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                ctx2d.fillText(R.pieceLabel(piece), x, y + cellSize * 0.02 * sizeScale);
+            };
             for (let r = 0; r < R.BOARD_H; r++) {
                 for (let c = 0; c < R.BOARD_W; c++) {
                     const piece = ps.board[r][c];
-                    if (!piece) continue;
-                    const d = toDisplayCoord(r, c);
-                    const x = offsetX + d.col * cellSize;
-                    const y = offsetY + d.row * cellSize;
-                    const sizeScale = pieceSizeScaleAt(r, c);
-                    const radius = cellSize * 0.42 * sizeScale;
-                    const color = piece[0] === 'r' ? '#1a5fa8' : '#932c13';
-                                                                                // 朝鲜将棋式：正面与侧壁阴影同为「正八角形」且顶部对齐——外圈更大、顶边齐平，
-                    // 形似八角棱柱侧壁的投影。EXTRUDE 越大侧壁越宽。
-                    const EXTRUDE = radius * 0.12;
-                    const apothem = (r) => r * Math.cos(Math.PI / 8);
-                    const outerRad = radius + EXTRUDE;
-                    // 顶边对齐：外圈圆心比正面圆心低（外圈边心距 - 正面边心距）
-                    const cyOuter = y + (apothem(outerRad) - apothem(radius));
-                    ctx2d.shadowOffsetY = radius * 0.12;
-                    ctx2d.shadowBlur = radius * 0.22;
-                    ctx2d.shadowColor = 'rgba(0,0,0,0.35)';
-                    pathOctagon(x, cyOuter, outerRad);
-                    ctx2d.fillStyle = 'rgba(200,160,104,1)';
-                    ctx2d.fill();
-                    ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
-                    pathOctagon(x, y, radius);
-                    ctx2d.fillStyle = '#fbdea5';
-                    ctx2d.fill();
-                    ctx2d.strokeStyle = 'rgba(200,160,104,1)';
-                    ctx2d.lineWidth = 1.5;
-                    pathOctagon(x, cyOuter, outerRad);
-                    ctx2d.stroke();
-                    ctx2d.fillStyle = color;
-                    ctx2d.font = `${cellSize * 0.60 * sizeScale}px XiangqiPiece`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    ctx2d.fillText(R.pieceLabel(piece), x, y + cellSize * 0.02 * sizeScale);
+                    if (piece) drawPieceAt(piece, r, c);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             if (ps.selectedRow >= 0) {
                 const d = toDisplayCoord(ps.selectedRow, ps.selectedCol);

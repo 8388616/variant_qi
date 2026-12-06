@@ -10,6 +10,8 @@ const {
 // 站点贴目(点) → 引擎贴目(目) 的换算（唯一一处）：AI 选点的引擎会话自建 setup 参数，也走它
 const { engineKomi } = require('../qi-katago-opponent');
 
+const AI_MAX_BOARD_SIZE = 19;
+
 function normalizeLegacyInitialToCompact(initialPosition) {
     if (!initialPosition) return [];
     if (Array.isArray(initialPosition)) return initialPosition;
@@ -49,7 +51,7 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
         this.aiCandidatesEnabled = false;   // AI 生成选点模式
         this._aiSession = null;             // weiqi 引擎会话（复用对电脑对战的引擎池）
         this._aiGen = 0;                    // 会话代次：防止旧异步结果覆盖新状态
-        this._aiAcquiring = false;          // 引擎会话获取中（启动进程/加载模型，耗时数秒）
+        this._aiAcquiring = null;           // 引擎会话获取中（启动进程/加载模型，耗时数秒）
         this._engineSyncedMoves = 0;        // 引擎已同步的 moveCoords 步数（增量 play 依据）
         this._engineDirty = false;          // 盘面被直接替换（导入棋谱等）时强制全盘重放
         this.matchStarted = false;
@@ -245,14 +247,16 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
             return;
         }
         // AI 生成选点模式：调 weiqi 引擎 kata-search_analyze 取 1 选到 n 选
-        if (this.aiCandidatesEnabled) {
+        if (this.aiCandidatesEnabled && this.boardSize <= AI_MAX_BOARD_SIZE) {
             if (!this._aiSession || this._aiSession.dead) {
                 // 会话不可用：引擎还在启动（acquire 进行中）时跳过本次（完成后会自动生成），
                 // 只有确定失败/被回收时才提示回退随机
                 if (!this._aiAcquiring) this._notifyAiFallback();
             } else {
+                const gen = this._aiGen;
                 try {
                     const cands = await this._aiGenerateCandidates();
+                    if (gen !== this._aiGen || !this.matchStarted) return;
                     if (cands && cands.length) {
                         this.candidates = cands;
                         return;
@@ -261,6 +265,7 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
                     console.error('AI 选点无结果，回退随机选点');
                     this._notifyAiFallback();
                 } catch (e) {
+                    if (gen !== this._aiGen || !this.matchStarted) return;
                     console.error('AI 选点失败，回退随机选点', e && e.message);
                     this._notifyAiFallback();
                 }
@@ -320,16 +325,10 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
         // 服务器棋盘尺寸与引擎不一致（勾选 AI 后改棋盘大小再开局等）：
         // 必须全盘重设，否则 raw-nn 按旧尺寸输出、候选错乱
         const engineSize = session.boardWidth || session.boardSize;
-        if (engineSize && engineSize !== this.boardSize) {
+        const needsSetup = this._engineDirty || engineSize !== this.boardSize || mcs.length < synced;
+        if (needsSetup) {
             await session.setupGame(this._buildSetupOpts());
-            this._engineSyncedMoves = mcs.length;
-            this._engineDirty = false;
-            return;
-        }
-        if (mcs.length === synced && !this._engineDirty) return;
-        if (mcs.length < synced || this._engineDirty) {
-            // 悔棋/新局/导入：引擎盘面与服务器不一致，只能全盘重放
-            await session.setupGame(this._buildSetupOpts());
+            if (session !== this._aiSession) return;
             this._engineSyncedMoves = mcs.length;
             this._engineDirty = false;
             return;
@@ -341,12 +340,14 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
             else if (m.type === 'move' && Number.isInteger(m.row) && Number.isInteger(m.col))
                 await session.play(m.player, m.row, m.col);
             else if (unknownType == null) unknownType = m && m.type;
+            if (session !== this._aiSession) return;
         }
         if (unknownType != null) {
             // 未识别的着法类型没有对应的引擎同步方式：绝不能静默跳过再推进计数——
             // 那样这一手就永久不在引擎盘面里（此后候选/分析都基于错误局面）。全盘重设兜底。
             console.warn(`[choice-weiqi] 未识别的着法类型（${unknownType}），无法增量同步：全盘重设引擎局面`);
             await session.setupGame(this._buildSetupOpts());
+            if (session !== this._aiSession) return;
         }
         this._engineSyncedMoves = mcs.length;
     }
@@ -407,16 +408,19 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
         this.broadcast({ type: 'aiCandidatesFallback', message: '引擎启动失败，回退为随机选点。' });
     }
 
-    /** 释放 AI 选点引擎会话（引擎归还空闲池） */
+    _returnAiSession(session) {
+        return releaseKatagoSession(session).catch(err => {
+            console.warn('AI 选点引擎归还失败', err && err.message);
+            try { session.destroy(); } catch (_) { /* ignore */ }
+        });
+    }
+
+    /** 释放 AI 选点引擎会话，并作废进行中的获取和分析。 */
     _releaseAiEngine() {
         this._aiGen++;
-        if (this._aiSession) {
-            releaseKatagoSession(this._aiSession).catch(err => {
-                console.warn('AI 选点引擎归还失败', err && err.message);
-                try { this._aiSession.destroy(); } catch (_) { /* ignore */ }
-            });
-            this._aiSession = null;
-        }
+        const session = this._aiSession;
+        this._aiSession = null;
+        if (session) void this._returnAiSession(session);
     }
 
     /**
@@ -786,7 +790,8 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
         this.passCounter = 0;
         this.moveCoords = [];
         this.candidates = [];
-        // 新局保留前一局的 AI 生成选点选项（引擎会话继续复用）
+        // 新局保留 AI 选点设置和会话，下次分析前重设局面。
+        this._engineDirty = true;
         this.matchStarted = false;
         this.slotJoinedAt = { player1: null, player2: null };
         this.tcNego = null;
@@ -810,56 +815,75 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
         this.openingBoard = undefined;
         this.resetGame();
         this.broadcast({ type: 'boardSizeChanged', boardSize: this.boardSize });
+        this._refreshAiForSize();
         return true;
     }
 
-    /** 启用/停用 AI 生成选点：启用时从引擎池获取 weiqi 会话（与「对电脑对战」同池，
-     *  受总进程数限制），繁忙时给出与其它棋类一致的提示；停用时归还引擎 */
-    setAiCandidates(enabled, ws) {
-        const want = !!enabled;
-        if (want === !!this.aiCandidatesEnabled) return;
-        if (want) {
-            if (!this._aiSession && !canAcquireKatagoNow('weiqi')) {
-                if (ws) ws.send(JSON.stringify({ type: 'error', message: KATAGO_BUSY_MESSAGE }));
+    _refreshAiForSize(requester) {
+        if (!this.aiCandidatesEnabled) return;
+        if (this.boardSize > AI_MAX_BOARD_SIZE) {
+            this.broadcast({ type: 'aiCandidatesFallback', message: '不支持' + this.boardSize + '路棋盘，回退为随机选点。' });
+            return;
+        }
+        this._warmAiCandidates(requester);
+    }
+
+    _warmAiCandidates(requester) {
+        if (!this.aiCandidatesEnabled || this.boardSize > AI_MAX_BOARD_SIZE || this._aiSession) return;
+        const gen = this._aiGen;
+        if (this._aiAcquiring) {
+            if (this._aiAcquiring.gen !== gen) {
+                // 路数切回时先等旧请求归还，避免旧的预热占住引擎池名额。
+                this._aiAcquiring.promise.then(() => {
+                    if (gen === this._aiGen) this._warmAiCandidates(requester);
+                });
+            }
+            return;
+        }
+        const promise = acquireKatagoSession('weiqi', { boardSize: this.boardSize }).then(session => {
+            if (gen !== this._aiGen || !this.aiCandidatesEnabled) return this._returnAiSession(session);
+            this._aiSession = session;
+            this._engineDirty = true;
+            this._engineSyncedMoves = 0;
+            // 开局若早于预热完成，先提供随机候选，再按当前盘面生成 AI 候选。
+            if (this.matchStarted && !this.gameOver) {
+                this.generateCandidates().then(() => {
+                    if (gen === this._aiGen) this.broadcast({ type: 'broadcast', action: 'aiCandidatesChanged', ...this.getState() });
+                });
+            }
+        }).catch(err => {
+            if (gen !== this._aiGen) return;
+            console.error('AI 选点引擎获取失败', err);
+            if (!requester) {
+                this._notifyAiFallback();
                 return;
             }
-            // acquire 可能耗时数秒（启动进程/加载模型）：期间不误报「引擎启动失败」，
-            // 开局时若会话未就绪则跳过本次分析，acquire 完成后自动生成并广播
-            this._aiAcquiring = true;
-            acquireKatagoSession('weiqi', { boardSize: this.boardSize }).then((session) => {
-                this._aiAcquiring = false;
-                if (!this.aiCandidatesEnabled && this._aiSession === null) {
-                    this._aiSession = session;
-                    this.aiCandidatesEnabled = true;
-                    // 会话可能来自空闲池（已 clear_board）：引擎盘面未知，首次同步须全盘 setupGame
-                    this._engineSyncedMoves = 0;
-                    // 立即用 AI 刷新当前候选点
-                    this.generateCandidates().then(() => {
-                        this.broadcast({ type: 'broadcast', action: 'aiCandidatesChanged', ...this.getState() });
-                    });
-                } else {
-                    // 获取期间已被关闭：直接归还
-                    releaseKatagoSession(session);
-                }
-            }).catch((err) => {
-                this._aiAcquiring = false;
-                const msg = isKatagoBusyError(err)
-                    ? (err.message || KATAGO_BUSY_MESSAGE)
-                    : 'AI 选点引擎启动失败。';
-                console.error('AI 选点引擎获取失败', err);
-                // 广播 aiCandidates=false：让所有客户端（含发起方）回滚勾选状态
-                this.broadcast({ type: 'broadcast', action: 'aiCandidatesChanged', ...this.getState() });
-                if (ws) {
-                    try { ws.send(JSON.stringify({ type: 'error', message: msg })); } catch (_) { /* ignore */ }
-                }
-            });
-        } else {
             this.aiCandidatesEnabled = false;
-            this._releaseAiEngine();
-            this.generateCandidates().then(() => {
-                this.broadcast({ type: 'broadcast', action: 'aiCandidatesChanged', ...this.getState() });
-            });
+            this.broadcast({ type: 'broadcast', action: 'aiCandidatesChanged', ...this.getState() });
+            const message = isKatagoBusyError(err) ? (err.message || KATAGO_BUSY_MESSAGE) : 'AI 选点引擎启动失败。';
+            try { requester.send(JSON.stringify({ type: 'error', message })); } catch (_) { /* 连接已关闭 */ }
+        }).finally(() => {
+            this._aiAcquiring = null;
+        });
+        this._aiAcquiring = { gen, promise };
+    }
+
+    setAiCandidates(enabled, ws) {
+        if (enabled === this.aiCandidatesEnabled) return;
+        if (this.room.getPlayerBySlot('player1') || this.room.getPlayerBySlot('player2')) {
+            ws.send(JSON.stringify({ type: 'error', message: '已有玩家落座，不可以修改该选项。' }));
+            this.sendState(ws);
+            return;
         }
+        if (enabled && this.boardSize <= AI_MAX_BOARD_SIZE && !this._aiAcquiring && !canAcquireKatagoNow('weiqi')) {
+            ws.send(JSON.stringify({ type: 'error', message: KATAGO_BUSY_MESSAGE }));
+            this.sendState(ws);
+            return;
+        }
+        this.aiCandidatesEnabled = enabled;
+        this.broadcast({ type: 'broadcast', action: 'aiCandidatesChanged', ...this.getState() });
+        if (enabled) this._refreshAiForSize(ws);
+        else this._releaseAiEngine();
     }
 
     /**

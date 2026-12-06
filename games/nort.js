@@ -315,7 +315,7 @@ class NortRoom extends QiTwoPlayerRoomBase
                 // 不围棋本体缺这一条，导致不限时下能替对方落子）
                 if (slot !== (this.currentPlayer === 1 ? 'player1' : 'player2')) return;
                 if (!this._timeAllowsPlay(slot)) {
-                    if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;

@@ -27,7 +27,7 @@
     </script>
 </head>
 <body class="qi-room" id="gameWrapper">
-    <div class="top-panel">
+    <div class="top-panel room-top-panel">
         <div class="left-group">
             <button type="button" class="komi-info game-switch-trigger" id="gameTitleInfo" aria-expanded="false" aria-controls="roomGameMenu" aria-haspopup="dialog" title="切换棋类">围棋</button>
             <!-- 子棋类下拉：选项由各棋种插件自己重建（非四角围棋 / 权重围棋 / 隔邻围棋 …） -->
@@ -40,34 +40,35 @@
             </div>
             <div class="color-status" id="colorStatus">观战</div>
             <button type="button" id="customRulesBtn" class="custom-rules-btn" hidden>自定义规则</button>
-            <select id="styleSelect" class="board-size-select" hidden aria-label="洞显示样式">
-                <option value="block" selected>方块</option>
-                <option value="hole">洞</option>
-                <option value="void">空</option>
-            </select>
-            <label class="show-numbers-label">
-                <input type="checkbox" id="showNumbersCheck"> 显示序号
+            <label class="show-numbers-label" title="显示序号">
+                <input type="checkbox" id="showNumbersCheck" aria-label="显示序号">
+                <span class="room-mobile-label">显示序号</span>
+                <svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4-2 16m8-16-2 16M4.5 9h15m-16 6h15"/></svg>
             </label>
             <div id="editControls" class="edit-controls" hidden>
-                <label class="edit-checkbox">
-                    <input type="checkbox" id="editModeCheckbox"> 编辑
+                <label class="edit-checkbox" id="editModeLabel" title="编辑">
+                    <input type="checkbox" id="editModeCheckbox" aria-label="编辑">
+                    <span class="room-mobile-label">编辑</span>
+                    <svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z"/></svg>
                 </label>
-                <select id="editToolSelect" class="edit-tool-select hidden"></select>
-                <button type="button" id="confirmEditBtn" class="edit-clear-btn hidden">确定</button>
-                <button type="button" id="cancelEditBtn" class="edit-clear-btn hidden">取消</button>
-                <button type="button" id="clearBoardBtn" class="edit-clear-btn hidden">清空</button>
+                <div class="room-edit-actions">
+                    <select id="editToolSelect" class="edit-tool-select hidden"></select>
+                    <button type="button" id="confirmEditBtn" class="edit-clear-btn hidden">确定</button>
+                    <button type="button" id="cancelEditBtn" class="edit-clear-btn hidden">取消</button>
+                    <button type="button" id="clearBoardBtn" class="edit-clear-btn hidden">清空</button>
+                </div>
             </div>
-            <label class="edit-checkbox" id="greedyAutoSingleCaptureLabel" hidden>
-                <input type="checkbox" id="greedyAutoSingleCaptureCheckbox"> 单选时自动落子
-            </label>
-            <label class="edit-checkbox" id="aiCandidatesLabel" hidden>
-                <input type="checkbox" id="aiCandidatesCheckbox"> AI生成选点
+            <label class="edit-checkbox" id="aiCandidatesLabel" title="AI生成选点" hidden>
+                <input type="checkbox" id="aiCandidatesCheckbox" aria-label="AI生成选点">
+                <span class="room-mobile-label">AI生成选点</span>
+                <svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><circle cx="12" cy="12" r="2"/></svg>
             </label>
         </div>
         <div class="right-buttons">
-            <button type="button" class="qi-account-control" id="roomLoginBtn">登入</button>
-            <button class="help-btn" id="helpBtn">说明</button>
-            <button class="back-to-lobby-btn" id="backToLobbyBtn">返回大厅</button>
+            <button type="button" class="qi-account-control" id="roomLoginBtn" aria-label="登入" title="登入"><span class="room-mobile-label">登入</span><svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></button>
+            <button class="help-btn" id="helpBtn" aria-label="说明" title="说明"><span class="room-mobile-label">说明</span><svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.7 2.7 0 1 1 4.2 2.3c-1 .7-1.5 1.2-1.5 2.4m0 3h.01"/></svg></button>
+            <button type="button" class="help-btn" id="roomPreferencesBtn" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="roomPreferencesDialog" hidden><span class="room-mobile-label">设置</span><svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M9.4 3h5.2l.5 2.5 1.5.9 2.4-.8 2.6 4.5-1.9 1.7v1.7l1.9 1.7-2.6 4.5-2.4-.8-1.5.9-.5 2.2H9.4l-.5-2.2-1.5-.9-2.4.8-2.6-4.5 1.9-1.7v-1.7l-1.9-1.7L5 5.6l2.4.8 1.5-.9z"/></svg></button>
+            <button class="back-to-lobby-btn" id="backToLobbyBtn" aria-label="返回大厅" title="返回大厅"><span class="room-mobile-label">返回大厅</span><svg class="room-mobile-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-7 9 7M5.5 10v10h13V10M10 20v-6h4v6"/></svg></button>
             <button type="button" class="color-status room-share-btn" id="roomShareBtn" hidden>
                 <span class="room-share-number"></span>
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -77,6 +78,43 @@
             </button>
         </div>
     </div>
+
+    <dialog id="roomPreferencesDialog" class="qi-time-control-dialog room-preferences-dialog" aria-labelledby="roomPreferencesTitle">
+        <form method="dialog">
+            <button type="submit" class="qi-time-control-close" aria-label="关闭设置">×</button>
+        </form>
+        <h3 class="qi-time-control-title" id="roomPreferencesTitle">设置</h3>
+        <div class="room-preferences-tabs" role="tablist" aria-label="样式设置">
+            <button type="button" role="tab" id="roomGeneralPreferencesTab" aria-selected="true" aria-controls="roomGeneralPreferences">通用</button>
+            <button type="button" role="tab" id="roomGamePreferencesTab" aria-selected="false" aria-controls="roomGamePreferences" tabindex="-1"></button>
+        </div>
+        <div class="room-preferences-fields" role="tabpanel" id="roomGeneralPreferences" aria-labelledby="roomGeneralPreferencesTab">
+            <label>洞的样式 <select id="holeStyleSelect" class="board-size-select">
+                <option value="block">方块</option>
+                <option value="hole">洞</option>
+                <option value="void">空</option>
+            </select></label>
+            <label>棋子的样式 <select id="roomGeneralStoneShapeSelect" class="board-size-select">
+                <option value="round">圆形</option>
+                <option value="square">方形</option>
+                <option value="four-lobed">四瓣形</option>
+                <option value="petal-ring">瓣环组合</option>
+            </select></label>
+        </div>
+        <div class="room-preferences-fields" role="tabpanel" id="roomGamePreferences" aria-labelledby="roomGamePreferencesTab" hidden>
+            <label>棋子的样式 <select id="roomGameStoneShapeSelect" class="board-size-select">
+                <option value="">跟随通用</option>
+                <option value="round">圆形</option>
+                <option value="square">方形</option>
+                <option value="four-lobed">四瓣形</option>
+                <option value="petal-ring">瓣环组合</option>
+            </select></label>
+            <div id="roomGreedyPreferences" hidden>
+                <label>单选时自动落子 <input type="checkbox" id="greedyAutoSingleCaptureCheckbox"></label>
+            </div>
+        </div>
+        <p id="roomPreferencesStatus" class="room-preferences-status" role="status" hidden></p>
+    </dialog>
 
     <div id="rulesModal" class="rules-modal">
         <div class="rules-content">

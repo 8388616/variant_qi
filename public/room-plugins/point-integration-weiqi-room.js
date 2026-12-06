@@ -4,7 +4,7 @@ window.RoomPlugins['point-integration-weiqi'] = {
         "title": "点数积分围棋",
         "rulesHtml": "基本规则同围棋。每手落子后按「最近的棋子」把整盘每个点归属给一方（同距平分），"
             + "双方各自累计；下满「路数² 以内最大的偶数」手或连续两虚即终局，按累计总点数比大小。"
-            + "白方开局另有 2300 点，没有贴点。<br />",
+            + "白方开局另有 2340 点，没有贴点。<br />",
         "defaultKomiText": "无贴点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,

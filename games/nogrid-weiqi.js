@@ -804,7 +804,7 @@ class NogridWeiqiRoom extends QiTwoPlayerRoomBase {
 
             case 'move': {
                 if (!this._timeAllowsPlay(slot)) {
-                    if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;
@@ -844,7 +844,7 @@ class NogridWeiqiRoom extends QiTwoPlayerRoomBase {
 
             case 'pass': {
                 if (!this._timeAllowsPlay(slot)) {
-                    if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;

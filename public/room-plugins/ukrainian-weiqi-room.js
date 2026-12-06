@@ -448,7 +448,11 @@ const BOARD_MARK_CHAR_LIST = (() => {
             }
 
             const canPreview = ps.tryPlayMode && ps.replayMode ? !ps.waitingScoreConfirm : (!ps.gameOver && ps.isMyTurn);
-            if (canPreview) {
+            if (ps.editModeEnabled) {
+                d.hoverPreviewStone(ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
+                    pageState: ps, isHoverValid: ps.isHoverValid
+                });
+            } else if (canPreview) {
                 let previewRow = -1, previewCol = -1, previewActive = false;
                 if (isMouseDevice && ps.hoverRow >= 0 && ps.hoverCol >= 0 && isPreviewGeometryValid(ps.hoverRow, ps.hoverCol)) {
                     previewRow = ps.hoverRow; previewCol = ps.hoverCol; previewActive = true;
@@ -1330,6 +1334,7 @@ syncState,
         if (isMouseDevice) {
             canvas.addEventListener('click', canvasClickHandler);
             canvas.addEventListener('mousemove', (e) => {
+                if (ps.editModeEnabled) return;
                 if (ps.waitingScoreConfirm) {
                     if (ps.isHoverValid) { ps.isHoverValid = false; ps.hoverRow = -1; ps.hoverCol = -1; drawCompoundBoard(); }
                     return;
@@ -1344,7 +1349,7 @@ syncState,
                 drawCompoundBoard();
             });
             canvas.addEventListener('mouseleave', () => {
-                if (!ps.waitingScoreConfirm) {
+                if (!ps.editModeEnabled && !ps.waitingScoreConfirm) {
                     ps.isHoverValid = false;
                     ps.hoverRow = -1; ps.hoverCol = -1;
                     drawCompoundBoard();

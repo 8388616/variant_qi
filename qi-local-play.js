@@ -118,11 +118,13 @@ class LocalPlay {
     }
 
     resume(client) {
-        if (!this.active || this.client && this.client.readyState === 1) return false;
+        if (!this.active || this.client && this.client.readyState === 1
+            || !this.room.canClaimSeat(client, 'local')) return false;
         this.client = client;
         this.room.observers.delete(client);
         client._qiLocalPlay = this;
         this.lastSlot = null;
+        this.room.releaseSeatReservation('local');
         this.room.clearDestroyTimer();
         this.send({ type: 'localGameStarted', token: this.token });
         this.syncColor();
@@ -135,7 +137,10 @@ class LocalPlay {
     }
 
     disconnect(client) {
-        if (this.client === client) this.client = null;
+        if (this.client === client) {
+            this.room.reserveSeat(client);
+            this.client = null;
+        }
         client._qiLocalPlay = null;
         this.room.syncSoloSeatState();
         this.room.scheduleDestruction();
@@ -225,14 +230,15 @@ function install(room) {
         const original = logic[method].bind(logic);
         logic[method] = (...args) => {
             if (room.localPlay) room.localPlay.stop();
-            return original(...args);
+            const result = original(...args);
+            if (room.clearSeatReservations()) room.syncSwitchState();
+            return result;
         };
     }
 }
 
 function resume(room, client) {
     if (!room.observers.has(client)) return;
-    room.purgeDeadClients();
     if (!room.getSoloMode() || room.getHumanCount()) {
         client.send(JSON.stringify({ type: 'soloSeatState', ...room.soloSeatState() }));
         return;
@@ -242,8 +248,8 @@ function resume(room, client) {
         return;
     }
     const logic = room.gameLogic;
-    const slot = logic.computerSlot === 'player1' ? 'player2' : 'player1';
-    room.setPlayerSlot(client, slot);
+    const slot = room.getSoloSeat();
+    if (!room.setPlayerSlot(client, slot)) return;
     logic.hostWs = client;
     if (logic.slotJoinedAt) logic.slotJoinedAt[slot] = Date.now();
     client.send(JSON.stringify({ type: 'colorAssigned', color: slot, isHost: true, finalized: true, localPlay: false }));

@@ -591,13 +591,12 @@ const R = (function () {
             // 棋子（菱形格较扁，字号略小于格高；黑棋比白棋略大，与国际象棋一致）
             ctx2d.textAlign = 'center';
             ctx2d.textBaseline = 'middle';
-            for (const k in ps.board) {
-                const id = R.CELL_INDEX[k];
+            const drawPieceAt = (piece, id) => {
                 const { x, y } = cellCenter(displayId(id));
-                const glyph = pieceLabel(ps.board[k]);
-                const fontSize = SCALE * 0.7 * (ps.board[k][0] === 'w' ? 1 : 1.05);
+                const glyph = pieceLabel(piece);
+                const fontSize = SCALE * 0.7 * (piece[0] === 'w' ? 1 : 1.05);
                 ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
-                if (ps.board[k][0] === 'w') {
+                if (piece[0] === 'w') {
                     ctx2d.lineWidth = Math.max(1.5, SCALE * 0.04);
                     ctx2d.strokeStyle = '#1a1a1a';
                     ctx2d.fillStyle = '#f7f7f7';
@@ -607,7 +606,9 @@ const R = (function () {
                     ctx2d.fillStyle = '#1a1a1a';
                     ctx2d.fillText(glyph, x, y + SCALE * 0.03);
                 }
-            }
+            };
+            for (const k in ps.board) drawPieceAt(ps.board[k], R.CELL_INDEX[k]);
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             // 选中
             if (ps.selectedId >= 0) {

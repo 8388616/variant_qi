@@ -146,6 +146,9 @@
         const id = gameId || (record && (record.gameId || record.gameType));
         if (!id || !SGF_GAMES.has(String(id))) return { ok: false, reason: '该棋种不支持 SGF' };
         if (!record || typeof record !== 'object') return { ok: false, reason: '没有棋谱' };
+        if (id === 'front-back-weiqi' && record.initialPosition?.length) {
+            return { ok: false, reason: 'SGF 无法保留正反两面的初始局面，请导出 JSON' };
+        }
         const size = Number(record.boardSize);
         if (!Number.isInteger(size) || size < 1 || size > 52) return { ok: false, reason: '路数超出 SGF 能表达的范围（1–52）' };
         const moves = Array.isArray(record.moves) ? record.moves : [];

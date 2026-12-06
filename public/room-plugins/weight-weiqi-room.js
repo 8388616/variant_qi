@@ -36,7 +36,7 @@ window.RoomPlugins["weight-weiqi"] = {
 const C = QiSquareWeiqiCanvas;
 
         const ps = {
-            boardSize: 19,
+            BOARD_SIZE: 19,
             KOMI: 1048,
             PADDING: 0,
             CELL_SIZE: 0,

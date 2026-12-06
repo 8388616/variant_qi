@@ -525,37 +525,40 @@ return {
                 }
             }
 
+            const drawPieceAt = (piece, r, c) => {
+                const d = toDisplayCoord(r, c);
+                const { x, y } = squareCenter(d.row, d.col);
+                const radius = cellSize * 0.40;
+                ctx2d.shadowOffsetY = radius * 0.2;
+                ctx2d.shadowBlur = radius * 0.4;
+                ctx2d.shadowColor = 'rgba(0,0,0,0.4)';
+                ctx2d.beginPath();
+                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
+                ctx2d.fillStyle = '#f4dcac';
+                ctx2d.fill();
+                ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
+                ctx2d.strokeStyle = '#c49c6a';
+                ctx2d.lineWidth = 1.5;
+                ctx2d.stroke();
+                const color = piece[0] === 'r' ? '#932c13' : '#222';
+                ctx2d.fillStyle = color;
+                ctx2d.font = `${cellSize * 0.48}px XiangqiPiece`;
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                ctx2d.fillText(R.pieceLabel(piece), x, y + cellSize * 0.02);
+                ctx2d.beginPath();
+                ctx2d.arc(x, y, radius * 0.78, 0, Math.PI * 2);
+                ctx2d.strokeStyle = color;
+                ctx2d.lineWidth = 1.2;
+                ctx2d.stroke();
+            };
             for (let r = 0; r < R.BOARD_H; r++) {
                 for (let c = 0; c < R.BOARD_W; c++) {
                     const piece = ps.board[r][c];
-                    if (!piece) continue;
-                    const d = toDisplayCoord(r, c);
-                    const { x, y } = squareCenter(d.row, d.col);
-                    const radius = cellSize * 0.40;
-                    ctx2d.shadowOffsetY = radius * 0.2;
-                    ctx2d.shadowBlur = radius * 0.4;
-                    ctx2d.shadowColor = 'rgba(0,0,0,0.4)';
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                    ctx2d.fillStyle = '#f4dcac';
-                    ctx2d.fill();
-                    ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
-                    ctx2d.strokeStyle = '#c49c6a';
-                    ctx2d.lineWidth = 1.5;
-                    ctx2d.stroke();
-                    const color = piece[0] === 'r' ? '#932c13' : '#222';
-                    ctx2d.fillStyle = color;
-                    ctx2d.font = `${cellSize * 0.48}px XiangqiPiece`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    ctx2d.fillText(R.pieceLabel(piece), x, y + cellSize * 0.02);
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius * 0.78, 0, Math.PI * 2);
-                    ctx2d.strokeStyle = color;
-                    ctx2d.lineWidth = 1.2;
-                    ctx2d.stroke();
+                    if (piece) drawPieceAt(piece, r, c);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             if (ps.selectedRow >= 0) {
                 const d = toDisplayCoord(ps.selectedRow, ps.selectedCol);

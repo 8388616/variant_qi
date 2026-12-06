@@ -670,31 +670,34 @@ return {
             }
 
             // 棋子
+            const drawPieceAt = (piece, r, s) => {
+                const disp = toDisplaySector(s);
+                const { x, y } = cellCenter(r, disp);
+                const isWhite = piece[0] === 'w';
+                const fontSize = ringW * 0.64 * (isWhite ? 1 : 1.05);
+                ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                const glyph = R.pieceLabel(piece);
+                const gy = y + ringW * 0.03;
+                if (isWhite) {
+                    ctx2d.lineWidth = Math.max(1.5, ringW * 0.032);
+                    ctx2d.strokeStyle = '#1a1a1a';
+                    ctx2d.fillStyle = '#f7f7f7';
+                    ctx2d.strokeText(glyph, x, gy);
+                    ctx2d.fillText(glyph, x, gy);
+                } else {
+                    ctx2d.fillStyle = '#1a1a1a';
+                    ctx2d.fillText(glyph, x, gy);
+                }
+            };
             for (let r = 0; r < R.RINGS; r++) {
                 for (let s = 0; s < R.SECTORS; s++) {
                     const piece = ps.board[R.key(r, s)];
-                    if (!piece) continue;
-                    const disp = toDisplaySector(s);
-                    const { x, y } = cellCenter(r, disp);
-                    const isWhite = piece[0] === 'w';
-                    const fontSize = ringW * 0.64 * (isWhite ? 1 : 1.05);
-                    ctx2d.font = `${fontSize}px "XiangqiPiece", "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    const glyph = R.pieceLabel(piece);
-                    const gy = y + ringW * 0.03;
-                    if (isWhite) {
-                        ctx2d.lineWidth = Math.max(1.5, ringW * 0.032);
-                        ctx2d.strokeStyle = '#1a1a1a';
-                        ctx2d.fillStyle = '#f7f7f7';
-                        ctx2d.strokeText(glyph, x, gy);
-                        ctx2d.fillText(glyph, x, gy);
-                    } else {
-                        ctx2d.fillStyle = '#1a1a1a';
-                        ctx2d.fillText(glyph, x, gy);
-                    }
+                    if (piece) drawPieceAt(piece, r, s);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             // 选中格
             if (ps.selectedRow >= 0) {

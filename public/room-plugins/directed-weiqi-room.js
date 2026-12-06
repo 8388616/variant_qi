@@ -12,17 +12,20 @@ window.RoomPlugins['directed-weiqi'] = (() => {
     const arrowBack = arrowArmLength * Math.cos(Math.PI / 4);
     const arrowSide = arrowArmLength * Math.sin(Math.PI / 4);
 
+    function arrowTip(from, to) {
+        // 两翼各自的中点连线以格线中点为中心。
+        const fraction = (1 + arrowBack) / 2;
+        return { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
+    }
+
     function traceArrowBetween(path, from, to) {
         const dx = to.x - from.x;
         const dy = to.y - from.y;
-        // 两翼各自的中点连线以格线中点为中心。
-        const midX = (from.x + to.x) / 2;
-        const midY = (from.y + to.y) / 2;
-        const halfBackX = dx * arrowBack / 2;
-        const halfBackY = dy * arrowBack / 2;
-        path.moveTo(midX - halfBackX - dy * arrowSide, midY - halfBackY + dx * arrowSide);
-        path.lineTo(midX + halfBackX, midY + halfBackY);
-        path.lineTo(midX - halfBackX + dy * arrowSide, midY - halfBackY - dx * arrowSide);
+        const tip = arrowTip(from, to);
+        const baseX = tip.x - dx * arrowBack, baseY = tip.y - dy * arrowBack;
+        path.moveTo(baseX - dy * arrowSide, baseY + dx * arrowSide);
+        path.lineTo(tip.x, tip.y);
+        path.lineTo(baseX + dy * arrowSide, baseY - dx * arrowSide);
     }
 
 return {
@@ -286,6 +289,11 @@ return {
 
             return {
                 edges,
+                gridEdgeDirection(r1, c1, r2, c2) {
+                    const a = point(r1, c1), b = point(r2, c2);
+                    // 格线上显示的箭头与存储的供气方向相反。
+                    return Number(arrows.has(key(b, a))) - Number(arrows.has(key(a, b)));
+                },
                 tryPlaceStone,
                 countLiberties: (board, r, c) => liberties(board.flat(), point(r, c)).size,
                 removeDeadAndDying,
@@ -494,6 +502,26 @@ const BOARD_MARK_CHAR_LIST = (() => {
             return arrow;
         }
 
+        function traceDirectedGrid(path) {
+            const { BOARD_SIZE: size, PADDING: padding, CELL_SIZE: cell } = ps;
+            const point = (r, c) => ({ x: padding + c * cell, y: padding + (size - 1 - r) * cell });
+            function traceEdge(r1, c1, r2, c2) {
+                const direction = topology.gridEdgeDirection(r1, c1, r2, c2);
+                const a = point(r1, c1), b = point(r2, c2);
+                const from = direction < 0 ? b : a;
+                const to = direction < 0 ? a : b;
+                const end = direction ? arrowTip(from, to) : to;
+                path.moveTo(from.x, from.y);
+                path.lineTo(end.x, end.y);
+            }
+            for (let r = 0; r < size; r++) {
+                for (let c = 0; c < size; c++) {
+                    if (r + 1 < size) traceEdge(r, c, r + 1, c);
+                    if (c + 1 < size) traceEdge(r, c, r, c + 1);
+                }
+            }
+        }
+
         function traceArrow(path, [r1, c1, r2, c2]) {
             // 棋谱仍记录供气方向，棋盘箭头则指向供气的点。
             const from = ps.recordPointToCanvas(r2, c2);
@@ -559,6 +587,9 @@ const BOARD_MARK_CHAR_LIST = (() => {
             roomId,
             roomPassword,
             isMouseDevice,
+            getBoardGrid: () => topology.edges.length
+                ? { key: 'directed:' + topologyKey, trace: traceDirectedGrid }
+                : undefined,
             afterDrawBoard() {
                 drawArrows();
                 syncScrollbarsFromView();

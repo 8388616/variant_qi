@@ -54,9 +54,13 @@
       if (focus) login.focus();
     }
     function render(nextUser) {
+      const previousId = window.qiAccountUserId;
       user = nextUser;
+      window.qiAccountUserId = user?.id ?? null;
+      if (previousId !== window.qiAccountUserId) window.dispatchEvent(new Event("qiAccountChanged"));
       const chars = user ? [...user.username] : [];
-      login.textContent = user ? chars.slice(0, 8).join("") + (chars.length > 8 ? "…" : "") : "登入";
+      const label = login.querySelector(".room-mobile-label") || login;
+      label.textContent = user ? chars.slice(0, 8).join("") + (chars.length > 8 ? "…" : "") : "登入";
       login.title = user ? user.username : "登入";
       login.classList.toggle("qi-account-name", !!user);
       if (isLobby) login.classList.toggle("header-action-btn", !user);
@@ -309,9 +313,15 @@
       this.addEventListener("message", e => {
         let msg;
         try { msg = JSON.parse(e.data); } catch (_) { return; }
-        const subGameId = msg.subGameId || msg.state?.subGameId;
-        if (subGameId) currentSubGameId = subGameId;
         const state = msg.state || msg;
+        const gameType = window.__qiRoomRoute.gameType;
+        const subGameId = msg.subGameId || state.subGameId ||
+          (gameType === "custom-weiqi" && state.boardShape ? gameType : null) ||
+          (msg.type === "joined" ? gameType : null);
+        if (subGameId && subGameId !== currentSubGameId) {
+          currentSubGameId = subGameId;
+          window.dispatchEvent(new CustomEvent("qiRoomSubGameChanged", { detail: subGameId }));
+        }
         if (state.slots) {
           for (const slot of ['player1', 'player2'])
             if (state.slots[slot] !== undefined) roomSlots[slot] = !!state.slots[slot];

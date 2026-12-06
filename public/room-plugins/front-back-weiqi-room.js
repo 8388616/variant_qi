@@ -69,6 +69,7 @@ let boardA = initBoard(BOARD_SIZE);
         let cachedLiveB = null, cachedTerrB = null;
         /** createWeiqiMessageBindings 使用的 pageState（与标准围棋页 ps 字段对齐） */
         const ps = {
+            get BOARD_SIZE() { return BOARD_SIZE; },
             mySlot: null,
             slots: { player1: false, player2: false },
             ws: null,
@@ -97,6 +98,7 @@ let boardA = initBoard(BOARD_SIZE);
         let updateRadioStylesBound = () => {};
         /** 每步完整局面，供 live 复盘 / import 打谱 / 试下 */
         let liveReplaySnaps = [];
+        let liveInitialPosition = [];
         let replaySnaps = [];
         let tryPlaySnaps = [];
         let tryPlayMoveList = [];
@@ -360,28 +362,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                 C().draw.estimateOverlay(ctxA, boardA, BOARD_SIZE, PADDING, CELL_SIZE, cachedLiveA, cachedTerrA);
                 C().draw.estimateOverlay(ctxB, boardB, BOARD_SIZE, PADDING, CELL_SIZE, cachedLiveB, cachedTerrB);
             }
-            drawHover(ctxA, boardA, minesA, 'A', hoverA);
-            drawHover(ctxB, boardB, minesB, 'B', hoverB);
-            // 编辑模式悬停预览（按当前工具着色，画在有效的一层）
-            const editCb = document.getElementById('editModeCheckbox');
-            const editSel = document.getElementById('editToolSelect');
-            if ((ps.editModeEnabled || (editCb && editCb.checked)) && ps.isHoverValid && ps.hoverRow >= 0 && ps.hoverCol >= 0) {
-                const t = (editSel && editSel.value) || 'empty';
-                let hoverColor = null;
-                if (t === 'white') hoverColor = '#fff';
-                else if (t === 'black') hoverColor = '#222';
-                else if (t !== 'empty') hoverColor = '#666';
-                if (hoverColor) {
-                    const ctx = expectedBoard === 'A' ? ctxA : ctxB;
-                    const x = PADDING + ps.hoverCol * CELL_SIZE;
-                    const y = PADDING + ps.hoverRow * CELL_SIZE;
-                    ctx.globalAlpha = 0.45;
-                    ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, CELL_SIZE * 0.44, undefined, hoverColor === '#fff' ? 2 : 1);
-                    ctx.fillStyle = hoverColor;
-                    ctx.fill();
-                    ctx.globalAlpha = 1;
-                }
+            if (ps.editModeEnabled) {
+                const back = ps.hoverRow >= BOARD_SIZE;
+                const row = back ? ps.hoverRow - BOARD_SIZE : ps.hoverRow;
+                C().draw.hoverPreviewStone(back ? ctxB : ctxA, row, ps.hoverCol, back ? boardB : boardA, PADDING, CELL_SIZE, {
+                    pageState: ps, isHoverValid: ps.isHoverValid
+                });
+            } else {
+                drawHover(ctxA, boardA, minesA, 'A', hoverA);
+                drawHover(ctxB, boardB, minesB, 'B', hoverB);
             }
         }
 
@@ -496,9 +485,14 @@ const scoreTitle = document.getElementById('scoreTitle');
          * 从手顺重建局面序列（与 front-back-weiqi.js 一致：含劫、清雷、对面生雷）。
          * @returns {Array<{boardA:number[][],boardB:number[][],minesA,minesB,lastMoveMarkers,nextMoveNumber:number,passCounter:number}>}
          */
-        function buildFrontBackReplaySnapshots(coords, n) {
+        function buildFrontBackReplaySnapshots(coords, n, initialPosition = liveInitialPosition) {
             let boardA = initBoard(n);
             let boardB = initBoard(n);
+            for (const stone of initialPosition) {
+                const [row, col] = stone.slice(2).split(',').map(Number);
+                const board = stone[1] === 'A' ? boardA : boardB;
+                if (board[row]?.[col] === 0) board[row][col] = stone[0] === 'B' ? 1 : 2;
+            }
             let minesA = [];
             let minesB = [];
             let nextMoveNumber = 1;
@@ -876,7 +870,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         function setLiveViewStep(step) {
-            if (ps.replayMode) return;
+            if (ps.replayMode || ps.editModeEnabled) return;
             clearMobileMovePreview();
             const total = getLiveReplayTotal();
             let s = step;
@@ -906,6 +900,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (tryPlayBtn) {
                 tryPlayBtn.style.display = showMatchButtons ? 'none' : '';
                 tryPlayBtn.innerText = ps.tryPlayMode ? '试下结束' : '试下';
+                tryPlayBtn.disabled = !!ps.editModeEnabled;
             }
         }
 
@@ -936,7 +931,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function enterReplayMode(data) {
             const moves = (data && data.moves) ? data.moves : [];
-            replaySnaps = buildFrontBackReplaySnapshots(moves, BOARD_SIZE);
+            replaySnaps = buildFrontBackReplaySnapshots(moves, BOARD_SIZE, data?.initialPosition);
             ps.replayTotalSteps = Math.max(0, replaySnaps.length - 1);
             ps.replayMode = true;
             ps.tryPlayMode = false;
@@ -1276,6 +1271,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (!s) return;
             clearMobileMovePreview();
             if (s.boardSize && s.boardSize !== BOARD_SIZE) {
+                editApi.clearEditModeUi();
+                liveReplaySnaps = [];
                 BOARD_SIZE = s.boardSize;
                 boardA = initBoard(BOARD_SIZE);
                 boardB = initBoard(BOARD_SIZE);
@@ -1285,7 +1282,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                 const sel = document.getElementById('boardSizeSelect');
                 if (sel) sel.value = BOARD_SIZE;
             }
+            if (Array.isArray(s.initialPosition) && (s.initialPosition.length !== liveInitialPosition.length
+                || s.initialPosition.some((stone, i) => stone !== liveInitialPosition[i]))) {
+                liveInitialPosition = s.initialPosition;
+                liveReplaySnaps = [];
+            }
             moveCoords = s.moveCoords || moveCoords;
+            if (s.matchStarted !== undefined) ps.matchStarted = !!s.matchStarted;
+            if (s.matchTime !== undefined) ps.matchTime = s.matchTime;
+            ps.gameStarted = moveCoords.length > 0;
             ps.gameOver = !!s.gameOver;
             ps.winner = s.winner;
             if (s.recordResultText !== undefined) ps.recordResultText = s.recordResultText || null;
@@ -1321,12 +1326,10 @@ const scoreTitle = document.getElementById('scoreTitle');
                 lastMoveMarkers = (s.lastMoveMarkers || []).map(m => ({ ...m }));
             }
 
-            const hasStone = boardA.some(r => r.some(v => v !== 0)) || boardB.some(r => r.some(v => v !== 0));
-            const hasMine = minesA.length > 0 || minesB.length > 0;
-            const hasPlayer = ps.slots.player1 || ps.slots.player2;
-            const sizeSelect = document.getElementById('boardSizeSelect');
-            const liveTotal = getLiveReplayTotal();
-            window.QiRoomGameSwitcher.syncSettingsSelect(sizeSelect);
+            editApi.updateEditModeUI();
+            editApi.restoreLocalEditAfterSync();
+            if (state.type === 'editBoardAccepted') editApi.noteEditBoardAccepted({ board: boardA.concat(boardB) });
+            window.QiRoomGameSwitcher.syncSettingsSelect(document.getElementById('boardSizeSelect'));
 
             ps.isMyTurn = !isLiveBrowsingHistory() && !ps.tryPlayMode && isMyTurn();
             updateRecordButtonsBound();
@@ -1383,7 +1386,13 @@ const scoreTitle = document.getElementById('scoreTitle');
             setLiveViewStep,
             getWs: () => ps.ws,
             getBoardSize: () => BOARD_SIZE,
-            setBoardSize: (n) => { BOARD_SIZE = n; },
+            setBoardSize(n) {
+                if (n !== BOARD_SIZE) {
+                    editApi.clearEditModeUi();
+                    liveReplaySnaps = [];
+                    BOARD_SIZE = n;
+                }
+            },
             getKomi: () => 0,
             setKomi: () => {},
             getBoard: getMergedBoardForBindings,
@@ -1425,6 +1434,13 @@ syncState,
                 openScoreConfirmPanel(lead, ps._lastScoreBlack, ps._lastScoreWhite);
             },
             isMouseDevice,
+            hideSeatOverlay: () => !!ps.editModeEnabled,
+            updateEditModeUI() {
+                const wasEditing = editApi.isEditModeActive();
+                editApi.updateEditModeUI();
+                if (wasEditing && !editApi.isEditModeActive()) restoreLiveOpening();
+            },
+            onImportSuccessBeforeSync: () => editApi.clearEditModeUi(),
             onNewGameStarted: () => { userBoardMarks = Object.create(null); userStoneMarks = Object.create(null); },
             onRoomReset: () => { userBoardMarks = Object.create(null); userStoneMarks = Object.create(null); },
             onBoardSizeChanged: (msg) => {
@@ -1432,6 +1448,8 @@ syncState,
                 const sel = document.getElementById('boardSizeSelect');
                 if (sel) sel.value = msg.boardSize;
                 if (msg.boardSize !== BOARD_SIZE) {
+                    editApi.clearEditModeUi();
+                    liveReplaySnaps = [];
                     BOARD_SIZE = msg.boardSize;
                     boardA = initBoard(BOARD_SIZE);
                     boardB = initBoard(BOARD_SIZE);
@@ -1510,6 +1528,7 @@ syncState,
 
         function attachCanvas(canvas, which, hoverRef) {
             canvas.addEventListener('click', (e) => {
+                if (ps.editModeEnabled) return;
                 if (suppressCanvasClickAfterLongMark) {
                     e.preventDefault();
                     return;
@@ -1595,7 +1614,7 @@ syncState,
             });
             if (isMouseDevice) {
                 canvas.addEventListener('mousemove', (e) => {
-                    if (ps.waitingScoreConfirm) return;
+                    if (ps.editModeEnabled || ps.waitingScoreConfirm) return;
                     const rect = canvas.getBoundingClientRect();
                     const scale = CANVAS_PX / rect.width;
                     const x = (e.clientX - rect.left) * scale;
@@ -1614,6 +1633,7 @@ syncState,
                     drawAllBoards();
                 });
                 canvas.addEventListener('mouseleave', () => {
+                    if (ps.editModeEnabled) return;
                     hoverRef.row = -1;
                     hoverRef.ok = false;
                     drawAllBoards();
@@ -1701,46 +1721,41 @@ syncState,
 
         updateBoardGeometry();
 
-        /* board edit UI */
-        if (typeof QiWeiqiSquarePageRuntime !== 'undefined' && QiWeiqiSquarePageRuntime.installBoardEditUI && typeof ps !== 'undefined') {
-            const _editApi = QiWeiqiSquarePageRuntime.installBoardEditUI({
-                ps: ps,
-                canvas: document.getElementById('goBoard'),
-                mode: 'grid2d',
-                pickAtClient(clientX, clientY) {
-                    if (typeof canvasCoordsFromClient === 'function' && typeof getClosestIntersection === 'function') {
-                        const p = canvasCoordsFromClient(clientX, clientY);
-                        return getClosestIntersection(p.x, p.y);
-                    }
-                    if (typeof pickIntersectionAtCanvas === 'function') {
-                        const canvasEl = document.getElementById('goBoard');
-                        const rect = canvasEl.getBoundingClientRect();
-                        const scale = canvasEl.width / rect.width;
-                        return pickIntersectionAtCanvas((clientX - rect.left) * scale, (clientY - rect.top) * scale);
-                    }
-                    return null;
-                },
-                drawBoard: typeof drawAllBoards === 'function' ? drawAllBoards : function () {},
-                getBoard() { return ps.board; },
-                setBoard(b) { ps.board = b; },
-                emptyBoard() {
-                    const n = ps.BOARD_SIZE || ps.boardSize || ps.board.length;
-                    return Array(n).fill(null).map(function () { return Array(n).fill(0); });
-                }
-            });
-            if (typeof syncState === 'function') {
-                const _sync0 = syncState;
-                syncState = function (state) {
-                    if (state) {
-                        if (state.initialBoard) ps.liveOpeningBoard = state.initialBoard;
-                        ps.gameStarted = (state.numberOfHands || 1) > 1;
-                    }
-                    _sync0(state);
-                    _editApi.updateEditModeUI();
-                };
-            }
+        function restoreLiveOpening() {
+            if (liveReplaySnaps[0]) applySnapToGlobals(liveReplaySnaps[0]);
+            drawAllBoards();
         }
 
+        const editApi = R().installBoardEditUI({
+            ps,
+            canvases: [canvasA, canvasB],
+            pickAtClient(clientX, clientY, canvas) {
+                const { x, y } = canvasCoordsFromClient(canvas, clientX, clientY);
+                if (x < 0 || x > CANVAS_PX || y < 0 || y > CANVAS_PX) return null;
+                const { row, col } = getClosestIntersection(x, y);
+                if (row < 0 || col < 0) return null;
+                // 公共编辑器的行号前半段对应正面，后半段对应反面。
+                return { row: canvas === canvasB ? BOARD_SIZE + row : row, col };
+            },
+            drawBoard: drawAllBoards,
+            getBoard: () => boardA.concat(boardB),
+            setBoard(board) {
+                boardA = board.slice(0, BOARD_SIZE);
+                boardB = board.slice(BOARD_SIZE);
+            },
+            emptyBoard: () => initBoard(BOARD_SIZE).concat(initBoard(BOARD_SIZE)),
+            sendBoard(board) {
+                if (ps.ws?.readyState !== WebSocket.OPEN) return;
+                ps.ws.send(JSON.stringify({ type: 'editBoard', boardA: board.slice(0, BOARD_SIZE), boardB: board.slice(BOARD_SIZE) }));
+            },
+            onEditModeChange(active) {
+                canvasA.style.touchAction = canvasB.style.touchAction = active ? 'none' : '';
+                clearMobileMovePreview();
+                updateReplayUI();
+                _weiqiBindings.updateSeatOverlay();
+            },
+            onCancelEdit: restoreLiveOpening
+        });
         window.addEventListener('qiStoneAppearanceChanged', drawAllBoards);
         connectWebSocket();
         })();

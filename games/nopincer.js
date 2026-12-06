@@ -294,7 +294,7 @@ class NoPincerRoom extends QiTwoPlayerRoomBase
                 // 必须是轮到的那一方（不限时的对局 _timeAllowsPlay 不校验行棋方，这里补上）
                 if (slot !== (this.currentPlayer === 1 ? 'player1' : 'player2')) return;
                 if (!this._timeAllowsPlay(slot)) {
-                    if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;

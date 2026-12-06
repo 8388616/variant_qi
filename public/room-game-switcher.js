@@ -4,6 +4,7 @@
     let socket = null;
     let joined = false;
     let canSwitch = false;
+    let switchMessage = '';
     let busy = false;
     let timeout = null;
     let menu, trigger, hint;
@@ -14,7 +15,7 @@
         settingsSelects.add(select);
         select.style.display = 'inline-block';
         select.disabled = !joined || !canSwitch;
-        select.title = canSwitch ? '' : window.__qiTsumego ? '解题时不能更改设置' : '已有多人落座，不能切换';
+        select.title = canSwitch ? '' : window.__qiTsumego ? '解题时不能更改设置' : switchMessage || '已有多人落座，不能切换';
     }
 
     window.QiRoomGameSwitcher = { syncSettingsSelect, canChangeSettings: () => joined && canSwitch };
@@ -24,7 +25,7 @@
         if (!menu) return;
         const enabled = joined && canSwitch && !busy;
         hint.textContent = window.__qiTsumego ? (canSwitch ? '选择棋类，创建新的题目。' : '解题时不能更改棋类。') : !joined ? '正在连接房间…' : busy ? '正在切换棋类…'
-            : !canSwitch ? '已有其他人落座，目前不能切换棋类。'
+            : !canSwitch ? switchMessage || '已有其他人落座，目前不能切换棋类。'
                 : '切换后重新开始；房间号和密码保持不变。';
         menu.querySelectorAll('[data-game]').forEach((button) => {
             button.disabled = !enabled || button.dataset.game === window.__qiRoomRoute.gameType;
@@ -192,6 +193,7 @@
                 }
                 if (msg.type === 'roomSwitchState') {
                     canSwitch = !!msg.canSwitch;
+                    switchMessage = msg.message || '';
                     window.__qiCanChangeRoomSettings = canSwitch;
                     refresh();
                     window.dispatchEvent(new CustomEvent('qiRoomSettingsAvailability', { detail: canSwitch }));

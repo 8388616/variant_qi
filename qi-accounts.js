@@ -4,6 +4,9 @@ const argon2 = require("argon2");
 const { Pool } = require("pg");
 const rateLimit = require("express-rate-limit");
 const svgCaptcha = require("svg-captcha");
+const { getGameName } = require("./public/game-catalog");
+const holeStyles = new Set(["block", "hole", "void"]);
+const stoneShapes = new Set(["round", "square", "four-lobed", "petal-ring"]);
 const challenges = new Map();
 const COOKIE = "qi_session";
 const TTL = 30 * 86400000;
@@ -232,6 +235,19 @@ function mount(app) {
       res.status(503).json({ error: "账号服务暂时不可用。" });
     }
   });
+  app.get("/qi/auth/preferences", async (req, res) => {
+    try {
+      const auth = await session(req);
+      if (!auth) return res.status(401).json({ error: "请先登入。" });
+      const result = await pool.query(
+        "SELECT preferences FROM user_preferences WHERE user_id=$1",
+        [auth.user.id],
+      );
+      res.json({ userId: auth.user.id, preferences: result.rows[0]?.preferences ?? {} });
+    } catch (_) {
+      res.status(503).json({ error: "无法读取账号偏好。" });
+    }
+  });
   app.get("/qi/auth/recent-games", async (req, res) => {
     try {
       const auth = await session(req);
@@ -254,6 +270,44 @@ function mount(app) {
       return res.status(403).json({ error: "请求来源无效。" });
     if (!pool) return res.status(503).json({ error: "账号服务尚未配置。" });
     next();
+  });
+  app.post("/qi/auth/preferences", async (req, res) => {
+    try {
+      const auth = await session(req);
+      if (!auth) return res.status(401).json({ error: "请先登入。" });
+      const { accountId, setting, value, game } = req.body ?? {};
+      if (accountId !== String(auth.user.id))
+        return res.status(409).json({ error: "登入账号已更改。" });
+      const perGame = setting === "gameStoneShape";
+      const valid = setting === "holeStyle" ? holeStyles.has(value)
+        : setting === "greedyAutoSingleCapture" ? typeof value === "boolean"
+        : (setting === "stoneShape" || perGame) && (value === null || stoneShapes.has(value));
+      const validGame = typeof game === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(game)
+        && typeof getGameName(game) === "string" && getGameName(game) !== game;
+      if (!valid || (perGame ? !validGame : game !== undefined))
+        return res.status(400).json({ error: "偏好选项无效。" });
+
+      // 只合并本次修改的字段，避免其它标签页同时更新时覆盖了它们的设置。
+      const result = await pool.query(
+        `INSERT INTO user_preferences (user_id, preferences)
+         VALUES ($1, CASE WHEN $2::text = 'gameStoneShape'
+           THEN jsonb_build_object('stoneShapeByGame', jsonb_strip_nulls(jsonb_build_object($3::text, $4::jsonb)))
+           ELSE jsonb_strip_nulls(jsonb_build_object($2::text, $4::jsonb))
+         END)
+         ON CONFLICT (user_id) DO UPDATE SET preferences =
+           CASE WHEN $2::text = 'gameStoneShape'
+             THEN jsonb_set(user_preferences.preferences, '{stoneShapeByGame}',
+               (COALESCE(user_preferences.preferences->'stoneShapeByGame', '{}'::jsonb) - $3::text)
+                 || (EXCLUDED.preferences->'stoneShapeByGame'))
+             ELSE (user_preferences.preferences - $2::text) || EXCLUDED.preferences
+           END
+         RETURNING preferences`,
+        [auth.user.id, setting, perGame ? game : null, JSON.stringify(value)],
+      );
+      res.json({ preferences: result.rows[0].preferences });
+    } catch (_) {
+      res.status(503).json({ error: "无法保存账号偏好。" });
+    }
   });
   const limiter = rateLimit({
     windowMs: 15 * 60000,

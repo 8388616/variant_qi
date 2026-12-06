@@ -349,7 +349,7 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
             case 'timeControlAccept': this._handleTimeControlAccept(ws); break;
             case 'move':
                 if (!this._timeAllowsPlay(slot)) {
-                    if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;
@@ -397,7 +397,7 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
                 break;
             case 'pass':
                 if (!this._timeAllowsPlay(slot)) {
-                    if (slot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
                 }
                 qiProtocol.weiqiPass(this, ws, slot, { beforeCommit: () => this._drainClockBeforeMove(slot) });

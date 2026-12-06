@@ -684,6 +684,11 @@ return {
                     drawPiece(x, y, piece);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, (piece, row, col) => {
+                const d = toDisplayCoord(row, col);
+                const { x, y } = squareCenter(d.row, d.col);
+                drawPiece(x, y, piece);
+            });
             if (pendingPos) {
                 const piece = ps.board[ps.selectedRow][ps.selectedCol];
                 const d = toDisplayCoord(pendingPos.row, pendingPos.col);

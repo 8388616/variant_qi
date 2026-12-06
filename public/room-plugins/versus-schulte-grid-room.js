@@ -59,7 +59,7 @@ window.RoomPlugins['versus-schulte-grid'] = {
                 [
                     'estimateBtn', 'tryPlayBtn', 'passBtn', 'undoBtn', 'resignBtn', 'drawBtn', 'endReqBtn',
                     'buryFinishBtn', 'importBtn', 'exportBtn', 'vsComputerBtn', 'replayMinesRow',
-                    'replayPerspectiveRow', 'boardMarkOuter', 'boardMarkExpandBtn', 'editControls', 'styleSelect', 'subGameSelect',
+                    'replayPerspectiveRow', 'boardMarkOuter', 'boardMarkExpandBtn', 'editControls', 'subGameSelect',
                     'goTimerPanel', 'roomChat', 'replayPanel', 'scoreConfirmPanel', 'boardScrollX', 'boardScrollY'
                 ].forEach((id) => {
                     const el = document.getElementById(id);

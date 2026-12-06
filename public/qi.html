@@ -438,8 +438,18 @@
         .game-card-head {
             display: flex;
             justify-content: flex-start;
-            align-items: center;
-            gap: 8px;
+            align-items: flex-end;
+            gap: 4px;
+        }
+
+        .game-name-pill,
+        .game-series-label {
+            font-family: var(--body-font);
+            font-size: 1em;
+            line-height: 1.3;
+            letter-spacing: 0.01em;
+            color: #492e17;
+            white-space: nowrap;
         }
 
         .game-name-pill {
@@ -448,19 +458,19 @@
             border: none;
             border-radius: 0;
             background: none;
-            font-family: var(--body-font);
-            font-size: 1em;
             font-weight: 700;
-            line-height: 1.3;
-            letter-spacing: 0.01em;
-            color: #492e17;
             max-width: 100%;
-            white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
 
-        .game-card.is-disabled .game-name-pill {
+        .game-series-label {
+            flex: none;
+            font-size: 0.8em;
+            font-weight: 700;
+        }
+
+        .game-card.is-disabled :is(.game-name-pill, .game-series-label) {
             color: #9a8b7a;
         }
 
@@ -589,19 +599,13 @@
         }
 
         #platform-games.games-view-list .game-card-head {
-            display: block;
             min-width: 0;
+            font-size: 0.98rem;
         }
 
-        #platform-games.games-view-list .game-name-pill {
-            display: block;
-            max-width: 100%;
-            font-size: 0.98rem;
+        #platform-games.games-view-list :is(.game-name-pill, .game-series-label) {
             font-weight: 500;
             line-height: 1.35;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
         }
 
         #platform-games.games-view-list .game-card-foot {
@@ -1548,6 +1552,12 @@
             namePill.className = 'game-name-pill';
             namePill.textContent = game.name;
             head.append(namePill);
+            if (game.hasSubGames) {
+                const seriesLabel = document.createElement('span');
+                seriesLabel.className = 'game-series-label';
+                seriesLabel.textContent = '系列';
+                head.append(seriesLabel);
+            }
 
             const intro = document.createElement('p');
             intro.className = 'game-intro';

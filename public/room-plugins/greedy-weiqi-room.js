@@ -144,31 +144,13 @@ const scoreTitle = document.getElementById('scoreTitle');
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
         const R = () => QiWeiqiSquarePageRuntime;
 
-        // This preference belongs to this page/player only; never broadcast it.
-        // Also create the control when room.html was served from an older cache.
-        let autoSingleLabel = document.getElementById('greedyAutoSingleCaptureLabel');
-        if (!autoSingleLabel) {
-            autoSingleLabel = document.createElement('label');
-            autoSingleLabel.id = 'greedyAutoSingleCaptureLabel';
-            autoSingleLabel.className = 'edit-checkbox';
-            autoSingleLabel.hidden = true;
-            const input = document.createElement('input');
-            input.type = 'checkbox';
-            input.id = 'greedyAutoSingleCaptureCheckbox';
-            autoSingleLabel.append(input, document.createTextNode(' 单选时自动落子'));
-            const editControls = document.getElementById('editControls');
-            if (editControls) editControls.after(autoSingleLabel);
-        }
-        const autoSingleCheckbox = document.getElementById('greedyAutoSingleCaptureCheckbox');
         let autoSingleTimer = null;
         let autoSingleLastSent = null;
         let autoSinglePageReady = false;
-        const autoSinglePreferences = { player1: false, player2: false };
-        let autoSinglePreferenceSlot = null;
 
         function autoSingleMove() {
-            if (!autoSinglePageReady || !autoSingleCheckbox || !autoSingleCheckbox.checked
-                || autoSingleLabel.hidden || !ps.matchStarted || ps.gameOver || !ps.isMyTurn
+            if (!autoSinglePageReady || !window.QiRoomPreferences?.getGreedyAutoSingleCapture?.()
+                || !ps.matchStarted || ps.gameOver || !ps.isMyTurn
                 || ps.replayMode || ps.tryPlayMode || ps.editModeEnabled || browsingLiveHistory()
                 || ps.waitingScoreConfirm || (ps.matchTime && ps.matchTime.negotiation)
                 || ps.mySlot !== (ps.currentPlayer === 1 ? 'player1' : 'player2')
@@ -189,14 +171,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         function syncAutoSingleCapture() {
-            // Local two-player mode switches the page's active seat each turn.
-            // Keep its two players' choices independent, just like two pages.
-            if (autoSingleCheckbox && autoSinglePreferenceSlot !== ps.mySlot) {
-                autoSinglePreferenceSlot = ps.mySlot;
-                autoSingleCheckbox.checked = !!autoSinglePreferences[ps.mySlot];
-            }
-            autoSingleLabel.hidden = gameType !== 'greedy-weiqi' || !!window.__qiTsumego
-                || (ps.mySlot !== 'player1' && ps.mySlot !== 'player2');
             if (autoSingleTimer !== null) clearTimeout(autoSingleTimer);
             autoSingleTimer = null;
             const move = autoSingleMove();
@@ -215,11 +189,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 }
             }, 0);
         }
-        if (autoSingleCheckbox) autoSingleCheckbox.addEventListener('change', () => {
-            if (ps.mySlot === 'player1' || ps.mySlot === 'player2')
-                autoSinglePreferences[ps.mySlot] = autoSingleCheckbox.checked;
-            syncAutoSingleCapture();
-        });
+        window.addEventListener('qiGreedyAutoSingleCaptureChanged', syncAutoSingleCapture);
 
         function countOpponentCaptures(boardBefore, boardAfter, playerVal) {
             const enemy = 3 - playerVal;

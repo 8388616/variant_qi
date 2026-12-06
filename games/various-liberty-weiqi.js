@@ -742,7 +742,7 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
             case 'move': {
                 const moveSlot = slot;
                 if (!this._timeAllowsPlay(moveSlot)) {
-                    if (moveSlot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, moveSlot);
                     return;
                 }
                 if (this.gameOver) return;
@@ -806,7 +806,7 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
             case 'pass': {
                 const passSlot = slot;
                 if (!this._timeAllowsPlay(passSlot)) {
-                    if (passSlot) ws.send(JSON.stringify({ type: 'error', message: '请先与对手确认限时规则。' }));
+                    qiProtocol.notifyTimeControlRequired(this, ws, passSlot);
                     return;
                 }
                 if (!this._drainClockBeforeMove(passSlot)) return;

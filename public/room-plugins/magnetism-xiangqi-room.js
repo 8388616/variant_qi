@@ -314,62 +314,65 @@ const canvas = document.getElementById('goBoard');
                 ctx2d.fillRect(x - half, y - half, half * 2, half * 2);
             }
 
+            const drawPieceAt = (piece, r, c) => {
+                const d = toDisplayCoord(r, c);
+                const x = offsetX + d.col * cellSize;
+                const y = offsetY + d.row * cellSize;
+                const radius = cellSize * 0.42;
+                                    // 天天象棋式：单色圆片 + 环绕侧影（上缘宽度 0，向下平滑过渡到最宽）
+                ctx2d.shadowOffsetY = radius * 0.16;
+                ctx2d.shadowBlur = radius * 0.28;
+                ctx2d.shadowColor = 'rgba(0,0,0,0.35)';
+                ctx2d.beginPath();
+                ctx2d.fillStyle = '#fbdea5';
+                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
+                ctx2d.fill();
+                ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
+                ctx2d.save();
+                ctx2d.beginPath();
+                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
+                ctx2d.clip();
+
+                // 侧影内边界随角度变化：上(3π/2)=0、下(π/2)最宽，72 段细分平滑
+                for (let si = 0; si < 72; si++) {
+                    const t1 = (si / 72) * Math.PI * 2;
+                    const t2 = ((si + 1) / 72) * Math.PI * 2;
+                    const tm = (t1 + t2) / 2;
+                    const wShade = radius * 0.30 * (1 + Math.sin(tm)) / 2;
+                    const innerR = radius - wShade;
+                    ctx2d.beginPath();
+                    ctx2d.arc(x, y, radius, t1, t2);
+                    ctx2d.arc(x, y, innerR, t2, t1, true);
+                    ctx2d.closePath();
+                    ctx2d.fillStyle = 'rgba(200,160,104,0.8)';
+                    ctx2d.fill();
+                }
+                ctx2d.restore();
+
+                ctx2d.beginPath();
+                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
+                ctx2d.strokeStyle = 'rgba(200,160,104,0.8)';
+                ctx2d.lineWidth = 1.5;
+                ctx2d.stroke();
+                const color = piece[0] === 'r' ? '#932c13' : '#222';
+                ctx2d.fillStyle = color;
+                ctx2d.font = `${cellSize * 0.5}px XiangqiPiece`;
+                ctx2d.textAlign = 'center';
+                ctx2d.textBaseline = 'middle';
+                ctx2d.fillText(R.pieceLabel(piece), x, y - radius * 0.15 + cellSize * 0.02);
+                ctx2d.beginPath();
+                ctx2d.arc(x, y - radius * 0.15, radius * 0.72, 0, Math.PI * 2);
+                ctx2d.strokeStyle = color;
+                ctx2d.lineWidth = 1.2;
+                ctx2d.stroke();
+            };
             for (let r = 0; r < R.BOARD_H; r++) {
                 for (let c = 0; c < R.BOARD_W; c++) {
                     const piece = ps.board[r][c];
-                    if (!piece) continue;
-                    const d = toDisplayCoord(r, c);
-                    const x = offsetX + d.col * cellSize;
-                    const y = offsetY + d.row * cellSize;
-                    const radius = cellSize * 0.42;
-                                        // 天天象棋式：单色圆片 + 环绕侧影（上缘宽度 0，向下平滑过渡到最宽）
-                    ctx2d.shadowOffsetY = radius * 0.16;
-                    ctx2d.shadowBlur = radius * 0.28;
-                    ctx2d.shadowColor = 'rgba(0,0,0,0.35)';
-                    ctx2d.beginPath();
-                    ctx2d.fillStyle = '#fbdea5';
-                    ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                    ctx2d.fill();
-                    ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
-                    ctx2d.save();
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                    ctx2d.clip();
-                    
-                    // 侧影内边界随角度变化：上(3π/2)=0、下(π/2)最宽，72 段细分平滑
-                    for (let si = 0; si < 72; si++) {
-                        const t1 = (si / 72) * Math.PI * 2;
-                        const t2 = ((si + 1) / 72) * Math.PI * 2;
-                        const tm = (t1 + t2) / 2;
-                        const wShade = radius * 0.30 * (1 + Math.sin(tm)) / 2;
-                        const innerR = radius - wShade;
-                        ctx2d.beginPath();
-                        ctx2d.arc(x, y, radius, t1, t2);
-                        ctx2d.arc(x, y, innerR, t2, t1, true);
-                        ctx2d.closePath();
-                        ctx2d.fillStyle = 'rgba(200,160,104,0.8)';
-                        ctx2d.fill();
-                    }
-                    ctx2d.restore();
-
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                    ctx2d.strokeStyle = 'rgba(200,160,104,0.8)';
-                    ctx2d.lineWidth = 1.5;
-                    ctx2d.stroke();
-                    const color = piece[0] === 'r' ? '#932c13' : '#222';
-                    ctx2d.fillStyle = color;
-                    ctx2d.font = `${cellSize * 0.5}px XiangqiPiece`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    ctx2d.fillText(R.pieceLabel(piece), x, y - radius * 0.15 + cellSize * 0.02);
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y - radius * 0.15, radius * 0.72, 0, Math.PI * 2);
-                    ctx2d.strokeStyle = color;
-                    ctx2d.lineWidth = 1.2;
-                    ctx2d.stroke();
+                    if (piece) drawPieceAt(piece, r, c);
                 }
             }
+            QiWeiqiSquarePageRuntime.drawEditPiecePreview(ctx2d, ps, drawPieceAt);
 
             if (ps.selectedRow >= 0) {
                 const d = toDisplayCoord(ps.selectedRow, ps.selectedCol);

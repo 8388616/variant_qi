@@ -184,7 +184,24 @@ body.qi-room .room-game-menu-buttons button.is-current {
     color: var(--qi-room-forest);
 }
 
+body.qi-room #boardSizeSelect,
+body.qi-room #subGameSelect,
+body.qi-room .room-preferences-tabs button {
+    -webkit-tap-highlight-color: transparent;
+}
+
+body.qi-room #boardSizeSelect:focus,
+body.qi-room #subGameSelect:focus {
+    border-color: var(--qi-room-accent);
+    outline: none;
+}
+
+body.qi-room .room-preferences-tabs button:focus:not(:focus-visible) {
+    outline: none;
+}
+
 body.qi-room .game-switch-trigger:focus-visible,
+body.qi-room .room-preferences-tabs button:focus-visible,
 body.qi-room .room-game-menu-buttons button:focus-visible {
     outline: 2px solid var(--qi-room-accent);
     outline-offset: 2px;
@@ -264,11 +281,50 @@ body.qi-room .edit-checkbox {
     color: var(--qi-room-muted);
 }
 
-body.qi-room .stone-shape-controls {
-    display: inline-flex;
+body.qi-room .room-mobile-icon,
+body.qi-room #roomPreferencesBtn[hidden] {
+    display: none;
+}
+
+body.qi-room .room-preferences-dialog::backdrop {
+    background: rgba(52, 35, 24, 0.4);
+}
+
+body.qi-room .room-preferences-tabs {
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid var(--qi-room-line);
+    margin: 0 0 14px;
+}
+
+body.qi-room .room-preferences-tabs button {
+    flex: 1 1 0;
+    padding: 7px 8px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--qi-room-muted);
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+body.qi-room .room-preferences-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--qi-room-accent-strong);
+    color: var(--qi-room-ink);
+}
+
+body.qi-room .room-preferences-fields label {
+    display: flex;
     align-items: center;
-    gap: 10px;
-    white-space: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 0;
+}
+
+body.qi-room .room-preferences-status {
+    color: var(--qi-room-muted);
+    font-size: 0.9rem;
+    margin: 8px 0 0;
 }
 
 /* display 显式设置会覆盖 HTML hidden 属性的 display:none：hidden 时强制隐藏 */
@@ -292,6 +348,8 @@ body.qi-room .edit-controls {
 body.qi-room .edit-controls[hidden] {
     display: none !important;
 }
+
+body.qi-room .room-edit-actions { display: contents; }
 
 body.qi-room .help-btn,
 body.qi-room .back-to-lobby-btn {
@@ -1372,7 +1430,6 @@ body.qi-room .vl-white .vl-bag-lv {
     color: #111;
 }
 
-body.qi-room #styleSelect[hidden],
 body.qi-room #replayMinesRow[hidden] {
     display: none !important;
 }
@@ -3239,3 +3296,165 @@ body.qi-room .replay-perspective-label input {
 .record-variation-context-menu button { padding: 7px 18px; border: 0; border-radius: 4px; background: transparent; color: #534229; font: inherit; cursor: pointer; }
 .record-variation-context-menu button:hover, .record-variation-context-menu button:focus-visible { background: #efe3d1; }
 .record-variation-context-menu button:disabled { opacity: .5; cursor: default; }
+
+@media (max-width: 700px) {
+    body.qi-room .room-top-panel {
+        --qi-mobile-control-gap: 1px;
+        flex-flow: column nowrap;
+        align-items: stretch;
+        gap: 4px;
+        padding: 5px 6px;
+    }
+
+    body.qi-room .room-top-panel .left-group {
+        min-width: 0;
+        flex-wrap: nowrap;
+        gap: var(--qi-mobile-control-gap);
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    body.qi-room .room-top-panel .left-group > * { flex: 0 0 auto; }
+
+    body.qi-room .top-panel .left-group:has(> #subGameSelect:not([hidden]) > option) > #gameTitleInfo {
+        display: none;
+    }
+
+    body.qi-room .room-top-panel > .room-edit-actions { display: none; }
+
+    body.qi-room:is(:not(.qi-tsumego), .tsumego-author) .room-top-panel:has(#editControls:not([hidden]) #editModeCheckbox:checked) > .room-edit-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 30px;
+        padding-inline: 2px;
+    }
+
+    body.qi-room .room-top-panel .right-buttons {
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+        gap: var(--qi-mobile-control-gap);
+    }
+
+    body.qi-room .room-top-panel .board-size-select,
+    body.qi-room .room-top-panel .komi-info,
+    body.qi-room .room-top-panel .color-status {
+        height: 32px;
+        min-height: 32px;
+        padding: 0 5px;
+    }
+
+    body.qi-room .room-top-panel .komi-info,
+    body.qi-room .room-top-panel .color-status {
+        line-height: 30px;
+    }
+
+    body.qi-room .room-top-panel :is(#gameTitleInfo, #subGameSelect, #boardSizeSelect, #komiInfo) {
+        -webkit-appearance: none;
+        appearance: none;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+    }
+
+    body.qi-room .room-top-panel #gameTitleInfo::after { display: none; }
+    body.qi-room .room-top-panel #gameTitleInfo:focus-visible { outline-offset: -2px; }
+
+    body.qi-room .room-top-panel #colorStatus {
+        position: relative;
+        width: 28px;
+        border: 0;
+        padding: 0;
+        background: transparent;
+        font-size: 0;
+        --qi-status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z'/%3E%3Ccircle cx='12' cy='12' r='2.6'/%3E%3C/svg%3E");
+    }
+
+    body.qi-room .room-top-panel #colorStatus::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: 18px;
+        height: 18px;
+        background: currentColor;
+        box-sizing: border-box;
+        -webkit-mask: var(--qi-status-icon) center / contain no-repeat;
+        mask: var(--qi-status-icon) center / contain no-repeat;
+    }
+
+    body.qi-room .room-top-panel #colorStatus[data-mobile-role="player"] {
+        --qi-status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 13V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v7M5 20v-5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5M5 17h14'/%3E%3C/svg%3E");
+    }
+
+    body.qi-room .room-top-panel #colorStatus[data-mobile-role="local"] {
+        --qi-status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8'%3E%3Ccircle cx='7' cy='12' r='4' fill='black'/%3E%3Ccircle cx='17' cy='12' r='4' fill='none'/%3E%3C/svg%3E");
+    }
+
+    body.qi-room .room-top-panel #colorStatus[data-mobile-role="reconnecting"] {
+        --qi-status-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7'/%3E%3C/svg%3E");
+    }
+
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side]::before {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--qi-status-stone, currentColor);
+        -webkit-mask: none;
+        mask: none;
+    }
+
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="black"] { --qi-status-stone: #222; }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="white"] { --qi-status-stone: #fafafa; }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="red"] { --qi-status-stone: #932c13; }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="blue"] { --qi-status-stone: #1a5fa8; }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="green"] { --qi-status-stone: #1c7353; }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="white"]::before { border: 1px solid #888; }
+
+    body.qi-room .room-top-panel .room-mobile-label { display: none; }
+    body.qi-room .room-top-panel .room-mobile-icon { display: block; flex-shrink: 0; }
+
+    body.qi-room .room-top-panel #roomLoginBtn,
+    body.qi-room .room-top-panel .help-btn,
+    body.qi-room .room-top-panel .back-to-lobby-btn,
+    body.qi-room .room-top-panel label:has(> .room-mobile-icon):not([hidden]) {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 32px;
+        min-height: 0;
+        padding: 0;
+    }
+
+    body.qi-room .room-top-panel #roomPreferencesBtn[hidden],
+    body.qi-room .room-top-panel .show-numbers-label[hidden] { display: none; }
+
+    body.qi-room .room-top-panel label:has(> .room-mobile-icon) {
+        position: relative;
+        border-radius: 8px;
+    }
+
+    body.qi-room .room-top-panel label:has(> .room-mobile-icon) input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+    }
+
+    body.qi-room .room-top-panel #gameTitleInfo[aria-expanded="true"],
+    body.qi-room .room-top-panel :is(#subGameSelect, #boardSizeSelect):focus,
+    body.qi-room .room-top-panel label:has(> .room-mobile-icon):has(input:checked) {
+        background: rgba(184, 110, 52, 0.18);
+        color: var(--qi-room-accent-strong);
+    }
+
+    body.qi-room .room-top-panel label:has(> .room-mobile-icon):has(input:focus-visible) {
+        outline: 2px solid var(--qi-room-accent);
+        outline-offset: -2px;
+    }
+
+    body.qi-room .room-top-panel label:has(> .room-mobile-icon):has(input:disabled) {
+        opacity: 0.5;
+        cursor: default;
+    }
+}
