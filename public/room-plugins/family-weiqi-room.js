@@ -414,7 +414,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 const canMineHover = ps.tryPlayMode || (!ps.gameOver && ps.isMyTurn);
                 if (canMineHover) {
                     const cx = ps.PADDING + hc * ps.CELL_SIZE;
-                    const cy = ps.PADDING + hr * ps.CELL_SIZE;
+                    const cy = ps.PADDING + (ps.BOARD_SIZE - 1 - hr) * ps.CELL_SIZE;
                     R().stoneDanger.drawRing(ctx, cx, cy, ps.CELL_SIZE * 0.44, '#d62828', ps.CELL_SIZE * 0.055);
                 }
             }
