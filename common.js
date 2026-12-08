@@ -8,6 +8,68 @@ function boardToString(board) {
     return board.map(row => row.join(',')).join(';');
 }
 
+// The snapshot at ply N is the position before action N + 1.
+class WeiqiSuperkoHistory {
+    constructor(game, openingKey) {
+        this.game = game;
+        this.clear();
+        if (openingKey !== undefined) this.seed(openingKey);
+    }
+
+    clear() {
+        this.positions = [];
+        this.counts = new Map();
+    }
+
+    situation(position, ply) {
+        const phase = this.game.superkoPhaseAt ? this.game.superkoPhaseAt(ply) : ply % 2;
+        return phase + ':' + position;
+    }
+
+    seed(position) {
+        this.clear();
+        this.append(position);
+    }
+
+    append(position) {
+        const key = this.situation(position, this.positions.length);
+        this.positions.push(position);
+        this.counts.set(key, (this.counts.get(key) || 0) + 1);
+    }
+
+    rewind(ply) {
+        while (this.positions.length > ply + 1) {
+            const position = this.positions.pop();
+            const key = this.situation(position, this.positions.length);
+            const count = this.counts.get(key) - 1;
+            if (count) this.counts.set(key, count);
+            else this.counts.delete(key);
+        }
+    }
+
+    fillThrough(ply) {
+        if (ply < 0) return;
+        if (this.positions.length === 0) {
+            const game = this.game;
+            this.append(game.superKoOpeningKey ? game.superKoOpeningKey()
+                : game.boardToString(game.openingBoard || game.board));
+        }
+        // A pass retains the position and advances the schedule.
+        while (this.positions.length <= ply) this.append(this.positions.at(-1));
+    }
+
+    has(position, ply = (this.game.moveCoords?.length || 0) + 1) {
+        this.fillThrough(ply - 1);
+        return this.counts.has(this.situation(position, ply));
+    }
+
+    add(position, ply = (this.game.moveCoords?.length || 0) + 1) {
+        this.rewind(ply - 1);
+        this.fillThrough(ply - 1);
+        this.append(position);
+    }
+}
+
 /**
  * 紧凑棋谱初始局面：字符串数组，如 ["B3,3","W15,15","N0,6","H2,2","I4,4","M5,5"]
  * 前缀 B/W/N/H/I/M，后为 row,col（与着手坐标串格式一致，无空格）
@@ -637,7 +699,11 @@ function qiApplyHandicap(self) {
 }
 
 function qiForcedFriendlyMatch(self, handicap = self && self.handicap) {
-    return !!(self?.room?.localPlay || self?._qiOpeningEdited) || Number(handicap) > 0;
+    if (self?.room?.localPlay || self?._qiOpeningEdited || Number(handicap) > 0) return true;
+    if (!self?.computerSlot) return false;
+    if (self.room?.gameType === 'non-rectangular-weiqi') return self.vertexCount < 81;
+    const size = qiBoardSizeOf(self);
+    return size > 0 && size < 9;
 }
 
 function qiSeatOfResultText(self, resultText) {
@@ -1015,6 +1081,10 @@ const qiProtocol = {
         }
     },
 
+    registerCurrentBoardNewGame(gameType) {
+        randomOpeningGames.add(gameType);
+    },
+
     supportsCurrentBoardNewGame(gameType) {
         return randomOpeningGames.has(gameType);
     },
@@ -1315,10 +1385,11 @@ const qiProtocol = {
             // 棋种把「局面」定义得比盘面宽（含雷/隐身分布/棋子年龄/手数等）时，用它的 key 种这一手。
             // 取 key 失败（有的棋种 boardToString 还要第二参数）不该影响摆子本身，吞掉即可。
             try {
-                if (typeof self.superKoSeedKey === 'function') {
-                    self.historyBoardSet.add(self.superKoSeedKey());
-                } else if (typeof self.boardToString === 'function') {
-                    self.historyBoardSet.add(self.boardToString(self.board));
+                const key = typeof self.superKoSeedKey === 'function' ? self.superKoSeedKey()
+                    : typeof self.boardToString === 'function' ? self.boardToString(self.board) : undefined;
+                if (key !== undefined) {
+                    if (self.historyBoardSet instanceof WeiqiSuperkoHistory) self.historyBoardSet.seed(key);
+                    else self.historyBoardSet.add(key);
                 }
             } catch (_) { /* ignore */ }
         }
@@ -1948,6 +2019,50 @@ function bensonCoreGraph(opts) {
     return { alive: aliveArr, territory };
 }
 
+function assignNearestWeiqiTerritory(cells, getNeighbors) {
+    // Search from the stones on the reversed graph to find the distance from each point to a stone.
+    const incoming = Array.from(cells, () => []);
+    for (let from = 0; from < cells.length; from++) {
+        for (const to of getNeighbors(from)) incoming[to].push(from);
+    }
+
+    function distancesTo(color) {
+        const unreachable = cells.length;
+        const distances = new Int32Array(cells.length).fill(unreachable);
+        const queue = [];
+        for (let point = 0; point < cells.length; point++) {
+            if (cells[point] === color) {
+                distances[point] = 0;
+                queue.push(point);
+            }
+        }
+        for (let head = 0; head < queue.length; head++) {
+            const point = queue[head];
+            for (const previous of incoming[point]) {
+                if (distances[previous] !== unreachable) continue;
+                distances[previous] = distances[point] + 1;
+                queue.push(previous);
+            }
+        }
+        return distances;
+    }
+
+    const black = distancesTo(1);
+    const white = distancesTo(2);
+    return Array.from(cells, (value, i) => {
+        if (value !== 0) return 0;
+        if (black[i] < white[i]) return 1;
+        if (white[i] < black[i]) return 2;
+        return 3;
+    });
+}
+
+function squareTerritoryNeighbors(size) {
+    const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    return (row, col) => offsets.map(([dr, dc]) => [row + dr, col + dc])
+        .filter(([r, c]) => r >= 0 && r < size && c >= 0 && c < size);
+}
+
 const squareWeiqiRules = {
     countGroupLiberties(board, row, col, boardSize) {
         const color = board[row][col];
@@ -2253,44 +2368,8 @@ const squareWeiqiRules = {
      * 中立子围棋可传入 (v) => v !== 3 等。
      */
     assignTerritoryWithRange(liveBoard, boardSize, options = {}) {
-        const isPassable = options.isPassable ?? ((v) => v !== -1);
-        const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-        for (let r = 0; r < boardSize; r++) {
-            for (let c = 0; c < boardSize; c++) {
-                if (liveBoard[r][c] !== 0) continue;
-                const maxDist = (r <= 1 || r >= boardSize - 2 || c <= 1 || c >= boardSize - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [dr, dc] of dirs) {
-                        const nr = cr + dr;
-                        const nc = cc + dc;
-                        if (nr >= 0 && nr < boardSize && nc >= 0 && nc < boardSize && isPassable(liveBoard[nr][nc]) && dist[nr][nc] === Infinity) {
-                            dist[nr][nc] = d + 1;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+        return gridGraphWeiqiRules.assignTerritoryWithRange(liveBoard, boardSize, boardSize,
+            squareTerritoryNeighbors(boardSize), () => true, { passCell: options.isPassable });
     },
 
     computeScore(liveBoard, territory, boardSize) {
@@ -2379,44 +2458,8 @@ const squareWeiqiRules = {
     },
 
     assignTerritoryWithRangeWithHoles(liveBoard, boardSize, isHole) {
-        const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-        for (let r = 0; r < boardSize; r++) {
-            for (let c = 0; c < boardSize; c++) {
-                if (liveBoard[r][c] !== 0 || isHole(r, c)) continue;
-                const maxDist = (r <= 1 || r >= boardSize - 2 || c <= 1 || c >= boardSize - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [dr, dc] of dirs) {
-                        const nr = cr + dr;
-                        const nc = cc + dc;
-                        if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) continue;
-                        if (isHole(nr, nc)) continue;
-                        if (dist[nr][nc] !== Infinity) continue;
-                        dist[nr][nc] = d + 1;
-                        queue.push([nr, nc]);
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+        return gridGraphWeiqiRules.assignTerritoryWithRange(liveBoard, boardSize, boardSize,
+            squareTerritoryNeighbors(boardSize), (r, c) => !isHole(r, c), { passCell: () => true });
     },
 
     computeScoreWithHoles(liveBoard, territory, boardSize, isHole) {
@@ -2581,41 +2624,19 @@ const gridGraphWeiqiRules = {
     },
 
     assignTerritoryWithRange(liveBoard, gridW, gridH, getNeighbors, isIntersection, options = {}) {
-        const passCell = options.passCell ?? ((v) => v !== -1);
-        const territory = Array(gridW).fill().map(() => Array(gridH).fill(0));
-        for (let r = 0; r < gridW; r++) {
-            for (let c = 0; c < gridH; c++) {
-                if (!isIntersection(r, c) || liveBoard[r][c] !== 0) continue;
-                const maxDist = (r <= 1 || r >= gridW - 2 || c <= 1 || c >= gridH - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(gridW).fill().map(() => Array(gridH).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [nr, nc] of getNeighbors(cr, cc)) {
-                        if (!passCell(liveBoard[nr][nc])) continue;
-                        if (dist[nr][nc] !== Infinity) continue;
-                        dist[nr][nc] = d + 1;
-                        queue.push([nr, nc]);
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+        const passCell = options?.passCell ?? (value => value !== -1);
+        const cells = Array.from({ length: gridW * gridH }, (_, i) => {
+            const r = Math.floor(i / gridH), c = i % gridH;
+            return isIntersection(r, c) ? liveBoard[r][c] : null;
+        });
+        const territory = assignNearestWeiqiTerritory(cells, (point) => {
+            if (cells[point] === null) return [];
+            const r = Math.floor(point / gridH), c = point % gridH;
+            return getNeighbors(r, c)
+                .map(([nr, nc]) => nr * gridH + nc)
+                .filter(i => cells[i] !== null && passCell(cells[i]));
+        });
+        return Array.from({ length: gridW }, (_, r) => territory.slice(r * gridH, (r + 1) * gridH));
     },
 
     computeScore(liveBoard, territory, gridW, gridH, isIntersection) {
@@ -3352,6 +3373,7 @@ module.exports = {
     applyHostColorChoice,
     qiBoardSeatOverlay,
     QiTwoPlayerRoomBase,
+    WeiqiSuperkoHistory,
     qiProtocol,
     qiMatchTimeControl,
     qiMessageBoxOptions,

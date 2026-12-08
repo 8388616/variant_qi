@@ -1,21 +1,22 @@
 window.RoomPlugins = window.RoomPlugins || {};
-window.RoomPlugins["simulated-shogi"] = {
+window.RoomPlugins["shogi"] = {
     shell: {
-        "title": "模拟日本将棋",
-        "rulesHtml": "基本规则同日本将棋。<br /><br />",
+        "title": "日本将棋",
+        "rulesHtml": "基本规则同日本将棋。<br /><br />錦旗駒字由 LuffyKudo 重绘。<a href='/qi/fonts/kinki-shogi-LICENSE.txt' target='_blank' rel='noopener'>CC BY-SA 4.0</a>。<br /><br />",
         "defaultKomiText": "红先",
         "boardSizeMin": 9,
         "boardSizeMax": 9,
         "defaultBoardSize": 9,
         "minLib": 1,
-        "recordDownloadPrefix": "模拟日本将棋",
+        "recordDownloadPrefix": "日本将棋",
         "standardWeiqiMatchTime": true,
         "features": {
             "editBoard": false,
             "xiangqi": true,
             "dyeingBags": true,
             "shogiBags": true,
-            "simulatedShogi": true,
+            "woodTexture": true,
+            "shogi": true,
             "hideBoardSize": true
         }
     },
@@ -24,7 +25,7 @@ window.RoomPlugins["simulated-shogi"] = {
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
         var config = ctx.config || {};
-        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "模拟日本将棋";
+        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "日本将棋";
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
@@ -34,15 +35,15 @@ window.RoomPlugins["simulated-shogi"] = {
 const BOARD_H = 9;
 const BOARD_W = 9;
 
-const PIECE_CHAR = {
-    rk: '王', bk: '玉',
-    rr: '飛', br: '飛', rR: '龍', bR: '龍',
-    rb: '角', bb: '角', rB: '馬', bB: '馬',
-    rg: '金', bg: '金',
-    rs: '銀', bs: '銀', rS: '全', bS: '全',
-    rn: '桂', bn: '桂', rN: '圭', bN: '圭',
-    rl: '香', bl: '香', rL: '杏', bL: '杏',
-    rp: '步', bp: '步', rP: '个', bP: '个'
+const PIECE_LABEL = {
+    rk: '王将', bk: '玉将',
+    rr: '飛車', br: '飛車', rR: '龍王', bR: '龍王',
+    rb: '角行', bb: '角行', rB: '龍馬', bB: '龍馬',
+    rg: '金将', bg: '金将',
+    rs: '銀将', bs: '銀将', rS: '成銀', bS: '成銀',
+    rn: '桂馬', bn: '桂馬', rN: '成桂', bN: '成桂',
+    rl: '香車', bl: '香車', rL: '成香', bL: '成香',
+    rp: '歩兵', bp: '歩兵', rP: 'と', bP: 'と'
 };
 
 const HAND_ORDER = ['r', 'b', 'g', 's', 'n', 'l', 'p'];
@@ -69,11 +70,11 @@ function createInitialBoard() {
     b[0][0] = 'rl'; b[0][1] = 'rn'; b[0][2] = 'rs'; b[0][3] = 'rg'; b[0][4] = 'rk';
     b[0][5] = 'rg'; b[0][6] = 'rs'; b[0][7] = 'rn'; b[0][8] = 'rl';
     // 角在各自左手、飞在各自右手 → 双方对角
-    b[1][7] = 'rb'; b[1][1] = 'rr';
+    b[1][1] = 'rb'; b[1][7] = 'rr';
     for (let c = 0; c < 9; c++) b[2][c] = 'rp';
     // 黑（后手）在上
     for (let c = 0; c < 9; c++) b[6][c] = 'bp';
-    b[7][1] = 'bb'; b[7][7] = 'br';
+    b[7][7] = 'bb'; b[7][1] = 'br';
     b[8][0] = 'bl'; b[8][1] = 'bn'; b[8][2] = 'bs'; b[8][3] = 'bg'; b[8][4] = 'bk';
     b[8][5] = 'bg'; b[8][6] = 'bs'; b[8][7] = 'bn'; b[8][8] = 'bl';
     return b;
@@ -411,11 +412,11 @@ function sortedHand(hand) {
 }
 
 function pieceLabel(code) {
-    return PIECE_CHAR[code] || '?';
+    return PIECE_LABEL[code] || '?';
 }
 
 function handPieceLabel(type) {
-    return PIECE_CHAR['r' + type] || PIECE_CHAR['r' + promoteType(type)] || type;
+    return PIECE_LABEL['r' + type] || PIECE_LABEL['r' + promoteType(type)] || type;
 }
 
 function moveCanOfferPromote(board, fr, fc, tr, tc, side) {
@@ -428,7 +429,7 @@ function moveCanOfferPromote(board, fr, fc, tr, tc, side) {
 }
 
 return {
-    BOARD_H, BOARD_W, PIECE_CHAR, HAND_ORDER,
+    BOARD_H, BOARD_W, PIECE_LABEL, HAND_ORDER,
     emptyBoard, copyBoard, emptyHands, copyHands, createInitialBoard,
     sideColorChar, oppositeSide, sideFromSlot, slotFromSide, inBounds,
     pieceType, baseType, promoteType, canPromoteType, isPromotedType, mustPromote,
@@ -445,11 +446,24 @@ return {
         };
 
         const canvas = document.getElementById('goBoard');
-        const ctx2d = canvas.getContext('2d');
-        const PAD = 0.5;
-        const units = R.BOARD_W + 2 * PAD;
-        canvas.width = 560;
-        canvas.height = 560;
+        const BOARD_WIDTH = 560;
+        const BOARD_HEIGHT = 616;
+        const boardCanvas = window.QiSquareWeiqiCanvas;
+        const ctx2d = boardCanvas.setupHiDpiCanvas(canvas, BOARD_WIDTH, BOARD_HEIGHT);
+        const cellWidth = BOARD_WIDTH / (R.BOARD_W + 1);
+        const cellHeight = BOARD_HEIGHT / (R.BOARD_H + 1);
+        const offsetX = cellWidth / 2;
+        const offsetY = cellHeight / 2;
+        const KINKI_FONT_FAMILY = 'Qi Kinki Shogi';
+        const KINKI_FONT_EM = 1000;
+        const KINKI_TEXT_SCALE = 0.86;
+        // 每个字形是完整的棋面题字。此处编码与本地 WOFF2 的 PUA 字符表对应。
+        const KINKI_GLYPHS = {
+            r: '\uE102', b: '\uE103', g: '\uE104', s: '\uE105', n: '\uE106', l: '\uE107', p: '\uE108',
+            R: '\uE109', B: '\uE10A', S: '\uE10B', N: '\uE10C', L: '\uE10D', P: '\uE10E'
+        };
+        let kinkiFontLoaded = false;
+        const PIECE_SCALE = { k: 1, r: 0.97, b: 0.97, g: 0.94, s: 0.92, n: 0.89, l: 0.86, p: 0.83 };
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -502,7 +516,6 @@ return {
             pendingPromote: null
         };
 
-        let cellSize = 0, offsetX = 0, offsetY = 0;
         let checkBannerTimer = null;
 
         function triggerCheckBanner() {
@@ -518,9 +531,9 @@ return {
 
         function drawCheckBanner() {
             if (!ps.checkBannerUntil || Date.now() >= ps.checkBannerUntil) return;
-            const cx = offsetX + (R.BOARD_W * cellSize) / 2;
-            const cy = offsetY + (R.BOARD_H * cellSize) / 2;
-            const fontSize = Math.max(48, cellSize * 2.0);
+            const cx = BOARD_WIDTH / 2;
+            const cy = BOARD_HEIGHT / 2;
+            const fontSize = Math.max(48, cellWidth * 2);
             // 勿用 bold：xiangqi.ttf 仅 Regular，请求粗体时浏览器会回退到系统字体
             const fontSpec = `${fontSize}px XiangqiPiece`;
             ctx2d.save();
@@ -576,10 +589,9 @@ return {
             ps.pendingPromote = { fromRow, fromCol, toRow, toCol, tryPlay: !!tryPlay };
             const d = toDisplayCoord(toRow, toCol);
             const rect = canvas.getBoundingClientRect();
-            const scaleX = rect.width / canvas.width;
-            const scaleY = rect.height / canvas.height;
-            const cx = offsetX + (d.col + 0.5) * cellSize;
-            const cy = offsetY + (d.row + 0.5) * cellSize;
+            const scaleX = rect.width / BOARD_WIDTH;
+            const scaleY = rect.height / BOARD_HEIGHT;
+            const { x: cx, y: cy } = squareCenter(d.row, d.col);
             promoBar.style.display = 'flex';
             promoBar.style.left = Math.max(4, cx * scaleX - 60) + 'px';
             promoBar.style.top = Math.max(4, cy * scaleY - 48) + 'px';
@@ -587,7 +599,6 @@ return {
 
         function sideOfSlot(slot) { return R.sideFromSlot(slot); }
         function slotOfSide(side) { return R.slotFromSide(side); }
-        function handColor(side) { return side === 'red' ? '#932c13' : '#222'; }
 
         function clearSelection() {
             ps.selectedRow = -1;
@@ -613,46 +624,27 @@ return {
             return { row: r, col: c };
         }
 
-        function calcGeometry() {
-            const w = canvas.width, h = canvas.height;
-            cellSize = Math.min(w / units, h / units);
-            offsetX = (w - R.BOARD_W * cellSize) / 2;
-            offsetY = (h - R.BOARD_H * cellSize) / 2;
-        }
-
         function squareCenter(dispRow, dispCol) {
             return {
-                x: offsetX + (dispCol + 0.5) * cellSize,
-                y: offsetY + (dispRow + 0.5) * cellSize
+                x: offsetX + (dispCol + 0.5) * cellWidth,
+                y: offsetY + (dispRow + 0.5) * cellHeight
             };
         }
 
         function drawCoordinates() {
-            const files = boardFlipped()
-                ? ['1', '2', '3', '4', '5', '6', '7', '8', '9']
-                : ['9', '8', '7', '6', '5', '4', '3', '2', '1'];
-            const ranks = boardFlipped()
-                ? ['九', '八', '七', '六', '五', '四', '三', '二', '一']
-                : ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
-            ctx2d.fillStyle = '#5a3a1e';
-            ctx2d.textAlign = 'center';
-            ctx2d.textBaseline = 'middle';
-            ctx2d.font = `${cellSize * 0.22}px Segoe UI`;
-            for (let c = 0; c < R.BOARD_W; c++) {
-                const x = offsetX + (c + 0.5) * cellSize;
-                ctx2d.fillText(files[c], x, offsetY - cellSize * 0.28);
-                ctx2d.fillText(files[c], x, offsetY + R.BOARD_H * cellSize + cellSize * 0.28);
-            }
-            ctx2d.textAlign = 'right';
-            for (let r = 0; r < R.BOARD_H; r++) {
-                const y = offsetY + (r + 0.5) * cellSize;
-                ctx2d.fillText(ranks[r], offsetX - cellSize * 0.18, y);
-            }
-            ctx2d.textAlign = 'left';
-            for (let r = 0; r < R.BOARD_H; r++) {
-                const y = offsetY + (r + 0.5) * cellSize;
-                ctx2d.fillText(ranks[r], offsetX + R.BOARD_W * cellSize + cellSize * 0.18, y);
-            }
+            const ranks = '一二三四五六七八九';
+            const flipped = boardFlipped();
+            boardCanvas.draw.coordLabels(ctx2d, R.BOARD_W, offsetX, cellWidth, (context) => {
+                context.font = `bold ${cellWidth * 0.22}px Arial`;
+                for (let col = 0; col < R.BOARD_W; col++) {
+                    const file = flipped ? col + 1 : R.BOARD_W - col;
+                    context.fillText(String(file), squareCenter(0, col).x, offsetY / 2);
+                }
+                for (let row = 0; row < R.BOARD_H; row++) {
+                    const rank = ranks[flipped ? R.BOARD_H - 1 - row : row];
+                    context.fillText(rank, BOARD_WIDTH - offsetX / 2, squareCenter(row, 0).y);
+                }
+            });
         }
 
         function refreshLegalTargets() {
@@ -687,7 +679,6 @@ return {
 
             function fill(rowEl, hand, owner) {
                 const sorted = R.sortedHand(hand || []);
-                const color = handColor(owner);
                 const side = owner;
                 const matchStarted = !!(ps.matchStarted || (ps.matchTime && ps.matchTime.settings));
                 const canSelect = (ps.tryPlayMode || (ps.isMyTurn && matchStarted)) && !ps.gameOver && !ps.replayMode;
@@ -709,8 +700,14 @@ return {
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'dyeing-bag-piece';
-                    btn.style.color = color;
-                    btn.textContent = R.handPieceLabel(type);
+                    btn.setAttribute('aria-label', R.handPieceLabel(type));
+                    btn.lang = 'ja';
+                    const pieceCanvas = document.createElement('canvas');
+                    pieceCanvas.width = 52;
+                    pieceCanvas.height = 52;
+                    pieceCanvas.setAttribute('aria-hidden', 'true');
+                    drawShogiPiece(pieceCanvas.getContext('2d'), R.sideColorChar(owner) + type, 26, 26, 52, 52, false);
+                    btn.appendChild(pieceCanvas);
                     if (isMyHand && ps.selectedDropType === type) btn.classList.add('active');
                     if (isMyHand) {
                         btn.onclick = () => {
@@ -734,108 +731,165 @@ return {
             fill(greenRow, ps.hands.black, 'black');
         }
 
-        function drawBoard() {
-            calcGeometry();
-            ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+        function drawGrid() {
+            const width = R.BOARD_W * cellWidth;
+            const height = R.BOARD_H * cellHeight;
+            boardCanvas.draw.grid(ctx2d, R.BOARD_W, offsetX, cellWidth, BOARD_WIDTH, null, (context) => {
+                context.rect(offsetX, offsetY, width, height);
+                for (let col = 1; col < R.BOARD_W; col++) {
+                    const x = offsetX + col * cellWidth;
+                    context.moveTo(x, offsetY);
+                    context.lineTo(x, offsetY + height);
+                }
+                for (let row = 1; row < R.BOARD_H; row++) {
+                    const y = offsetY + row * cellHeight;
+                    context.moveTo(offsetX, y);
+                    context.lineTo(offsetX + width, y);
+                }
+            });
 
-            const light = '#f0d9b5';
-            const dark = '#b58863';
-            for (let r = 0; r < R.BOARD_H; r++) {
-                for (let c = 0; c < R.BOARD_W; c++) {
-                    const d = toDisplayCoord(r, c);
-                    const x = offsetX + d.col * cellSize;
-                    const y = offsetY + d.row * cellSize;
-                    ctx2d.fillStyle = ((r + c) % 2 === 0) ? light : dark;
-                    ctx2d.fillRect(x, y, cellSize, cellSize);
+            ctx2d.fillStyle = boardCanvas.GRID_LINE_COLOR;
+            for (const row of [3, 6]) {
+                for (const col of [3, 6]) {
+                    ctx2d.beginPath();
+                    ctx2d.arc(offsetX + col * cellWidth, offsetY + row * cellHeight,
+                        cellWidth * 0.043, 0, Math.PI * 2);
+                    ctx2d.fill();
                 }
             }
+        }
 
-            ctx2d.strokeStyle = '#3a281c';
-            ctx2d.lineWidth = 2;
-            ctx2d.strokeRect(offsetX, offsetY, R.BOARD_W * cellSize, R.BOARD_H * cellSize);
-            drawCoordinates();
+        function highlightSquare(point, color) {
+            const { row, col } = toDisplayCoord(point.row, point.col);
+            ctx2d.fillStyle = color;
+            ctx2d.fillRect(offsetX + col * cellWidth, offsetY + row * cellHeight, cellWidth, cellHeight);
+        }
 
-            if (ps.lastFrom && ps.lastTo) {
-                [ps.lastFrom, ps.lastTo].forEach((p) => {
-                    const d = toDisplayCoord(p.row, p.col);
-                    ctx2d.fillStyle = 'rgba(255,255,120,0.38)';
-                    ctx2d.fillRect(offsetX + d.col * cellSize, offsetY + d.row * cellSize, cellSize, cellSize);
-                });
-            } else if (ps.lastTo) {
-                const d = toDisplayCoord(ps.lastTo.row, ps.lastTo.col);
-                ctx2d.fillStyle = 'rgba(255,255,120,0.38)';
-                ctx2d.fillRect(offsetX + d.col * cellSize, offsetY + d.row * cellSize, cellSize, cellSize);
+        function traceShogiPiece(context, x, y, halfWidth, halfHeight) {
+            context.beginPath();
+            context.moveTo(x, y - halfHeight);
+            context.lineTo(x + halfWidth * 0.79, y - halfHeight * 0.50);
+            context.lineTo(x + halfWidth, y + halfHeight);
+            context.lineTo(x - halfWidth, y + halfHeight);
+            context.lineTo(x - halfWidth * 0.79, y - halfHeight * 0.50);
+            context.closePath();
+        }
+
+        function drawShogiPiece(context, piece, x, y, maxWidth, maxHeight, pointsDown) {
+            const type = R.pieceType(piece);
+            const scale = PIECE_SCALE[R.baseType(type)] ?? 0.9;
+            const halfWidth = maxWidth * 0.41 * scale;
+            const halfHeight = maxHeight * 0.42 * scale;
+            const direction = pointsDown ? -1 : 1;
+            const signedHeight = halfHeight * direction;
+
+            context.save();
+            // 厚度和光源固定在屏幕方向，两侧棋子翻转时投影方向一致。
+            const pixelScale = context.getTransform().a;
+            const side = context.createLinearGradient(x - halfWidth, y, x + halfWidth, y + halfHeight);
+            side.addColorStop(0, '#bc8a54');
+            side.addColorStop(1, '#805335');
+            traceShogiPiece(context, x + halfWidth * 0.040, y + halfHeight * 0.095, halfWidth, signedHeight);
+            context.fillStyle = side;
+            context.shadowColor = 'rgba(66, 36, 15, 0.38)';
+            context.shadowOffsetX = halfWidth * 0.05 * pixelScale;
+            context.shadowOffsetY = halfHeight * 0.08 * pixelScale;
+            context.shadowBlur = halfWidth * 0.14 * pixelScale;
+            context.fill();
+            context.shadowColor = 'transparent';
+
+            const bevel = context.createLinearGradient(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
+            bevel.addColorStop(0, '#fff3d7');
+            bevel.addColorStop(0.32, '#ffe9bd');
+            bevel.addColorStop(0.68, '#d8a56d');
+            bevel.addColorStop(1, '#ac794c');
+            traceShogiPiece(context, x, y, halfWidth, signedHeight);
+            context.fillStyle = bevel;
+            context.fill();
+            context.strokeStyle = 'rgba(109, 68, 35, 0.58)';
+            context.lineWidth = halfWidth * 0.034;
+            context.lineJoin = 'round';
+            context.stroke();
+
+            const wood = context.createLinearGradient(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
+            wood.addColorStop(0, '#ffefd1');
+            wood.addColorStop(0.52, '#f6d7a5');
+            wood.addColorStop(1, '#eac08b');
+            traceShogiPiece(context, x, y, halfWidth * 0.91, signedHeight * 0.92);
+            context.fillStyle = wood;
+            context.fill();
+
+            context.translate(x, y);
+            if (pointsDown) context.rotate(Math.PI);
+            context.fillStyle = R.isPromotedType(type) ? '#a62e22' : '#261f18';
+            context.textAlign = 'center';
+            const glyph = type === 'k' ? (piece[0] === 'r' ? '\uE100' : '\uE101') : KINKI_GLYPHS[type];
+            if (kinkiFontLoaded && glyph) {
+                context.translate(0, halfHeight * 0.06);
+                context.scale(2 * halfWidth * KINKI_TEXT_SCALE / KINKI_FONT_EM,
+                    2 * halfHeight * KINKI_TEXT_SCALE / KINKI_FONT_EM);
+                context.font = KINKI_FONT_EM + 'px "' + KINKI_FONT_FAMILY + '"';
+                context.textBaseline = 'alphabetic';
+                context.fillText(glyph, 0, 0);
+            } else {
+                const label = R.pieceLabel(piece);
+                const fontSize = halfWidth * (label.length === 1 ? 1.26 : 0.98);
+                const lineHeight = fontSize * 0.94;
+                const firstLine = halfHeight * 0.13 - (label.length - 1) * lineHeight / 2;
+                context.font = fontSize + 'px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", XiangqiPiece, serif';
+                context.textBaseline = 'middle';
+                for (let i = 0; i < label.length; i++) {
+                    context.fillText(label[i], 0, firstLine + i * lineHeight);
+                }
             }
+            context.restore();
+        }
 
+        function drawBoard() {
+            ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+
+            if (ps.lastFrom) highlightSquare(ps.lastFrom, 'rgba(255, 251, 130, 0.45)');
+            if (ps.lastTo) highlightSquare(ps.lastTo, 'rgba(255, 251, 130, 0.45)');
             if (ps.inCheck) {
                 const king = R.findKing(ps.board, ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove);
-                if (king) {
-                    const d = toDisplayCoord(king.row, king.col);
-                    ctx2d.fillStyle = 'rgba(200,40,40,0.35)';
-                    ctx2d.fillRect(offsetX + d.col * cellSize, offsetY + d.row * cellSize, cellSize, cellSize);
-                }
+                if (king) highlightSquare(king, 'rgba(200, 40, 40, 0.35)');
             }
+            drawGrid();
+            drawCoordinates();
 
-            for (const t of ps.legalTargets) {
-                const d = toDisplayCoord(t.row, t.col);
-                const { x, y } = squareCenter(d.row, d.col);
-                const occupied = !!ps.board[t.row][t.col];
-                if (occupied) {
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, cellSize * 0.44, 0, Math.PI * 2);
-                    ctx2d.strokeStyle = 'rgba(163,92,39,0.9)';
-                    ctx2d.lineWidth = 4;
-                    ctx2d.stroke();
-                } else {
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, cellSize * 0.14, 0, Math.PI * 2);
-                    ctx2d.fillStyle = 'rgba(163,92,39,0.9)';
-                    ctx2d.fill();
-                }
-            }
-
-            for (let r = 0; r < R.BOARD_H; r++) {
-                for (let c = 0; c < R.BOARD_W; c++) {
-                    const piece = ps.board[r][c];
+            const bottomColor = boardFlipped() ? 'b' : 'r';
+            for (let row = 0; row < R.BOARD_H; row++) {
+                for (let col = 0; col < R.BOARD_W; col++) {
+                    const piece = ps.board[row][col];
                     if (!piece) continue;
-                    const d = toDisplayCoord(r, c);
-                    const { x, y } = squareCenter(d.row, d.col);
-                    const radius = cellSize * 0.40;
-                    ctx2d.shadowOffsetY = radius * 0.2;
-                    ctx2d.shadowBlur = radius * 0.4;
-                    ctx2d.shadowColor = 'rgba(0,0,0,0.4)';
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                    ctx2d.fillStyle = '#f4dcac';
+                    const display = toDisplayCoord(row, col);
+                    const { x, y } = squareCenter(display.row, display.col);
+                    drawShogiPiece(ctx2d, piece, x, y, cellWidth, cellHeight, piece[0] !== bottomColor);
+                }
+            }
+
+            for (const target of ps.legalTargets) {
+                const display = toDisplayCoord(target.row, target.col);
+                const { x, y } = squareCenter(display.row, display.col);
+                ctx2d.beginPath();
+                if (ps.board[target.row][target.col]) {
+                    ctx2d.strokeStyle = '#a35c27';
+                    ctx2d.lineWidth = 2.5;
+                    ctx2d.strokeRect(offsetX + display.col * cellWidth + 2, offsetY + display.row * cellHeight + 2,
+                        cellWidth - 4, cellHeight - 4);
+                } else {
+                    ctx2d.arc(x, y, cellWidth * 0.12, 0, Math.PI * 2);
+                    ctx2d.fillStyle = 'rgba(163, 92, 39, 0.9)';
                     ctx2d.fill();
-                    ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
-                    ctx2d.strokeStyle = '#c49c6a';
-                    ctx2d.lineWidth = 1.5;
-                    ctx2d.stroke();
-                    const color = piece[0] === 'r' ? '#932c13' : '#222';
-                    ctx2d.fillStyle = color;
-                    ctx2d.font = `${cellSize * 0.48}px XiangqiPiece`;
-                    ctx2d.textAlign = 'center';
-                    ctx2d.textBaseline = 'middle';
-                    ctx2d.fillText(R.pieceLabel(piece), x, y + cellSize * 0.02);
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius * 0.78, 0, Math.PI * 2);
-                    ctx2d.strokeStyle = color;
-                    ctx2d.lineWidth = 1.2;
-                    ctx2d.stroke();
                 }
             }
 
             if (ps.selectedRow >= 0) {
-                const d = toDisplayCoord(ps.selectedRow, ps.selectedCol);
-                ctx2d.strokeStyle = 'rgba(163,92,39,0.9)';
+                const { row, col } = toDisplayCoord(ps.selectedRow, ps.selectedCol);
+                ctx2d.strokeStyle = '#a35c27';
                 ctx2d.lineWidth = 2;
-                ctx2d.strokeRect(
-                    offsetX + d.col * cellSize + 2,
-                    offsetY + d.row * cellSize + 2,
-                    cellSize - 4,
-                    cellSize - 4
-                );
+                ctx2d.strokeRect(offsetX + col * cellWidth + 2, offsetY + row * cellHeight + 2,
+                    cellWidth - 4, cellHeight - 4);
             }
 
             drawCheckBanner();
@@ -1218,12 +1272,12 @@ return {
 
         function getRowColFromClient(clientX, clientY) {
             const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
+            const scaleX = BOARD_WIDTH / rect.width;
+            const scaleY = BOARD_HEIGHT / rect.height;
             const canvasX = (clientX - rect.left) * scaleX;
             const canvasY = (clientY - rect.top) * scaleY;
-            const dispCol = Math.floor((canvasX - offsetX) / cellSize);
-            const dispRow = Math.floor((canvasY - offsetY) / cellSize);
+            const dispCol = Math.floor((canvasX - offsetX) / cellWidth);
+            const dispRow = Math.floor((canvasY - offsetY) / cellHeight);
             if (dispRow < 0 || dispRow >= R.BOARD_H || dispCol < 0 || dispCol >= R.BOARD_W) {
                 return { row: -1, col: -1 };
             }
@@ -1328,7 +1382,12 @@ return {
             recordPointToCanvas: (row, col) => {
                 const p = toDisplayCoord(row, col);
                 const xy = squareCenter(p.row, p.col);
-                return { ...xy, cell: cellSize, size: canvas.width };
+                // 棋谱标记的横纵坐标共用一个逻辑尺寸，纵坐标按画布比例换算。
+                return { x: xy.x, y: xy.y * BOARD_WIDTH / BOARD_HEIGHT, cell: cellWidth, size: BOARD_WIDTH };
+            },
+            recordPointFromClient: (clientX, clientY) => {
+                const point = getRowColFromClient(clientX, clientY);
+                return R.inBounds(point.row, point.col) ? point : null;
             },
             // 试下虚着：快照型棋种要由棋种自己给出「另一方」的取值，才能生成跳过一手的快照
             tryPlayOppositeSide: (side) => R.oppositeSide(side),
@@ -1417,8 +1476,14 @@ return {
         }
 
         connectWebSocket();
-        if (document.fonts && document.fonts.load) {
-            document.fonts.load('48px XiangqiPiece').then(() => drawBoard()).catch(() => {});
+        if (document.fonts && typeof FontFace === 'function') {
+            const face = new FontFace(KINKI_FONT_FAMILY, 'url(/qi/fonts/kinki-shogi.woff2) format("woff2")');
+            face.load().then(font => {
+                document.fonts.add(font);
+                kinkiFontLoaded = true;
+                drawBoard();
+                renderBags();
+            }).catch(() => {});
         }
 
         canvas.addEventListener('click', (e) => handleBoardClick(e.clientX, e.clientY));
@@ -1448,6 +1513,15 @@ return {
         document.getElementById('helpBtn').onclick = () => { document.getElementById('rulesModal').style.display = 'flex'; };
         document.getElementById('closeRulesBtn').onclick = () => { document.getElementById('rulesModal').style.display = 'none'; };
         document.getElementById('backToLobbyBtn').onclick = () => { location.href = '/qi'; };
+
+        function resizeBoard() {
+            const { width, height } = canvas;
+            boardCanvas.setupHiDpiCanvas(canvas, BOARD_WIDTH, BOARD_HEIGHT);
+            if (canvas.width !== width || canvas.height !== height) drawBoard();
+        }
+
+        window.addEventListener('resize', resizeBoard);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(resizeBoard).observe(canvas);
 
         updateTurn();
         drawBoard();

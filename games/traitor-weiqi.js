@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
@@ -10,8 +10,8 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -78,7 +78,7 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
 
     playTraitorMove(ws, msg, slot) {
         if (!slot || slot !== (this.currentPlayer === 1 ? 'player1' : 'player2') || this.gameOver) return;
-        const isPass = msg.type === 'pass';
+        let isPass = msg.type === 'pass';
         const opponent = slot === 'player1' ? 'player2' : 'player1';
         const traitor = this.traitorPending[opponent];
         const color = traitor ? 3 - this.currentPlayer : this.currentPlayer;
@@ -91,13 +91,17 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
             next = this.tryPlaceStone(this.board, row, col, color);
             if (!next) return;
             if (this.historyBoardSet.has(this.boardToString(next))) {
-                ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
-                return;
+                if (!traitor) {
+                    ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
+                    return;
+                }
+                isPass = true;
+                next = this.board;
             }
         }
         if (!this._drainClockBeforeMove(slot)) return;
         this.historyBoards.push(this.copyBoard(next));
-        if (!isPass) this.historyBoardSet.add(this.boardToString(next));
+        this.historyBoardSet.add(this.boardToString(next));
         this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
         this.moveHistory.push(slot);
         const move = isPass ? { type: 'pass', player: slot }
@@ -462,14 +466,7 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -478,6 +475,7 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
@@ -485,10 +483,6 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
             this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
-        this.historyBoardSet = new Set([this.boardToString(this.openingBoard)]);
-        this.moveCoords.forEach((move, i) => {
-            if (move.type === 'move') this.historyBoardSet.add(this.boardToString(this.historyBoards[i]));
-        });
         this.passCounter = 0;
         for (let i = this.moveCoords.length - 1; i >= 0 && this.moveCoords[i].type === 'pass'; i--) this.passCounter++;
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -516,7 +510,7 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -587,8 +581,8 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -631,7 +625,7 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
         this.openingBoard = this.copyBoard(this.board);
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(TraitorWeiqiRoom.parseMove);
@@ -675,6 +669,17 @@ class TraitorWeiqiRoom extends QiTwoPlayerRoomBase
                 }
                 const newBoardStr = this.boardToString(newBoard);
                 if (this.historyBoardSet.has(newBoardStr)) {
+                    if (move.traitor) {
+                        this.historyBoards.push(this.copyBoard(this.board));
+                        this.historyBoardSet.add(this.boardToString(this.board));
+                        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+                        this.moveHistory.push(slot);
+                        this.moveCoords.push({ type: 'pass', player: slot, traitor: true });
+                        this.currentPlayer = 3 - this.currentPlayer;
+                        this.passCounter++;
+                        this.lastMoveMarkers = [];
+                        continue;
+                    }
                     this.resetToEmpty();
                     requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手禁全同` }));
                     return;

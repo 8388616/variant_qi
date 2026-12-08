@@ -1,4 +1,4 @@
-const {
+const { WeiqiSuperkoHistory,
     qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl,
     gridGraphWeiqiScoringOps, applyInitialPositionCompact, encodeOpeningPositionCompact
 } = require('../common');
@@ -6,36 +6,49 @@ const {
 // Keep these rules in sync with the room plugin.
 const DIRECTIONS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
-function createTopology(size, directedEdges, scoringOps) {
+function createTopology(size, directedEdges, scoringOps, brokenEdges = []) {
     const pointCount = size * size;
     const points = Array.from({ length: pointCount }, (_, i) => [Math.floor(i / size), i % size]);
     const valid = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < size && c >= 0 && c < size;
     const point = (r, c) => r * size + c;
     const key = (from, to) => from * pointCount + to;
     const arrows = new Set();
-    if (!Array.isArray(directedEdges)) throw new Error('棋谱中的单向线必须是数组。');
-    const edges = directedEdges.map(edge => {
-        if (!Array.isArray(edge) || edge.length !== 4) throw new Error('棋谱中的单向线坐标无效。');
-        const [r1, c1, r2, c2] = edge;
-        if (!valid(r1, c1) || !valid(r2, c2) || Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1)
-            throw new Error('单向线必须连接棋盘上上下左右相邻的两个点。');
-        const from = point(r1, c1), to = point(r2, c2);
-        if (arrows.has(key(from, to)) || arrows.has(key(to, from))) throw new Error('棋谱中有重复的单向线。');
-        arrows.add(key(from, to));
-        return edge.slice();
+    const cuts = new Set();
+    const occupiedEdges = new Set();
+    function parseEdges(list, label, add) {
+        if (!Array.isArray(list)) throw new Error(`棋谱中的${label}必须是数组。`);
+        return list.map(edge => {
+            if (!Array.isArray(edge) || edge.length !== 4) throw new Error(`棋谱中的${label}坐标无效。`);
+            const [r1, c1, r2, c2] = edge;
+            if (!valid(r1, c1) || !valid(r2, c2) || Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1)
+                throw new Error(`${label}必须连接棋盘上上下左右相邻的两个点。`);
+            const from = point(r1, c1), to = point(r2, c2);
+            const edgeKey = key(Math.min(from, to), Math.max(from, to));
+            if (occupiedEdges.has(edgeKey)) throw new Error('同一条边不能重复设置。');
+            occupiedEdges.add(edgeKey);
+            add(from, to);
+            return edge.slice();
+        });
+    }
+    const edges = parseEdges(directedEdges, '单向线', (from, to) => arrows.add(key(from, to)));
+    const cutEdges = parseEdges(brokenEdges, '断线', (from, to) => {
+        cuts.add(key(from, to));
+        cuts.add(key(to, from));
     });
+    const isCut = (r1, c1, r2, c2) => cuts.has(key(point(r1, c1), point(r2, c2)));
 
     const adjacent = points.map(([r, c]) => DIRECTIONS
         .map(([dr, dc]) => [r + dr, c + dc])
-        .filter(([nr, nc]) => valid(nr, nc))
+        .filter(([nr, nc]) => valid(nr, nc) && !isCut(r, c, nr, nc))
         .map(([nr, nc]) => point(nr, nc)));
     const supplies = (from, to) => !arrows.has(key(to, from));
     const incoming = adjacent.map((neighbors, to) => neighbors.filter(from => supplies(from, to)));
     const outgoing = adjacent.map((neighbors, from) => neighbors.filter(to => supplies(from, to)));
     const ordinary = adjacent.map((neighbors, from) =>
         neighbors.filter(to => supplies(from, to) && supplies(to, from)));
-    const physical = adjacent.map(neighbors => neighbors.map(i => points[i]));
-    const ops = scoringOps(size, size, (r, c) => physical[point(r, c)], valid);
+    // 棋盘箭头指向供气端，所以沿可见箭头走，要用气流的反向邻接。
+    const arrowNeighbors = incoming.map(neighbors => neighbors.map(i => points[i]));
+    const ops = scoringOps(size, size, (r, c) => arrowNeighbors[point(r, c)], valid);
 
     // 逆着气的传递方向走，找出直接和间接供应这颗棋子的空点。
     function liberties(stones, start, limit = Infinity) {
@@ -205,6 +218,7 @@ function createTopology(size, directedEdges, scoringOps) {
 
     return {
         edges,
+        cutEdges,
         tryPlaceStone,
         countLiberties: (board, r, c) => liberties(board.flat(), point(r, c)).size,
         removeDeadAndDying,
@@ -214,7 +228,8 @@ function createTopology(size, directedEdges, scoringOps) {
 }
 
 const GAME_ID = 'directed-weiqi';
-const GAME_NAME = '有向围棋';
+const FULLY_DIRECTED_ID = 'fully-directed-weiqi';
+const SUB_GAME_NAMES = new Map([[GAME_ID, '有向围棋'], [FULLY_DIRECTED_ID, '完全有向围棋']]);
 const ARROW_EDGE_RATIO = 0.2;
 
 /** 沿用断线围棋的选线条件：每点至少两条普通线，且只走普通线也能到达全盘。 */
@@ -290,31 +305,74 @@ function randomTopology(size, rand = Math.random) {
     return createTopology(size, edges, gridGraphWeiqiScoringOps);
 }
 
+function randomFullyDirectedTopology(size, rand = Math.random) {
+    const arrows = [], cuts = [];
+    function addEdge(r1, c1, r2, c2) {
+        const roll = rand();
+        if (roll < 0.7) return;
+        if (roll < 0.8) arrows.push([r1, c1, r2, c2]);
+        else if (roll < 0.9) arrows.push([r2, c2, r1, c1]);
+        else cuts.push([r1, c1, r2, c2]);
+    }
+    for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+            if (c + 1 < size) addEdge(r, c, r, c + 1);
+            if (r + 1 < size) addEdge(r, c, r + 1, c);
+        }
+    }
+    return createTopology(size, arrows, gridGraphWeiqiScoringOps, cuts);
+}
+
 function isBoardSize(size) {
     return Number.isInteger(size) && size >= 7 && size <= 21;
 }
 
 class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
 {
-    prepareEditedTopology({ directedEdges }) {
-        if (directedEdges === undefined) return;
+    createOpeningTopology() {
+        return this.subGameId === FULLY_DIRECTED_ID
+            ? randomFullyDirectedTopology(this.boardSize) : randomTopology(this.boardSize);
+    }
+
+    prepareEditedTopology({ directedEdges, brokenEdges, topologyEdits }) {
         const n = this.boardSize;
-        if (!Array.isArray(directedEdges) || directedEdges.length > 2 * n * (n - 1)) {
-            throw new Error('无效的单向线数据。');
+        let nextArrows = directedEdges === undefined ? this.topology.edges : directedEdges;
+        let nextCuts = brokenEdges === undefined ? this.topology.cutEdges : brokenEdges;
+        if (topologyEdits !== undefined) {
+            if (!Array.isArray(topologyEdits) || topologyEdits.length > 2 * n * (n - 1)) {
+                throw new Error('无效的格线数据。');
+            }
+            nextArrows = [];
+            nextCuts = [];
+            for (const edge of topologyEdits) {
+                if (!Array.isArray(edge)) throw new Error('无效的格线数据。');
+                if (edge.length === 5 && edge[4] === 'cut') nextCuts.push(edge.slice(0, 4));
+                else nextArrows.push(edge);
+            }
+        } else if (directedEdges === undefined && brokenEdges === undefined) {
+            return;
         }
-        const topology = createTopology(n, directedEdges, gridGraphWeiqiScoringOps);
+        if (!Array.isArray(nextArrows) || !Array.isArray(nextCuts)
+            || nextArrows.length + nextCuts.length > 2 * n * (n - 1)) {
+            throw new Error('无效的格线数据。');
+        }
+        if (nextCuts.length && this.subGameId !== FULLY_DIRECTED_ID) {
+            throw new Error('只有完全有向围棋可以设置断线。');
+        }
+        const topology = createTopology(n, nextArrows, gridGraphWeiqiScoringOps, nextCuts);
         return () => { this.topology = topology; };
     }
 
     constructor(room, initialSize = 19) {
         super(room);
         this.boardSize = initialSize;
-        this.topology = randomTopology(this.boardSize);
+        this.subGameId = GAME_ID;
+        this.topology = this.createOpeningTopology();
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set([this.boardToString(this.board)]);
+        this.historyBoardSet = new WeiqiSuperkoHistory(this, this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -472,7 +530,9 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
             : this.copyBoard(this.board);
         return {
             boardSize: this.boardSize,
+            subGameId: this.subGameId,
             directedEdges: this.topology.edges,
+            brokenEdges: this.topology.cutEdges,
             komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             board: this.board,
             initialBoard,
@@ -527,6 +587,10 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
 
         switch (msg.type)
         {
+            case 'setSubGame':
+                this.setSubGame(msg.subGameId, ws);
+                break;
+
             case 'setBoardSize':
                 qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
@@ -651,14 +715,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -667,6 +724,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
@@ -710,6 +768,22 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         return true;
     }
 
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAME_NAMES.has(subGameId)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
+            return false;
+        }
+        if (!qiProtocol.canChangeRoomSettings(this)) {
+            this.sendState(requesterWs);
+            return false;
+        }
+        if (this.subGameId === subGameId) return false;
+        this.subGameId = subGameId;
+        qiProtocol.prepareRoomSettingsChange(this);
+        this.broadcast({ type: 'subGameChanged', ...this.getState() });
+        return true;
+    }
+
     exportRecord()
     {
         let resultText = null;
@@ -722,10 +796,12 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             format: 'muzei',
             version: 1,
-            gameType: GAME_NAME,
+            gameType: SUB_GAME_NAMES.get(this.subGameId),
             gameId: GAME_ID,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             directedEdges: this.topology.edges,
+            ...(this.subGameId === FULLY_DIRECTED_ID ? { brokenEdges: this.topology.cutEdges } : {}),
             komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
@@ -738,7 +814,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         };
     }
 
-    resetToEmpty(topology = randomTopology(this.boardSize)) {
+    resetToEmpty(topology = this.createOpeningTopology()) {
         this.topology = topology;
         this._stopClockTicker();
         this.slotJoinedAt = { player1: null, player2: null };
@@ -753,7 +829,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set([this.boardToString(this.board)]);
+        this.historyBoardSet = new WeiqiSuperkoHistory(this, this.boardToString(this.board));
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -794,19 +870,28 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
             return;
         }
 
+        const subGameId = data.subGameId ?? GAME_ID;
+        if (!SUB_GAME_NAMES.has(subGameId)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中的子棋类无效。' }));
+            return;
+        }
         let topology;
         try {
-            topology = createTopology(newSize, data.directedEdges, gridGraphWeiqiScoringOps);
+            topology = createTopology(newSize, data.directedEdges, gridGraphWeiqiScoringOps, data.brokenEdges);
+            if (topology.cutEdges.length && subGameId !== FULLY_DIRECTED_ID) {
+                throw new Error('有向围棋棋谱不能含有断线。');
+            }
         } catch (error) {
             requesterWs.send(JSON.stringify({ type: 'error', message: error.message }));
             return;
         }
         this.boardSize = newSize;
+        this.subGameId = subGameId;
         this.resetToEmpty(topology);
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
         this.openingBoard = this.copyBoard(this.board);
-        this.historyBoardSet = new Set([this.boardToString(this.board)]);
+        this.historyBoardSet = new WeiqiSuperkoHistory(this, this.boardToString(this.board));
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(DirectedWeiqiRoom.parseMove);
@@ -919,6 +1004,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
 
 module.exports = {
     DirectedWeiqiRoom,
+    randomFullyDirectedTopology,
     initRoom(room, boardSize) {
         room.gameLogic = new DirectedWeiqiRoom(room, isBoardSize(boardSize) ? boardSize : 19);
         room.maxPlayers = 2;

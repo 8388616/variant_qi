@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 /* ---------- 环旋转：本棋种专属，不写进公共文件 ----------
    落子后，落点周围八格的棋子沿**顺时针**整体挪一格（每格取顺时针方向上一格的内容）。
@@ -43,7 +43,7 @@ class RotationWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -421,14 +421,7 @@ class RotationWeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -437,6 +430,7 @@ class RotationWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
@@ -536,7 +530,7 @@ class RotationWeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];

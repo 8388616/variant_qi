@@ -728,32 +728,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
         };
 
         function drawStoneAt(ctx2, x, y, color, radius, digit, showNum) {
-            ctx2.save();
-            ctx2.shadowBlur = 6;
-            ctx2.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-            ctx2.shadowOffsetY = 2;
-            const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3, color);
-            const grad = ctx2.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
-            if (color === 1) {
-                grad.addColorStop(0, '#444');
-                grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-            } else {
-                grad.addColorStop(0, '#fff');
-                grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-            }
-            ctx2.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(ctx2, x, y, radius, undefined, color);
-            ctx2.fillStyle = grad;
-            ctx2.fill();
-            ctx2.restore();
-            if (!showNum) {
-                ctx2.beginPath();
-                ctx2.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
-                ctx2.fillStyle = color === 1 ? '#444' : '#fff';
-                ctx2.fill();
-            }
+            QiSquareWeiqiCanvas.draw.stone(ctx2, x, y, radius, color);
             if (digit > 0 && !showNum) {
                 const fontPx = Math.max(10, Math.floor(radius * 0.85));
                 ctx2.font = `bold ${fontPx}px Arial`;

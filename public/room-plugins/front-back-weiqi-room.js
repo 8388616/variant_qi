@@ -315,44 +315,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         /** 与洞围棋洞类似：BFS 不穿雷、雷不作起点；数点用 computeScoreWithHoles 排除雷点目数 */
         function assignTerritoryBlockingMines(liveBoard, mines) {
-            const territory = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(0));
-            const n = BOARD_SIZE;
-            for (let r = 0; r < n; r++) {
-                for (let c = 0; c < n; c++) {
-                    if (liveBoard[r][c] !== 0) continue;
-                    if (isMine(mines, r, c)) continue;
-                    const maxDist = (r <= 1 || r >= n - 2 || c <= 1 || c >= n - 2) ? 5 : 4;
-                    let blackMin = Infinity, whiteMin = Infinity;
-                    const dist = Array(n).fill().map(() => Array(n).fill(Infinity));
-                    dist[r][c] = 0;
-                    const queue = [[r, c]];
-                    let front = 0;
-                    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-                    while (front < queue.length) {
-                        const [cr, cc] = queue[front++];
-                        const d = dist[cr][cc];
-                        if (d > maxDist) continue;
-                        if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                        if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                        for (const [dr, dc] of dirs) {
-                            const nr = cr + dr, nc = cc + dc;
-                            if (nr < 0 || nr >= n || nc < 0 || nc >= n) continue;
-                            if (isMine(mines, nr, nc)) continue;
-                            if (dist[nr][nc] !== Infinity) continue;
-                            dist[nr][nc] = d + 1;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                    if (blackMin <= maxDist && whiteMin <= maxDist) {
-                        if (blackMin < whiteMin) territory[r][c] = 1;
-                        else if (whiteMin < blackMin) territory[r][c] = 2;
-                        else territory[r][c] = 3;
-                    } else if (blackMin <= maxDist) territory[r][c] = 1;
-                    else if (whiteMin <= maxDist) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                }
-            }
-            return territory;
+            return R().assignTerritoryWithRangeWithHoles(liveBoard, BOARD_SIZE, (r, c) => isMine(mines, r, c));
         }
 
         function drawAllBoards() {
@@ -1386,6 +1349,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             setLiveViewStep,
             getWs: () => ps.ws,
             getBoardSize: () => BOARD_SIZE,
+            getTotalPoints: () => 2 * BOARD_SIZE * BOARD_SIZE,
             setBoardSize(n) {
                 if (n !== BOARD_SIZE) {
                     editApi.clearEditModeUi();

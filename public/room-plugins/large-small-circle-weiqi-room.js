@@ -361,24 +361,6 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
 
         /* ---------------------- 视图构建与坐标换算（四种棋盘共用） ---------------------- */
         /** 生成当前子棋类的几何；改路数/切子棋类后都要调用 */
-        /** 默认棋子：黑/白径向渐变圆（六角/花形用；开罗/扭棱自带精灵画法） */
-        function defaultDrawStone(c2, x, y, radius, color) {
-            const grad = c2.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
-            if (color === 1) {
-                grad.addColorStop(0, '#444');
-                grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-            } else {
-                grad.addColorStop(0, '#fff');
-                grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-            }
-            c2.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(c2, x, y, radius, undefined, color);
-            c2.fillStyle = grad;
-            c2.fill();
-        }
-
         /** 共享绘制需要的尺寸/画法：子棋类没给就按顶格棋盘的常规值补上 */
         function applyViewDefaults() {
             const cs = VIEW.cellSize || 12;
@@ -391,7 +373,6 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
             VIEW.stoneDotFactor = VIEW.stoneDotFactor != null ? VIEW.stoneDotFactor : 0.15;
             // 形势判断/数点的小方块边长系数（× 棋子半径）：顶点类沿用 0.2×格距，网格类 0.4×棋子半径
             VIEW.estimateMarkScale = VIEW.estimateMarkScale != null ? VIEW.estimateMarkScale : 0.2 / 0.44;
-            VIEW.drawStone = VIEW.drawStone || defaultDrawStone;
             VIEW.hoverAlpha = VIEW.hoverAlpha != null ? VIEW.hoverAlpha : 0.45;
         }
 
@@ -749,45 +730,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             return newBoard;
         }
 
-        /**
-         * 领地归属（与后端 gridGraphWeiqiRules.assignTerritoryWithRange 同一套算法）：
-         * 每个空点只在其 maxDist 步内找最近的黑/白子——靠边的行/列给 5 步、其余 4 步；
-         * 双方都超出范围就该点算公共（3），不会「无论多远都按最近的子归属」。
-         */
         function assignTerritory(liveBoard) {
-            const rows = wireRows(), cols = wireCols();
-            const territory = new Array(VIEW.vertexCount).fill(0);
-            const dist = new Array(VIEW.vertexCount).fill(-1);
-            const queue = new Array(VIEW.vertexCount);
-            for (let start = 0; start < VIEW.vertexCount; start++) {
-                if (liveBoard[start] !== 0) continue;
-                const rc = VIEW.koordOf[start];
-                const maxDist = (rc[0] <= 1 || rc[0] >= rows - 2 || rc[1] <= 1 || rc[1] >= cols - 2) ? 5 : 4;
-                let blackMin = Infinity, whiteMin = Infinity;
-                let head = 0, tail = 0;
-                dist.fill(-1);
-                dist[start] = 0;
-                queue[tail++] = start;
-                while (head < tail) {
-                    const cur = queue[head++];
-                    const d = dist[cur];
-                    if (d > maxDist) continue;
-                    const val = liveBoard[cur];
-                    if (val === 1 && d < blackMin) blackMin = d;
-                    else if (val === 2 && d < whiteMin) whiteMin = d;
-                    for (const nb of VIEW.neighbors[cur]) {
-                        if (dist[nb] === -1) { dist[nb] = d + 1; queue[tail++] = nb; }
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[start] = 1;
-                    else if (whiteMin < blackMin) territory[start] = 2;
-                    else territory[start] = 3;
-                } else if (blackMin <= maxDist) territory[start] = 1;
-                else if (whiteMin <= maxDist) territory[start] = 2;
-                else territory[start] = 3;
-            }
-            return territory;
+            return QiWeiqiSquarePageRuntime.assignNearestWeiqiTerritory(liveBoard, point => VIEW.neighbors[point]);
         }
 
         function computeScore(liveBoard, territory) {
@@ -971,18 +915,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (board[v] === 0) continue;
                 const radius = stoneRadius;
                 const { x, y } = VIEW.pos[v];
-                ctx.shadowBlur = 6;
-                ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-                ctx.shadowOffsetY = 2;
-                VIEW.drawStone(ctx, x, y, radius, board[v]);
-                ctx.shadowBlur = 0;
-                ctx.shadowOffsetY = 0;
-                if (!showMoveNumbers) {
-                    ctx.beginPath();
-                    ctx.arc(x - 3, y - 3, radius * VIEW.stoneDotFactor, 0, 2 * Math.PI);
-                    ctx.fillStyle = board[v] === 1 ? '#444' : '#fff';
-                    ctx.fill();
-                }
+                QiSquareWeiqiCanvas.draw.stone(ctx, x, y, radius, board[v]);
             }
             if (showMoveNumbers) {
                 const nums = computeStoneNumbers();

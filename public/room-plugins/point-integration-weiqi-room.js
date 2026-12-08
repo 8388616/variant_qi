@@ -232,7 +232,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
         };
 
 		// 形势判断：整盘严格最近归属、不判死子（与每手累计同一口径），且**无距离上限**
-        // ——公共钩子里「最近归属档」还带着 maxDist 阈值（盘心 4、边两格内 5），这里换成本棋种自己的。
         const scoringHooks = QiWeiqiSquarePageRuntime.weiqiScoringHooks(config.useBenson !== false, {
             boardSize: () => ps.BOARD_SIZE,
             maxWeakLiberties: 2
@@ -408,8 +407,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         /**
          * 本棋种口径的「最近归属」：空点归给曼哈顿距离最近的棋子一方；同距 → 3
-         * （公共 computeScore 会把 3 给两边各记 0.5）。与公共 assignTerritoryWithRange 的唯一区别：
-         * **没有距离上限**（那里盘心 4、边两格内 5）。多源 BFS，盘上无子 → 全 0。
+         * （公共 computeScore 会把 3 给两边各记 0.5）。多源 BFS，盘上无子 → 全 0。
          * 服务端 games/point-integration-weiqi.js 里有同一份（对拍测试 _t_pi_client.js 保证一致）。
          */
         function assignTerritoryNearestUnlimited(liveBoard, boardSize) {

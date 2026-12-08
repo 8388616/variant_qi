@@ -307,14 +307,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             const cs = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
             const cellSize = ps.CELL_SIZE;
             d.clear(ctx, cs);
-            d.grid(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, cs);
-            d.starPoints(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            for (let r = 0; r < ps.BOARD_SIZE; r++) {
-                for (let c = 0; c < ps.BOARD_SIZE; c++) {
-                    if (ps.board[r][c] === -1) R().drawRedBlockHole(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
-                }
-            }
+            R().drawSquareHoleBoard(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, cs, { pageState: ps });
             const stoneRadius = cellSize * 0.44;
             const markLenDefault = cellSize * 0.352;
             const lowerLastMoveMarker = ps.showMoveNumbers || ps.showEstimateActive;
@@ -387,6 +380,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
+            supportsHoleStyle: true,
             recordDownloadPrefix,
             minLib,
             maxWeakLiberties: 2,

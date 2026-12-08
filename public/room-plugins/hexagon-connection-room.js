@@ -226,17 +226,10 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
         function pickCell(x, y) { return ensureLayout().pick(x, y); }
         function drawStone(x, y, color, alpha = 1) {
-            const g = ensureLayout(), radius = g.stoneRadius;
-            const scale = radius / (g.cell * 0.44);
-            const gloss = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3 * scale, color);
-            ctx.save(); ctx.globalAlpha = alpha;
-            ctx.shadowBlur = 6 * scale; ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor(); ctx.shadowOffsetY = 2 * scale;
-            const gradient = ctx.createRadialGradient(x - gloss, y - gloss, radius * 0.2, x, y, radius * 1.2);
-            const [light, middle, rim] = color === 1 ? ['#444', '#222', '#111'] : ['#fff', '#eee', '#aaa'];
-            gradient.addColorStop(0, light);
-            gradient.addColorStop(color === 1 ? 0.6 : 0.5, middle);
-            gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor(rim, middle));
-            ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius, undefined, color); ctx.fillStyle = gradient; ctx.fill();
+            const g = ensureLayout();
+            ctx.save();
+            ctx.globalAlpha *= alpha;
+            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, g.stoneRadius, color, undefined, alpha === 1 ? 1 : 0);
             ctx.restore();
         }
         function paintBoard() {

@@ -551,30 +551,7 @@ return {
             g.scale(scale, scale);
             const cx = radius + pad;
             const cy = radius + pad;
-            const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, radius * 0.35, isWhite ? 2 : 1);
-            g.save();
-            g.shadowBlur = radius * 0.4;
-            g.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-            g.shadowOffsetY = radius * 0.14;
-            const grad = g.createRadialGradient(cx - glossOffset, cy - glossOffset, radius * 0.2, cx, cy, radius * 1.2);
-            if (isWhite) {
-                grad.addColorStop(0, '#fff');
-                grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-            } else {
-                grad.addColorStop(0, '#444');
-                grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-            }
-            g.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(g, cx, cy, radius, undefined, isWhite ? 2 : 1);
-            g.fillStyle = grad;
-            g.fill();
-            g.restore();
-            g.beginPath();
-            g.arc(cx - glossOffset, cy - glossOffset, radius * 0.15, 0, 2 * Math.PI);
-            g.fillStyle = isWhite ? '#fff' : '#444';
-            g.fill();
+            QiSquareWeiqiCanvas.draw.stone(g, cx, cy, radius, isWhite ? 2 : 1);
             if (isKing) {
                 g.font = `${radius * 1.3}px "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
                 g.textAlign = 'center';

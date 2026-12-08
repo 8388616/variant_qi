@@ -392,27 +392,8 @@ window.RoomPlugins['custom-weiqi'] = {
             return i < 0 ? null : v.pos[i];
         }
 
-        /** 一枚棋子（与方格盘同款渐变+阴影） */
         function shapeDrawStone(g, x, y, radius, colorVal) {
-            g.save();
-            g.shadowBlur = 6;
-            g.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-            g.shadowOffsetY = 2;
-            const grad = g.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.2, x, y, radius * 1.2);
-            if (colorVal === 1) {
-                grad.addColorStop(0, '#444');
-                grad.addColorStop(0.6, '#222');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-            } else {
-                grad.addColorStop(0, '#fff');
-                grad.addColorStop(0.5, '#eee');
-                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-            }
-            g.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(g, x, y, radius, undefined, colorVal);
-            g.fillStyle = grad;
-            g.fill();
-            g.restore();
+            QiSquareWeiqiCanvas.draw.stone(g, x, y, radius, colorVal);
         }
 
         /**
@@ -468,6 +449,11 @@ window.RoomPlugins['custom-weiqi'] = {
             }
             const wood = typeof C.getWoodFill === 'function' ? C.getWoodFill(ctx, canvas, cs) : null;
             const cellSize = v.cellSize;
+            const RT = window.QiWeiqiSquarePageRuntime;
+            const holeStyle = RT.getHoleDisplayStyle();
+            const holePreview = RT.getHoleEditPreview(ps);
+            const hiddenPoints = holeStyle === 'block' ? null : geom.coord.map(([row, col]) =>
+                ps.board[row]?.[col] === HOLE || (holePreview?.row === row && holePreview.col === col));
             // 1) 六角木框（三角/六角：填木纹；花形只留框线以外不加框，开罗/扭棱无框）
             if (v.frame && geom.shape !== 'floret') {
                 ctx.save();
@@ -484,15 +470,15 @@ window.RoomPlugins['custom-weiqi'] = {
             ctx.lineWidth = (geom.shape === 'triangle') ? 1.2 : 1.5;
             ctx.beginPath();
             for (let i = 0; i < geom.count; i++) {
+                if (hiddenPoints?.[i]) continue;
                 for (const j of geom.neighbors[i]) {
-                    if (j < i) continue;
+                    if (j < i || hiddenPoints?.[j]) continue;
                     ctx.moveTo(v.pos[i].x, v.pos[i].y);
                     ctx.lineTo(v.pos[j].x, v.pos[j].y);
                 }
             }
             ctx.stroke();
-            // 3) 附加物：复用公共运行时的画法（传「假行列」让屏幕坐标正好落在点上）
-            const RT = window.QiWeiqiSquarePageRuntime;
+            // 3) 附加物：复用公共运行时的画法。
             const fake = (p) => [-p.y / cellSize, p.x / cellSize];
             for (let r = 0; r < geom.rows; r++) {
                 for (let c = 0; c < geom.cols; c++) {
@@ -501,7 +487,7 @@ window.RoomPlugins['custom-weiqi'] = {
                     const pt = shapePointAt(r, c);
                     if (!pt) continue;
                     const fr = fake(pt);
-                    if (val === HOLE) { if (RT.drawRedBlockHole) RT.drawRedBlockHole(fr[0], fr[1], ctx, 0, cellSize, 1); }
+                    if (val === HOLE) RT.drawHoleAtPoint(ctx, pt.x, pt.y, cellSize, holeStyle);
                     else if (val === BRIDGE) { if (RT.drawBridge) RT.drawBridge(fr[0], fr[1], ctx, 0, cellSize, 1); }
                     else if (val === NEUTRAL) { if (RT.drawNeutralStone) RT.drawNeutralStone(fr[0], fr[1], ctx, 0, cellSize, 1); }
                     else if (val === MINE) { if (RT.drawMine) RT.drawMine(fr[0], fr[1], ctx, 0, cellSize, 1); }
@@ -661,7 +647,7 @@ window.RoomPlugins['custom-weiqi'] = {
                         ctx.fillStyle = toolVal === 1 ? '#222' : '#fff';
                         ctx.fill();
                     } else if (toolVal === HOLE) {
-                        if (RT && RT.drawRedBlockHole) RT.drawRedBlockHole(fake[0], fake[1], ctx, 0, cellSize, 1);
+                        RT.drawHoleAtPoint(ctx, pt.x, pt.y, cellSize, holeStyle);
                     } else if (toolVal === BRIDGE) {
                         if (RT && RT.drawBridge) RT.drawBridge(fake[0], fake[1], ctx, 0, cellSize, 1);
                     } else if (toolVal === NEUTRAL) {
@@ -1386,9 +1372,8 @@ window.RoomPlugins['custom-weiqi'] = {
                 return { blackTotal, whiteTotal };
             }
 
-            /** 归属（限定步数内更近者得，更远算公共） */
+            /** 按图上最短距离归属 */
             assignTerritory(liveBoard) {
-                const territory = this.newGrid(0);
                 const stepNeighbors = (row, col) => {
                     const out = [];
                     const seen = new Set();
@@ -1404,37 +1389,8 @@ window.RoomPlugins['custom-weiqi'] = {
                     }
                     return out;
                 };
-                for (let r = 0; r < this.rows; r++) {
-                    for (let c = 0; c < this.cols; c++) {
-                        if (!this.inBounds(r, c) || liveBoard[r][c] !== 0) continue;
-                        const maxDist = (r <= 1 || r >= this.rows - 2 || c <= 1 || c >= this.cols - 2) ? 5 : 4;
-                        let blackMin = Infinity, whiteMin = Infinity;
-                        const dist = this.newGrid(Infinity);
-                        dist[r][c] = 0;
-                        const queue = [[r, c]];
-                        let front = 0;
-                        while (front < queue.length) {
-                            const [cr, cc] = queue[front++];
-                            const d = dist[cr][cc];
-                            if (d > maxDist) continue;
-                            if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                            if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                            for (const [nr, nc] of stepNeighbors(cr, cc)) {
-                                if (dist[nr][nc] !== Infinity) continue;
-                                dist[nr][nc] = d + 1;
-                                queue.push([nr, nc]);
-                            }
-                        }
-                        if (blackMin <= maxDist && whiteMin <= maxDist) {
-                            if (blackMin < whiteMin) territory[r][c] = 1;
-                            else if (whiteMin < blackMin) territory[r][c] = 2;
-                            else territory[r][c] = 3;
-                        } else if (blackMin <= maxDist) territory[r][c] = 1;
-                        else if (whiteMin <= maxDist) territory[r][c] = 2;
-                        else territory[r][c] = 3;
-                    }
-                }
-                return territory;
+                return QiWeiqiSquarePageRuntime.assignTerritoryWithRangeGrid(liveBoard, this.rows, this.cols,
+                    stepNeighbors, (r, c) => this.inBounds(r, c));
             }
         }
 
@@ -1931,18 +1887,16 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ctx.scale(z, z);
                 ctx.translate(-vcx, -vcy);
             }
-            d.grid(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, cs, useView ? invZ : undefined);
-            d.starPoints(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            drawSymmetryAxis(ctx, cellSize);
-            // 附加物（照全家福围棋：洞/桥/中立子/雷）
             const RT = window.QiWeiqiSquarePageRuntime;
+            RT.drawSquareHoleBoard(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, cs, {
+                pageState: ps, strokeInvScale: useView ? invZ : undefined
+            });
+            drawSymmetryAxis(ctx, cellSize);
+            // 桥、中立子和雷绘制在格线上。
             for (let r = 0; r < ps.BOARD_SIZE; r++) {
                 for (let c = 0; c < ps.BOARD_SIZE; c++) {
                     const v = ps.board[r][c];
-                    if (v === HOLE) {
-                        if (RT.drawRedBlockHole) RT.drawRedBlockHole(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
-                    } else if (v === BRIDGE) {
+                    if (v === BRIDGE) {
                         if (RT.drawBridge) RT.drawBridge(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
                     } else if (v === NEUTRAL) {
                         if (RT.drawNeutralStone) RT.drawNeutralStone(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
@@ -2047,6 +2001,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
         const pageHolder = {};
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
+            supportsHoleStyle: true,
             editTools: config.editTools,
             recordDownloadPrefix,
             minLib,

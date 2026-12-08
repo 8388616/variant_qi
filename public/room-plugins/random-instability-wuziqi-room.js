@@ -469,33 +469,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         {
             const val = board[row][col];
             if (val === 0) return;
-            // 棋子阴影
-            ctx.shadowBlur = 6;
-            ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-            ctx.shadowOffsetY = 2;
-            const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3, val);
-            const gradient = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
-            if (val === 1) {
-                gradient.addColorStop(0, '#444');
-                gradient.addColorStop(0.6, '#222');
-                gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-            } else {
-                gradient.addColorStop(0, '#fff');
-                gradient.addColorStop(0.5, '#eee');
-                gradient.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-            }
-            ctx.beginPath();
-            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius, undefined, val);
-            ctx.fillStyle = gradient;
-            ctx.fill();
-            ctx.shadowBlur = 0;
-            ctx.shadowOffsetY = 0;
-            if (!showMoveNumbers) {
-                ctx.beginPath();
-                ctx.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
-                ctx.fillStyle = val === 1 ? '#444' : '#fff';
-                ctx.fill();
-            }
+            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, radius, val);
 
             // 绘制剩余寿命
             const life = lifetimes[row][col];

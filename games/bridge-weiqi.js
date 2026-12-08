@@ -1,4 +1,4 @@
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
 const BRIDGE = -2;
 
 /** 桥围棋贴目（按路数）：7 路 4.75、8/9 路 4.25，其余（含默认 19 路）3.75 */
@@ -6,68 +6,6 @@ function komiForSizeBridge(boardSize) {
     if (boardSize === 7) return 4.75;
     if (boardSize === 8 || boardSize === 9) return 4.25;
     return 3.75;
-}
-
-/**
- * 形势判断：在带桥的棋盘上按「桥缩短邻接」的图距离（每步沿四方向直穿连续桥格只计 1）做 BFS，
- * 落点格仍受 isPassable 约束（默认仅洞 -1 不可落脚）。
- */
-function assignTerritoryBridgeAware(liveBoard, boardSize, options = {}) {
-    const isPassable = options.isPassable ?? ((v) => v !== -1);
-    const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-    const bridgeTerritoryNeighbors = (row, col) => {
-        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-        const out = [];
-        const seen = new Set();
-        for (const [dr, dc] of dirs) {
-            let nr = row + dr;
-            let nc = col + dc;
-            if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) continue;
-            while (nr >= 0 && nr < boardSize && nc >= 0 && nc < boardSize && liveBoard[nr][nc] === BRIDGE) {
-                nr += dr;
-                nc += dc;
-            }
-            if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) continue;
-            if (!isPassable(liveBoard[nr][nc])) continue;
-            const key = `${nr},${nc}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            out.push([nr, nc]);
-        }
-        return out;
-    };
-    for (let r = 0; r < boardSize; r++) {
-        for (let c = 0; c < boardSize; c++) {
-            if (liveBoard[r][c] !== 0) continue;
-            const maxDist = (r <= 1 || r >= boardSize - 2 || c <= 1 || c >= boardSize - 2) ? 5 : 4;
-            let blackMin = Infinity;
-            let whiteMin = Infinity;
-            const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-            dist[r][c] = 0;
-            const queue = [[r, c]];
-            let front = 0;
-            while (front < queue.length) {
-                const [cr, cc] = queue[front++];
-                const d = dist[cr][cc];
-                if (d > maxDist) continue;
-                if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                for (const [nr, nc] of bridgeTerritoryNeighbors(cr, cc)) {
-                    if (dist[nr][nc] !== Infinity) continue;
-                    dist[nr][nc] = d + 1;
-                    queue.push([nr, nc]);
-                }
-            }
-            if (blackMin <= maxDist && whiteMin <= maxDist) {
-                if (blackMin < whiteMin) territory[r][c] = 1;
-                else if (whiteMin < blackMin) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            } else if (blackMin <= maxDist) territory[r][c] = 1;
-            else if (whiteMin <= maxDist) territory[r][c] = 2;
-            else territory[r][c] = 3;
-        }
-    }
-    return territory;
 }
 
 class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
@@ -91,8 +29,8 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -374,7 +312,8 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
             }
             liveBoard = cleaned;
         }
-        const territory = assignTerritoryBridgeAware(liveBoard, size);
+        const territory = gridGraphWeiqiRules.assignTerritoryWithRange(liveBoard, size, size,
+            (r, c) => this.getBridgeNeighbors(liveBoard, r, c), (r, c) => liveBoard[r][c] !== BRIDGE);
         const secure = bensonOf(liveBoard);
         for (let r = 0; r < size; r++) {
             for (let c = 0; c < size; c++) {
@@ -528,18 +467,12 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
     performUndo(steps) {
         if (steps === 0 || steps > this.historyBoards.length) return;
         for (let i = 0; i < steps; i++) {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0) this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else this.lastMoveMarkers = [];
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length === 0) this.board = this.copyBoard(this.openingBoard);
@@ -570,7 +503,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.moveCoords = [];
@@ -624,7 +557,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -670,7 +603,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         const moves = (data.moves || []).map(m => BridgeWeiqiRoom.parseMove(m));
         for (let i = 0; i < moves.length; i++) {
             const move = moves[i];
@@ -764,7 +697,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];

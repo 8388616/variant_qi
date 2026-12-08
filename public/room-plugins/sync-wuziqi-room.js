@@ -183,12 +183,9 @@ window.RoomPlugins["sync-wuziqi"] = {
             const draw = painter.draw;
             const radius = cell * 0.44;
             draw.clear(ctx, painter.DEFAULT_CANVAS_SIZE);
-            painter.drawSquareBoardBase(ctx, size, padding, cell, painter.DEFAULT_CANVAS_SIZE);
-            for (let row = 0; row < size; row++) {
-                for (let col = 0; col < size; col++) {
-                    if (ps.board[row][col] === -1) runtime.drawRedBlockHole(row, col, ctx, padding, cell, size);
-                }
-            }
+            runtime.drawSquareHoleBoard(ctx, ps.board, size, padding, cell, painter.DEFAULT_CANVAS_SIZE, {
+                cacheBase: true, pageState: ps
+            });
             if (ps.showMoveNumbers) draw.lastMoveMarkersLower(ctx, ps.lastMoveMarkers, padding, cell, radius, size);
             draw.stonesBlackWhite(ctx, ps.board, size, padding, cell, radius, ps.showMoveNumbers);
             if (!ps.showMoveNumbers) draw.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, padding, cell, cell * 0.352, size);
@@ -297,6 +294,7 @@ window.RoomPlugins["sync-wuziqi"] = {
 
         const page = runtime.create(ps, domPage, {
             enableEditBoard: true,
+            supportsHoleStyle: true,
             editTools: config.editTools,
             editToolValues: { hole: -1 },
             recordDownloadPrefix,

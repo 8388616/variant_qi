@@ -1,4 +1,4 @@
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 class RusWeiqiRoom extends QiTwoPlayerRoomBase {
     constructor(room) {
@@ -9,7 +9,7 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
         this.moveCoords = [];
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.historyLastUsed = [];
@@ -457,6 +457,8 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     /** 编辑棋盘后种「这一手局面」用的 key */
+    superKoOpeningKey() { return this.superKoKey(this.openingBoard, { 1: -1, 2: -1 }); }
+
     superKoSeedKey() { return this.superKoKey(this.board, this.lastUsedShapeByColor); }
 
     performUndo(steps, requesterWs) {
@@ -470,6 +472,7 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
             else this.lastUsedShapeByColor = { 1: -1, 2: -1 };
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length === 0) {
@@ -477,11 +480,6 @@ class RusWeiqiRoom extends QiTwoPlayerRoomBase {
         } else {
             this.board = this.copyBoard(this.historyBoards[this.historyBoards.length - 1]);
         }
-        // 虚着可能重复记录同一个 key。按保留的历史重建，避免误删仍然有效的禁全同局面。
-        this.historyBoardSet = new Set([this.superKoKey(opening, { 1: -1, 2: -1 })]);
-        this.historyBoards.forEach((board, i) => {
-            this.historyBoardSet.add(this.superKoKey(board, this.historyLastUsed[i + 1] || this.lastUsedShapeByColor));
-        });
         this._syncPhaseFromMoveCoords();
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
         this._syncClockAfterTurnChange();

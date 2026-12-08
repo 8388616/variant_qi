@@ -1,36 +1,78 @@
 window.RoomPlugins = window.RoomPlugins || {};
-window.RoomPlugins["simulated-makruk"] = {
+window.RoomPlugins["makruk"] = (() => {
+const pieceAtlas = new Image();
+const pieceColumns = { k: 0, m: 1, e: 2, n: 3, r: 4, p: 5, P: 6 };
+const pieceGlyphs = { k: "王", m: "士", e: "象", n: "馬", r: "車", p: "兵", P: "翻" };
+
+function drawMakrukPiece(context, piece, x, y, size) {
+    const type = piece[1];
+    const white = piece[0] === "r";
+    if (pieceAtlas.naturalWidth > 0) {
+        const tile = pieceAtlas.naturalHeight / 2;
+        context.drawImage(pieceAtlas, pieceColumns[type] * tile, white ? tile : 0, tile, tile,
+            x - size / 2, y - size / 2, size, size);
+        return;
+    }
+    context.save();
+    context.beginPath();
+    context.arc(x, y, size * 0.37, 0, Math.PI * 2);
+    context.fillStyle = white ? "#ffffff" : "#302b26";
+    context.fill();
+    context.strokeStyle = "#755d43";
+    context.lineWidth = size * 0.025;
+    context.stroke();
+    context.fillStyle = white ? "#2b241d" : "#fff1d5";
+    context.font = size * 0.47 + "px serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(pieceGlyphs[type], x, y);
+    context.restore();
+}
+
+return {
     shell: {
-        "title": "模拟泰国象棋",
-        "rulesHtml": "基本规则同泰国象棋（Makruk）。<br /><br /><strong>王</strong>：直走或斜走一格。<br /><strong>車</strong>：直走任意格，路径上不能有其它棋子，。<br /><strong>馬</strong>：走日（无蹩腿）。<br /><strong>象</strong>：斜走一格，或向前直走一格。<br /><strong>士</strong>：斜走一格。<br /><strong>兵</strong>：直走一格或斜吃一格，到达己方第6行时升变为士。<br /><br />将死对方的王获胜。行棋方无子可动时和棋。双方均无未升变兵后64手未将死则和棋。<br /><br />",
-        "defaultKomiText": "红先",
+        "title": "泰国象棋",
+        "rulesHtml": "基本规则同泰国象棋（Makruk）。<br /><br /><strong>王</strong>：直走或斜走一格。<br /><strong>車</strong>：直走任意格，路径上不能有其它棋子，。<br /><strong>馬</strong>：走日（无蹩腿）。<br /><strong>象</strong>：斜走一格，或向前直走一格。<br /><strong>士</strong>：斜走一格。<br /><strong>兵</strong>：直走一格或斜吃一格，到达己方第6行时翻面，走法同士。<br /><br />将死对方的王获胜。行棋方无子可动时和棋。双方均无未升变兵后64手未将死则和棋。<br /><br />棋子图由 <a href='https://github.com/Fulmene/makruk-pieces-image' target='_blank' rel='noopener'>Fulmene</a> 绘制，经栅格化和拼图处理，以 <a href='https://creativecommons.org/licenses/by-sa/4.0/' target='_blank' rel='noopener'>CC BY-SA 4.0</a> 授权提供。",
+        "defaultKomiText": "白先",
         "boardSizeMin": 8,
         "boardSizeMax": 8,
         "defaultBoardSize": 8,
         "minLib": 1,
-        "recordDownloadPrefix": "模拟泰国象棋",
+        "recordDownloadPrefix": "泰国象棋",
         "standardWeiqiMatchTime": true,
         "features": {
             "editBoard": true,
             "xiangqi": true,
-            "simulatedMakruk": true,
+            "makruk": true,
             "hideBoardSize": true
         },
-        // 顺序：王士象馬車兵（红/黑按棋子前缀着色）
+        drawEditToolIcon(context, tool, x, y, cellSize) {
+            drawMakrukPiece(context, tool.cellValue, x, y, cellSize);
+            if (!pieceAtlas.complete || !pieceAtlas.src) {
+                pieceAtlas.addEventListener("load", () => {
+                    context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+                    drawMakrukPiece(context, tool.cellValue, x, y, cellSize);
+                }, { once: true });
+            }
+            return true;
+        },
+        // 顺序：王士象馬車兵（先列白方，再列黑方）
         "editTools": [
             { "value": "empty", "label": "空", "cellValue": "" },
-            { "value": "rk", "label": "王", "cellValue": "rk" },
-            { "value": "rm", "label": "士", "cellValue": "rm" },
-            { "value": "re", "label": "象", "cellValue": "re" },
-            { "value": "rn", "label": "馬", "cellValue": "rn" },
-            { "value": "rr", "label": "車", "cellValue": "rr" },
-            { "value": "rp", "label": "兵", "cellValue": "rp" },
-            { "value": "bk", "label": "王", "cellValue": "bk" },
-            { "value": "bm", "label": "士", "cellValue": "bm" },
-            { "value": "be", "label": "象", "cellValue": "be" },
-            { "value": "bn", "label": "馬", "cellValue": "bn" },
-            { "value": "br", "label": "車", "cellValue": "br" },
-            { "value": "bp", "label": "兵", "cellValue": "bp" }
+            { "value": "rk", "label": "白王", "cellValue": "rk" },
+            { "value": "rm", "label": "白士", "cellValue": "rm" },
+            { "value": "re", "label": "白象", "cellValue": "re" },
+            { "value": "rn", "label": "白馬", "cellValue": "rn" },
+            { "value": "rr", "label": "白車", "cellValue": "rr" },
+            { "value": "rp", "label": "白兵", "cellValue": "rp" },
+            { "value": "rP", "label": "白升变兵", "cellValue": "rP" },
+            { "value": "bk", "label": "黑王", "cellValue": "bk" },
+            { "value": "bm", "label": "黑士", "cellValue": "bm" },
+            { "value": "be", "label": "黑象", "cellValue": "be" },
+            { "value": "bn", "label": "黑馬", "cellValue": "bn" },
+            { "value": "br", "label": "黑車", "cellValue": "br" },
+            { "value": "bp", "label": "黑兵", "cellValue": "bp" },
+            { "value": "bP", "label": "黑升变兵", "cellValue": "bP" }
         ]
     },
     mount: function (ctx) {
@@ -38,7 +80,7 @@ window.RoomPlugins["simulated-makruk"] = {
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
         var config = ctx.config || {};
-        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "模拟泰国象棋";
+        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "泰国象棋";
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
@@ -50,7 +92,7 @@ const BOARD_W = 8;
 
 const PIECE_CHAR = {
     rk: '王', rm: '士', re: '象', rn: '馬', rr: '車', rp: '兵',
-    bk: '王', bm: '士', be: '象', bn: '馬', br: '車', bp: '兵'
+    bk: '王', bm: '士', be: '象', bn: '馬', br: '車', bp: '兵', rP: '翻', bP: '翻'
 };
 
 function emptyBoard() {
@@ -63,7 +105,7 @@ function copyBoard(src) {
 
 function createInitialBoard() {
     const b = emptyBoard();
-    // 与 games/simulated-makruk.js 一致：红方在下(纵坐标小的一侧)——红王在 D、红士在 E
+    // 与 games/makruk.js 一致：白方在下(纵坐标小的一侧)——白王在 D、白士在 E
     for (let c = 0; c < 8; c++) b[2][c] = 'rp';
     b[0][0] = 'rr'; b[0][1] = 'rn'; b[0][2] = 're'; b[0][3] = 'rk';
     b[0][4] = 'rm'; b[0][5] = 're'; b[0][6] = 'rn'; b[0][7] = 'rr';
@@ -127,7 +169,7 @@ function attacksSquare(piece, fr, fc, tr, tc, board) {
     const forward = side === 'red' ? 1 : -1;
 
     if (type === 'k') return aR <= 1 && aC <= 1;
-    if (type === 'm') return aR === 1 && aC === 1;
+    if (type === 'm' || type === 'P') return aR === 1 && aC === 1;
     if (type === 'e') {
         if (aR === 1 && aC === 1) return true;
         return dR === forward && dC === 0;
@@ -185,7 +227,7 @@ function applyMoveOnBoard(board, fr, fc, tr, tc) {
     const side = piece[0] === 'r' ? 'red' : 'black';
     let placed = piece;
     if (piece[1] === 'p' && pawnPromotesAt(side, tr)) {
-        placed = piece[0] + 'm';
+        placed = piece[0] + 'P';
     }
     next[tr][tc] = placed;
     next[fr][fc] = '';
@@ -244,7 +286,7 @@ function isInsufficientMaterial(board) {
             const p = board[r][c];
             if (!p || p[1] === 'k') continue;
             if (p[1] === 'r' || p[1] === 'p') return false;
-            extras.push(p[1]);
+            extras.push(p[1] === 'P' ? 'm' : p[1]);
         }
     }
     if (extras.length === 0) return true;
@@ -261,7 +303,8 @@ function positionKey(board, sideToMove) {
     let s = sideToMove === 'red' ? 'r|' : 'b|';
     for (let r = 0; r < BOARD_H; r++) {
         for (let c = 0; c < BOARD_W; c++) {
-            s += board[r][c] || '.';
+            const piece = board[r][c];
+            s += piece ? piece.replace('P', 'm') : '.';
             s += ',';
         }
         s += ';';
@@ -294,7 +337,7 @@ return {
 };
 })();
         const SLOT_UI = {
-            player1: { name: '红方', emoji: '🔴', continueText: '继续执红', choiceText: '执红', youText: '您执红', absentText: '红方已退出', statusText: '红方' },
+            player1: { name: '白方', emoji: '⚪', continueText: '继续执白', choiceText: '执白', youText: '您执白', absentText: '白方已退出', statusText: '白方' },
             player2: { name: '黑方', emoji: '⚫', continueText: '继续执黑', choiceText: '执黑', youText: '您执黑', absentText: '黑方已退出', statusText: '黑方' }
         };
 
@@ -397,7 +440,7 @@ return {
         }
 
         function toDisplayCoord(row, col) {
-            // 红方在 row 小的一侧且显示在下:先做视角 180° 旋转,再整体 y 镜像
+            // 白方在 row 小的一侧且显示在下:先做视角 180° 旋转,再整体 y 镜像
             let r = row, c = col;
             if (boardFlipped()) { r = R.BOARD_H - 1 - r; c = R.BOARD_W - 1 - c; }
             return { row: R.BOARD_H - 1 - r, col: c };
@@ -528,29 +571,7 @@ return {
             const drawPieceAt = (piece, r, c) => {
                 const d = toDisplayCoord(r, c);
                 const { x, y } = squareCenter(d.row, d.col);
-                const radius = cellSize * 0.40;
-                ctx2d.shadowOffsetY = radius * 0.2;
-                ctx2d.shadowBlur = radius * 0.4;
-                ctx2d.shadowColor = 'rgba(0,0,0,0.4)';
-                ctx2d.beginPath();
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                ctx2d.fillStyle = '#f4dcac';
-                ctx2d.fill();
-                ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
-                ctx2d.strokeStyle = '#c49c6a';
-                ctx2d.lineWidth = 1.5;
-                ctx2d.stroke();
-                const color = piece[0] === 'r' ? '#932c13' : '#222';
-                ctx2d.fillStyle = color;
-                ctx2d.font = `${cellSize * 0.48}px XiangqiPiece`;
-                ctx2d.textAlign = 'center';
-                ctx2d.textBaseline = 'middle';
-                ctx2d.fillText(R.pieceLabel(piece), x, y + cellSize * 0.02);
-                ctx2d.beginPath();
-                ctx2d.arc(x, y, radius * 0.78, 0, Math.PI * 2);
-                ctx2d.strokeStyle = color;
-                ctx2d.lineWidth = 1.2;
-                ctx2d.stroke();
+                drawMakrukPiece(ctx2d, piece, x, y, cellSize);
             };
             for (let r = 0; r < R.BOARD_H; r++) {
                 for (let c = 0; c < R.BOARD_W; c++) {
@@ -579,7 +600,7 @@ return {
             if (ps.gameOver) {
                 let text = '';
                 if (ps.winner === 'draw') text = '和棋';
-                else if (ps.winner === 'player1') text = '🔴 红方胜';
+                else if (ps.winner === 'player1') text = '⚪ 白方胜';
                 else if (ps.winner === 'player2') text = '⚫ 黑方胜';
                 if (ps.recordResultText) text = ps.recordResultText;
                 turnDisplay.innerText = '对局结束';
@@ -600,10 +621,10 @@ return {
             const side = ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove;
             if (!ps.tryPlayMode && !ps.replayMode) {
                 // turnDisplay 显示「刚下完这手棋」的一方与回合数（不再写 scoreBoard）
-                const moverLabel = side === 'red' ? '黑方' : '红方';
+                const moverLabel = side === 'red' ? '黑方' : '白方';
                 turnDisplay.innerText = QiWeiqiSquarePageRuntime.roundTurnText(ps.moveHistory.length, moverLabel);
             } else {
-                const label = side === 'red' ? '🔴 红方行棋' : '⚫ 黑方行棋';
+                const label = side === 'red' ? '⚪ 白方行棋' : '⚫ 黑方行棋';
                 turnDisplay.innerText = (ps.tryPlayMode ? '试下 · ' : '') + label + (ps.inCheck ? '（将军）' : '');
             }
             scoreTitle.innerText = '　';
@@ -639,7 +660,7 @@ return {
                     toRow: m.toRow, toCol: m.toCol, piece: m.piece, captured: m.captured
                 }));
             }
-            if (state.recordResultText) ps.recordResultText = state.recordResultText;
+            if (state.recordResultText !== undefined) ps.recordResultText = state.recordResultText;
             if (state.showCheck) triggerCheckBanner();
             rebuildLiveSnapshots();
             if (!ps.replayMode && !ps.tryPlayMode && ps.liveFollowLatest) {
@@ -759,7 +780,7 @@ return {
             for (const raw of moves) {
                 let m = raw;
                 if (typeof raw === 'string') {
-                    const mt = raw.match(/^([RB])(\d+),(\d+)-(\d+),(\d+)$/i);
+                    const mt = raw.match(/^([WB])(\d+),(\d+)-(\d+),(\d+)$/i);
                     if (!mt) continue;
                     m = { fromRow: +mt[2], fromCol: +mt[3], toRow: +mt[4], toCol: +mt[5] };
                 }
@@ -1049,6 +1070,8 @@ return {
         }
 
         connectWebSocket();
+        pieceAtlas.addEventListener("load", drawBoard, { once: true });
+        pieceAtlas.src = "/qi/assets/board/makruk-pieces.webp";
         if (document.fonts && document.fonts.load) {
             document.fonts.load('48px XiangqiPiece').then(() => drawBoard()).catch(() => {});
         }
@@ -1087,3 +1110,4 @@ return {
         })();
     }
 };
+})();

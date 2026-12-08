@@ -1159,7 +1159,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
 
             function ensureBagDom() {
                 if (bagRoot) return;
-                // 站内通用背包槽（左=红方槽、右=绿方槽，与模拟日本将棋共用同一套 DOM/CSS）
+                // 站内通用背包槽（左=红方槽、右=绿方槽，与日本将棋共用同一套 DOM/CSS）
                 const container = document.getElementById('dyeingBagsPalette');
                 const leftSlot = document.getElementById('dyeingRedBagRow');
                 const rightSlot = document.getElementById('dyeingGreenBagRow');

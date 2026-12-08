@@ -6,9 +6,9 @@ const {
 } = require('../common');
 
 /**
- * 模拟泰国象棋（Makruk）规则（内联）。
- * 8×8 格内落子；红先。棋子：王士象馬車兵。
- * 座位：black=红方(先手)，white=黑方(后手)
+ * 泰国象棋（Makruk）规则（内联）。
+ * 8×8 格内落子；白先。棋子：王士象馬車兵。
+ * 座位：player1=白方（先手），player2=黑方（后手）。保留棋盘及状态中原有的 r/red 标识。
  */
 const R = (function () {
     'use strict';
@@ -16,10 +16,10 @@ const R = (function () {
     const BOARD_H = 8;
     const BOARD_W = 8;
 
-    // k王 m士(籽) e象(官) n馬 r車 p兵；兵升变后为 m
+    // k王 m士(籽) e象(官) n馬 r車 p兵；P 表示翻面后的兵，走法同士
     const PIECE_CHAR = {
         rk: '王', rm: '士', re: '象', rn: '馬', rr: '車', rp: '兵',
-        bk: '王', bm: '士', be: '象', bn: '馬', br: '車', bp: '兵'
+        bk: '王', bm: '士', be: '象', bn: '馬', br: '車', bp: '兵', rP: '翻', bP: '翻'
     };
 
     function emptyBoard() {
@@ -32,7 +32,7 @@ const R = (function () {
 
     function createInitialBoard() {
         const b = emptyBoard();
-        // 红方在下(纵坐标小的一侧)：红王在 D、红士在 E；兵在第 3 横排（row 2）
+        // 白方在下(纵坐标小的一侧)：白王在 D、白士在 E；兵在第 3 横排（row 2）
         for (let c = 0; c < 8; c++) b[2][c] = 'rp';
         b[0][0] = 'rr'; b[0][1] = 'rn'; b[0][2] = 're'; b[0][3] = 'rk';
         b[0][4] = 'rm'; b[0][5] = 're'; b[0][6] = 'rn'; b[0][7] = 'rr';
@@ -74,7 +74,7 @@ const R = (function () {
         return true;
     }
 
-    /** 兵到达己方第6横排则升变为士 */
+    /** 兵到达己方第6横排则升变为翻兵 */
     function pawnPromotesAt(side, toRow) {
         if (side === 'red') return toRow >= 5; // rank 6,7,8 from red → rows 5,6,7
         return toRow <= 2;
@@ -93,7 +93,7 @@ const R = (function () {
         const forward = side === 'red' ? 1 : -1;
 
         if (type === 'k') return aR <= 1 && aC <= 1;
-        if (type === 'm') return aR === 1 && aC === 1;
+        if (type === 'm' || type === 'P') return aR === 1 && aC === 1;
         if (type === 'e') {
             // 象：一步斜，或一步前
             if (aR === 1 && aC === 1) return true;
@@ -154,7 +154,7 @@ const R = (function () {
         const side = piece[0] === 'r' ? 'red' : 'black';
         let placed = piece;
         if (piece[1] === 'p' && pawnPromotesAt(side, tr)) {
-            placed = piece[0] + 'm';
+            placed = piece[0] + 'P';
         }
         next[tr][tc] = placed;
         next[fr][fc] = '';
@@ -214,7 +214,7 @@ const R = (function () {
                 const p = board[r][c];
                 if (!p || p[1] === 'k') continue;
                 if (p[1] === 'r' || p[1] === 'p') return false;
-                extras.push(p[1]);
+                extras.push(p[1] === 'P' ? 'm' : p[1]);
             }
         }
         if (extras.length === 0) return true;
@@ -231,7 +231,8 @@ const R = (function () {
         let s = sideToMove === 'red' ? 'r|' : 'b|';
         for (let r = 0; r < BOARD_H; r++) {
             for (let c = 0; c < BOARD_W; c++) {
-                s += board[r][c] || '.';
+                const piece = board[r][c];
+                s += piece ? piece.replace('P', 'm') : '.';
                 s += ',';
             }
             s += ';';
@@ -264,10 +265,10 @@ const R = (function () {
     };
 })();
 
-class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
+class MakrukRoom extends QiTwoPlayerRoomBase {
     constructor(room) {
         super(room);
-        this.editBoardAllowedValues = ['', 'rk', 'rm', 're', 'rn', 'rr', 'rp', 'bk', 'bm', 'be', 'bn', 'br', 'bp'];
+        this.editBoardAllowedValues = ['', 'rk', 'rm', 're', 'rn', 'rr', 'rp', 'rP', 'bk', 'bm', 'be', 'bn', 'br', 'bp', 'bP'];
         this.boardRows = R.BOARD_H;
         this.boardCols = R.BOARD_W;
         this.resetToEmpty();
@@ -295,7 +296,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
                 this._stopClockTicker();
                 this.gameOver = true;
                 this.winner = winnerSlot;
-                this.recordResultText = lostSlot === 'player1' ? '红方超时，黑胜' : '黑方超时，红胜';
+                this.recordResultText = lostSlot === 'player1' ? '白方超时，黑胜' : '黑方超时，白胜';
                 this.broadcast({ type: 'broadcast', action: 'timeLoss', player: lostSlot, winner: winnerSlot, ...this.getState() });
                 return;
             }
@@ -326,7 +327,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
             this._stopClockTicker();
             this.gameOver = true;
             this.winner = winnerSlot;
-            this.recordResultText = lostSlot === 'player1' ? '红方超时，黑胜' : '黑方超时，红胜';
+            this.recordResultText = lostSlot === 'player1' ? '白方超时，黑胜' : '黑方超时，白胜';
             this.broadcast({ type: 'broadcast', action: 'timeLoss', player: lostSlot, winner: winnerSlot, ...this.getState() });
             return false;
         }
@@ -385,12 +386,12 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         return {
             format: 'muzei',
             version: 2,
-            gameType: '模拟泰国象棋',
-            gameId: 'simulated-makruk',
+            gameType: '泰国象棋',
+            gameId: 'makruk',
             boardRows: R.BOARD_H,
             boardCols: R.BOARD_W,
             moves: this.moveHistory.map((m) =>
-                `${(m.player === 'player1' ? 'R' : 'B')}${m.fromRow},${m.fromCol}-${m.toRow},${m.toCol}`
+                `${(m.player === 'player1' ? 'W' : 'B')}${m.fromRow},${m.fromCol}-${m.toRow},${m.toCol}`
             ),
             result: this.gameOver ? this.winner : null,
             timeControl: this.tcSettings ? {
@@ -470,12 +471,12 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         return { ok: true, gaveCheck };
     }
 
-    /** 编辑盘面升变位兵：直接升变为士（泰国象棋升变无选择，直接升变，不记入棋谱） */
+    /** 编辑盘面升变位兵：直接升变为翻兵（泰国象棋升变无选择，直接升变，不记入棋谱） */
     _resolveTurnStartPromotions() {
         if (this.gameOver) return false;
         const side = this.sideToMove;
         const pawn = side === 'red' ? 'rp' : 'bp';
-        const promote = side === 'red' ? 'rm' : 'bm';
+        const promote = side === 'red' ? 'rP' : 'bP';
         let changed = false;
         for (let r = 0; r < R.BOARD_H; r++) {
             for (let c = 0; c < R.BOARD_W; c++) {
@@ -497,7 +498,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         const side = this.sideToMove;
         if (R.findKing(this.board, side) == null) {
             const winnerSlot = R.slotFromSide(R.oppositeSide(side));
-            this._endGame(winnerSlot, side === 'red' ? '红方无王黑胜' : '黑方无王红胜');
+            this._endGame(winnerSlot, side === 'red' ? '白方无王黑胜' : '黑方无王白胜');
             return true;
         }
         return false;
@@ -518,7 +519,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         if (R.hasLegalMove(this.board, side)) return;
         if (kingCount === 1 && R.isInCheck(this.board, side)) {
             const winnerSlot = R.slotFromSide(R.oppositeSide(side));
-            this._endGame(winnerSlot, side === 'red' ? '黑胜' : '红胜');
+            this._endGame(winnerSlot, side === 'red' ? '黑胜' : '白胜');
         } else {
             this._endGame('draw', '逼和');
         }
@@ -534,7 +535,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         if (!canMove) {
             if (inCheck) {
                 const winnerSlot = R.slotFromSide(R.oppositeSide(side));
-                this._endGame(winnerSlot, side === 'red' ? '黑胜' : '红胜');
+                this._endGame(winnerSlot, side === 'red' ? '黑胜' : '白胜');
             } else {
                 this._endGame('draw', '逼和');
             }
@@ -556,8 +557,8 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
     }
 
     importRecord(data, requesterWs) {
-        if (!data || data.gameId !== 'simulated-makruk') {
-            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要模拟泰国象棋棋谱）。' }));
+        if (!data || data.gameId !== 'makruk') {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要泰国象棋棋谱）。' }));
             return;
         }
         this.resetToEmpty();
@@ -567,14 +568,14 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
             const entry = rawMoves[i];
             let player, fromRow, fromCol, toRow, toCol;
             if (typeof entry === 'string') {
-                const m = entry.match(/^([RB])(\d+),(\d+)-(\d+),(\d+)$/i);
+                const m = entry.match(/^([WB])(\d+),(\d+)-(\d+),(\d+)$/i);
                 if (!m) {
                     this.resetToEmpty();
                     requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手格式错误。` }));
                     this.broadcast({ type: 'roomReset', ...this.getState() });
                     return;
                 }
-                player = m[1].toUpperCase() === 'R' ? 'player1' : 'player2';
+                player = m[1].toUpperCase() === 'B' ? 'player2' : 'player1';
                 fromRow = +m[2]; fromCol = +m[3]; toRow = +m[4]; toCol = +m[5];
             } else {
                 player = entry.player;
@@ -599,7 +600,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         }
         this.importReplayNoJudge = false;
         // 导入不做任何判定：结果只按棋谱记录显示（局面与记录不一致时也以记录为准）。
-        // 本棋种 player1 执红、player2 执黑；公共层会把棋谱里的「红胜」折成 result='player1'。
+        // 本棋种 player1 执白、player2 执黑；公共层会把棋谱里的「白胜」折成 result='player1'。
         if (data.result === 'player1' || data.result === 'player2' || data.result === 'draw') {
             this.gameOver = true;
             this.winner = data.result;
@@ -616,9 +617,9 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
         });
     }
 
-    /** 聊天里显示的执方名：本棋种是「红方 / 黑方」，不是黑/白 */
+    /** 按实际执方提供聊天、计时和对局记录的名称。 */
     getChatSideLabel(slot) {
-        return slot === 'player1' ? '红方' : (slot === 'player2' ? '黑方' : String(slot));
+        return slot === 'player1' ? '白方' : (slot === 'player2' ? '黑方' : String(slot));
     }
 
     handleMessage(ws, msg) {
@@ -668,7 +669,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
             }
             case 'resign':
                 if (slot && !this.gameOver) {
-                    this.recordResultText = slot === 'player1' ? '红方认输，黑胜' : '黑方认输，红胜';
+                    this.recordResultText = slot === 'player1' ? '白方认输，黑胜' : '黑方认输，白胜';
                     this._stopClockTicker();
                 }
                 qiProtocol.resign(this, ws, slot);
@@ -729,7 +730,7 @@ class SimulatedMakrukRoom extends QiTwoPlayerRoomBase {
 
 module.exports = {
     initRoom(room) {
-        room.gameLogic = new SimulatedMakrukRoom(room);
+        room.gameLogic = new MakrukRoom(room);
         qiBoardSeatOverlay.install(room.gameLogic);
         room.maxPlayers = 2;
     },

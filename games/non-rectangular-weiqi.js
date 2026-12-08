@@ -15,7 +15,7 @@
  * 非方形棋盘另给 katagoBoardWidth/Height（GTP 的 boardsize X:Y）。
  */
 
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, gridGraphWeiqiRules, qiMatchTimeControl, qiProtocol, qiBoardSeatOverlay } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, gridGraphWeiqiRules, qiMatchTimeControl, qiProtocol, qiBoardSeatOverlay } = require('../common');
 
 /** 子棋类清单（顺序即下拉框顺序） */
 const SUB_GAMES = ['triangle-weiqi', 'snub-quadrangle-weiqi', 'cairo-pentagon-weiqi', 'floret-pentagon-weiqi', 'hexagon-weiqi', 'rhom-triangle-weiqi', 'hexagon-triangle-weiqi'];
@@ -496,7 +496,7 @@ class NonRectangularWeiqiRoom extends QiTwoPlayerRoomBase {
     _initState() {
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -1116,20 +1116,14 @@ class NonRectangularWeiqiRoom extends QiTwoPlayerRoomBase {
     performUndo(steps, requesterWs) {
         if (steps === 0 || steps > this.historyBoards.length) return;
         for (let i = 0; i < steps; i++) {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
                 this.lastMoveMarkers = [];
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length === 0)

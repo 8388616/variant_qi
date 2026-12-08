@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const { qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
+const { WeiqiSuperkoHistory, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
 
 /** 白方初始点数 = 6.5 × 结束手数（19 路 360 手 → 2340；9 路 80 手 → 520）：
  *  等于围棋里「贴目」的位置，本棋种没有贴点，改成白棋先拿一笔（手数变了数额跟着变）。 */
@@ -14,8 +14,6 @@ function formatPoints(v) {
 /**
  * 本棋种口径的「最近归属」：每个空点归给**曼哈顿距离最近的棋子**一方；同距 → 3
  * （`squareWeiqiRules.computeScore` 会把 3 给两边各记 0.5）。
- * 与公共 assignTerritoryWithRange 的唯一区别：**没有距离上限**（那里盘心 4、边两格内 5，
- * 超出即算公气；本棋种要全盘都归属）。
  * 多源 BFS：黑白各一趟 O(n²)，所以每一手都算也不慢。盘上没有任何棋子 → 全 0
  * （没有「最近的棋子」可归属，双方都是 0 点）。
  * 客户端 `room-plugins/point-integration-weiqi-room.js` 里有同一份（站点惯例：两端各一份副本，
@@ -80,7 +78,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -495,14 +493,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -511,6 +502,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             // 点数同步回溯：丢掉被撤销手数的结算快照，回到那一手之前的累计
             if (this.pointTotalsHistory.length > 0)
                 this.pointTotalsHistory.pop();
@@ -616,7 +608,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];

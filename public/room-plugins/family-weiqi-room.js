@@ -121,57 +121,9 @@ const scoreTitle = document.getElementById('scoreTitle');
             return out;
         }
         function assignTerritoryWithBridgeGraph(liveBoard, boardSize, options = {}) {
-            const isPassable = options.isPassable ?? ((v) => v !== -1);
-            const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-            const bridgeTerritoryNeighbors = (row, col) => {
-                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]], out = [], seen = new Set();
-                for (const [dr, dc] of dirs) {
-                    let nr = row + dr, nc = col + dc;
-                    if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) continue;
-                    while (nr >= 0 && nr < boardSize && nc >= 0 && nc < boardSize && liveBoard[nr][nc] === BRIDGE) {
-                        nr += dr; nc += dc;
-                    }
-                    if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) continue;
-                    if (!isPassable(liveBoard[nr][nc])) continue;
-                    const key = nr + ',' + nc;
-                    if (seen.has(key)) continue;
-                    seen.add(key);
-                    out.push([nr, nc]);
-                }
-                return out;
-            };
-            for (let r = 0; r < boardSize; r++) {
-                for (let c = 0; c < boardSize; c++) {
-                    if (liveBoard[r][c] !== 0) continue;
-                    const maxDist = (r <= 1 || r >= boardSize - 2 || c <= 1 || c >= boardSize - 2) ? 5 : 4;
-                    let blackMin = Infinity, whiteMin = Infinity;
-                    const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-                    dist[r][c] = 0;
-                    const queue = [[r, c]];
-                    let front = 0;
-                    while (front < queue.length) {
-                        const [cr, cc] = queue[front++];
-                        const d = dist[cr][cc];
-                        if (d > maxDist) continue;
-                        const v = liveBoard[cr][cc];
-                        if (v === 1 && d < blackMin) blackMin = d;
-                        if (v === 2 && d < whiteMin) whiteMin = d;
-                        for (const [nr, nc] of bridgeTerritoryNeighbors(cr, cc)) {
-                            if (dist[nr][nc] !== Infinity) continue;
-                            dist[nr][nc] = d + 1;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                    if (blackMin <= maxDist && whiteMin <= maxDist) {
-                        if (blackMin < whiteMin) territory[r][c] = 1;
-                        else if (whiteMin < blackMin) territory[r][c] = 2;
-                        else territory[r][c] = 3;
-                    } else if (blackMin <= maxDist) territory[r][c] = 1;
-                    else if (whiteMin <= maxDist) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                }
-            }
-            return territory;
+            return QiWeiqiSquarePageRuntime.assignTerritoryWithRangeGrid(liveBoard, boardSize, boardSize,
+                (r, c) => getBridgeNeighbors(liveBoard, r, c), (r, c) => liveBoard[r][c] !== BRIDGE,
+                { passCell: options.isPassable });
         }
         function collectGroup(board, row, col, color) {
             const st = [[row, col]], seen = new Set(), group = [];
@@ -368,14 +320,10 @@ const scoreTitle = document.getElementById('scoreTitle');
         function familyDrawBoard() {
             const d = QiSquareWeiqiCanvas.draw, cs = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
             d.clear(ctx, cs);
-            d.grid(ctx, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE, cs);
-            d.starPoints(ctx, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
-            d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
+            R().drawSquareHoleBoard(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE, cs, { pageState: ps });
             for (let r = 0; r < ps.BOARD_SIZE; r++) {
                 for (let c = 0; c < ps.BOARD_SIZE; c++) {
-                    if (ps.board[r][c] === HOLE)
-                        R().drawRedBlockHole(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
-                    else if (ps.board[r][c] === BRIDGE)
+                    if (ps.board[r][c] === BRIDGE)
                         R().drawBridge(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
                     else if (ps.board[r][c] === NEUTRAL)
                         R().drawNeutralStone(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
@@ -425,6 +373,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         const pageHolder = {};
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
+            supportsHoleStyle: true,
             editTools: config.editTools,
             recordDownloadPrefix, minLib, maxWeakLiberties: 2, gameType, roomId, roomPassword, isMouseDevice,
             // 全家福围棋不适用「黑贴白xxx点(黑yyy点和棋)」双段格式（洞/桥/中立子/雷为随机生成），保持单段

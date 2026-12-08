@@ -4,7 +4,7 @@
  * 寿命 = (0.1×路数×路数) 向上取为不小于该值的最小奇数。棋盘 7～21 路。
  */
 
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
@@ -17,7 +17,7 @@ class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         /** 每手成功后的完整局面快照，用于悔棋 */
         this.historySnapshots = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -31,7 +31,7 @@ class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
         this.pendingEnd = null;
         this.pendingScore = null;
         this.scoreProposalData = null;
-        this.historyBoardSet.add(this.superKoKey(this.board, this.unstableInfo, this.moveCount));
+        this.historyBoardSet.seed(this.superKoSeedKey());
         this.recordResultText = null;
         /** @type {{ black: number|null, white: number|null }} */
         this.slotJoinedAt = { player1: null, player2: null };
@@ -622,13 +622,12 @@ class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
             return;
 
         for (let i = 0; i < steps; i++) {
-            const popped = this.historySnapshots.pop();
-            if (popped)
-                this.historyBoardSet.delete(this.superKoKey(popped.board, popped.unstableInfo, popped.moveCount));
+            this.historySnapshots.pop();
             if (this.moveHistory.length > 0)
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             if (this.historyMarkers.length > 0)
                 this.historyMarkers.pop();
             this.currentPlayer = 3 - this.currentPlayer;
@@ -684,7 +683,7 @@ class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historySnapshots = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.superKoKey(this.board, this.unstableInfo, this.moveCount));
+        this.historyBoardSet.seed(this.superKoSeedKey());
         this.moveHistory = [];
         this.historyMarkers = [];
         this.moveCoords = [];
@@ -738,7 +737,7 @@ class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historySnapshots = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.superKoKey(this.board, this.unstableInfo, this.moveCount));
+        this.historyBoardSet.seed(this.superKoSeedKey());
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -780,7 +779,7 @@ class InstabilityWeiqiRoom extends QiTwoPlayerRoomBase
             }
         }
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.superKoKey(this.board, this.unstableInfo, this.moveCount));
+        this.historyBoardSet.seed(this.superKoSeedKey());
     }
 
     static parseMove(entry) {

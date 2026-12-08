@@ -334,18 +334,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 const val = board[r][c];
                 if (!val) continue;
                 const p = triCoordToPixel(r, c);
-                ctx.save();
-                ctx.shadowBlur = 6;
-                ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-                ctx.shadowOffsetY = 2;
-                const grad = ctx.createRadialGradient(p.x - 3, p.y - 3, stoneRadius * 0.2, p.x, p.y, stoneRadius * 1.2);
-                if (val === 1) {
-                    grad.addColorStop(0, '#444'); grad.addColorStop(0.6, '#222'); grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-                } else {
-                    grad.addColorStop(0, '#fff'); grad.addColorStop(0.5, '#eee'); grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-                }
-                ctx.beginPath(); QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, val);
-                ctx.fillStyle = grad; ctx.fill(); ctx.restore();
+                QiSquareWeiqiCanvas.draw.stone(ctx, p.x, p.y, stoneRadius, val);
             }
 
             if (showMoveNumbers) {
@@ -852,6 +841,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             getWs: () => ws,
             recordPointToCanvas: (row, col) => ({ ...triCoordToPixel(row, col), cell: DX, size: 600 }),
             getBoardSize: () => ROWS,
+            getTotalPoints: () => ROWS * (ROWS + 1) / 2,
             setBoardSize: (n) => { ROWS = n; },
             getKomi: () => 0,
             setKomi: () => {},

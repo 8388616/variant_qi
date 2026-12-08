@@ -61,6 +61,8 @@ function syncTurnAfterComputerAction(self) {
     self.currentPlayer = 3 - self.currentPlayer;
 }
 
+function isSyncWeiqi(self) { return engineGameId(self) === 'sync-weiqi'; }
+
 function supportsSquareWeiqiGtp(self) {
     // 方格棋类（围棋 / 五子棋）通用判定：tryPlaceStone = 普通单子落子；
     // 复合棋子棋种（rus-weiqi）：tryPlaceShape/tryPlaceStonesAt
@@ -70,6 +72,7 @@ function supportsSquareWeiqiGtp(self) {
         && typeof self.getState === 'function'
         && typeof self.broadcast === 'function');
     if (!common) return false;
+    if (isSyncWeiqi(self)) return typeof self.submitChoice === 'function';
     return !!(typeof self.tryPlaceStone === 'function'
         || (typeof self.tryPlaceShape === 'function' && typeof self.tryPlaceStonesAt === 'function'));
 }
@@ -184,6 +187,11 @@ function buildKatagoSetupOpts(self, board) {
         // 与 board 同一时刻的着法表长度：自检用它推算引擎着法史应有的手数（见 verifyEngineState）
         moveCount: Array.isArray(self.moveCoords) ? self.moveCoords.length : 0
     };
+    if (isSyncWeiqi(self)) {
+        opts.initialBoard = copyBoard(self, self.historyBoards[0] || self.board);
+        opts.syncRounds = self.moveCoords.slice();
+        return opts;
+    }
     if (engineDirId(self) === 'twisted-space-weiqi') {
         if (!Array.isArray(self.cellNumbers)) throw new Error('Twist-space cell numbers are missing');
         opts.cellNumbers = self.cellNumbers.map(row => row.slice());
@@ -536,6 +544,7 @@ function abortVsComputerOnEngineFailure(self, ws, err) {
         || '电脑引擎启动失败，已结束与电脑对战。';
     stopKatago(self);
     if (self.computerSlot || self.matchStarted) {
+        if (isSyncWeiqi(self)) self.clearPending();
         self.computerSlot = null;
         self.matchStarted = false;
         self.tcSettings = null;
@@ -559,7 +568,7 @@ function canRequestVsComputer(self, ws) {
     if (!self.katagoAvailable || !isKatagoAvailable(engineDirId(self))) return '该棋类暂不支持与电脑对战。';
     if (engineGameId(self) === 'rus-weiqi' && self.boardSize > 19) return '罗斯围棋的电脑对战最多支持 19 路。';
     if (self.matchStarted || self.computerSlot || self.gameOver) return '对局已开始。';
-    if (Array.isArray(self.moveHistory) && self.moveHistory.length > 0) return '对局已开始。';
+    if ((Array.isArray(self.moveHistory) && self.moveHistory.length > 0) || (isSyncWeiqi(self) && self.moveCoords.length > 0)) return '对局已开始。';
     if (self.tcNego) return '请先完成限时协商。';
     const room = self.room;
     const p1 = room.getPlayerBySlot('player1');
@@ -641,6 +650,7 @@ function applyComputerMove(self, row, col) {
     const newBoard = hasResultApi ? placed.newBoard : placed;
     if (!newBoard) return false;
     const capturedOpponent = hasResultApi ? !!placed.capturedOpponent : false;
+    if (self.isSingleStoneSuicide?.(self.board, newBoard)) return false;
     const newBoardStr = boardToString(self, newBoard);
     if (self.historyBoardSet && self.historyBoardSet.has(newBoardStr)) return false;
 
@@ -815,10 +825,12 @@ async function requestRatedEnd(self, ws) {
     const token = {};
     self._qiKatagoEndCheck = token;
     const boardKey = boardToString(self, self.board);
-    const moves = (self.moveHistory || []).length;
-    const turn = seatToMove(self);
-    const positionUnchanged = () => moves === (self.moveHistory || []).length
-        && turn === seatToMove(self) && boardKey === boardToString(self, self.board);
+    const toMove = () => isSyncWeiqi(self) ? self.computerSlot : seatToMove(self);
+    const moveCount = () => isSyncWeiqi(self) ? self.moveCoords.length : (self.moveHistory || []).length;
+    const moves = moveCount();
+    const turn = toMove();
+    const positionUnchanged = () => moves === moveCount()
+        && turn === toMove() && boardKey === boardToString(self, self.board);
     let isCurrent = () => self._qiKatagoEndCheck === token && !self.gameOver && humanWs(self) === ws && ws.readyState === 1;
     try {
         const session = await ensureKatagoEngine(self);
@@ -827,6 +839,8 @@ async function requestRatedEnd(self, ws) {
         const active = isCurrent;
         isCurrent = () => active() && gen === self._qiKatagoGen && self._qiKatago === session;
         // 查询实际行棋方，避免切换引擎行棋方而清掉禁全同历史。
+        if (isSyncWeiqi(self))
+            await syncCompletedRounds(self, session, () => isCurrent() && positionUnchanged());
         const accepted = await session.canEndGame(colorOfSlot(turn), {
             isCurrent, canSearch: positionUnchanged, symmetryAxis: self.getKatagoSymmetryAxis?.()
         });
@@ -1120,10 +1134,74 @@ async function verifyEngineState(self, session, gen, trigger) {
     }
 }
 
+async function syncCompletedRounds(self, session, isCurrent) {
+    const roundCount = self.moveCoords.length;
+    if (session.syncRoundCount === roundCount) return;
+    try {
+        for (let index = session.syncRoundCount; index < roundCount; index++) {
+            if (!isCurrent()) return;
+            await session.playSyncRound(self.moveCoords[index]);
+        }
+        if (isCurrent()) await session.verifySyncBoard(self.board);
+    } catch (err) {
+        if (!isCurrent()) return;
+        console.warn('[katago:sync-weiqi] 整轮同步失败，按棋谱重放：', err.message);
+        await session.setupGame(buildKatagoSetupOpts(self, copyBoard(self, self.board)));
+    }
+}
+
+function scheduleSyncWeiqi(self, human) {
+    const slot = self.computerSlot;
+    const pendingChoice = () => slot === 'player1' ? self.pendingBlack : self.pendingWhite;
+    if (pendingChoice()) return;
+    const session = self._qiKatago;
+    if (!session || session.dead) {
+        if (!self._qiKatagoWakePromise)
+            startKatagoEngineInBackground(self, human, { abortMatchOnFail: true });
+        return;
+    }
+
+    const round = self.moveCoords.length + 1;
+    const generation = self._qiKatagoGen;
+    const isCurrent = () => self._qiKatago === session && self._qiKatagoGen === generation
+        && self.matchStarted && !self.gameOver && !self.pendingScore && self.computerSlot === slot
+        && humanWs(self) === human && human.readyState === 1 && self.moveCoords.length + 1 === round
+        && !pendingChoice();
+
+    self._qiKatagoBusy = true;
+    touchKatagoActivity(self);
+    (async () => {
+        await syncCompletedRounds(self, session, isCurrent);
+        if (!isCurrent()) return;
+        // 只在已公开的盘面上选点；真人尚未公开的落点永远不发给引擎。
+        const move = await session.chooseSyncMove(colorOfSlot(slot), {
+            confirmPass: self.aiLevel === 'novice', isCurrent
+        });
+        if (!isCurrent()) return;
+        if (!move || (!move.pass && self.board[move.row]?.[move.col] !== 0))
+            throw new Error('同步围棋引擎在非空点落子。');
+        self.submitChoice(human, slot, move.pass ? { pass: true } : { move }, round);
+        touchKatagoActivity(self);
+    })().catch(err => {
+        if (!isCurrent()) return;
+        console.error('[katago:sync-weiqi] 电脑选点失败', err);
+        session.destroy();
+        abortVsComputerOnEngineFailure(self, human, err);
+    }).finally(() => {
+        if (generation !== self._qiKatagoGen) return;
+        self._qiKatagoBusy = false;
+        maybeScheduleKatago(self);
+    });
+}
+
 function maybeScheduleKatago(self) {
     if (!self.computerSlot || self.gameOver || self._qiKatagoBusy || self._qiKatagoEndCheck || !self.matchStarted) return;
-    if (!humanWs(self) || humanWs(self).readyState !== 1) return;
-    if (self.pendingScore) return;
+    const human = humanWs(self);
+    if (!human || human.readyState !== 1 || self.pendingScore) return;
+    if (isSyncWeiqi(self)) {
+        scheduleSyncWeiqi(self, human);
+        return;
+    }
     const turnSlot = seatToMove(self);
     if (turnSlot !== self.computerSlot) return;
 
@@ -1254,6 +1332,10 @@ async function ensureKatagoEngine(self, opts) {
             return self._qiKatago;
         }
 
+        self._qiKatagoGen = (self._qiKatagoGen || 0) + 1;
+        self._qiKatagoBusy = false;
+        const gen = self._qiKatagoGen;
+
         let session = null;
         if (preferPrepared) {
             session = self._qiKatagoPrepared;
@@ -1266,6 +1348,7 @@ async function ensureKatagoEngine(self, opts) {
                     session = null;
                 }
             }
+            if (gen !== self._qiKatagoGen) return null;
             if (!session) {
                 session = self._qiKatagoPrepared;
             } else if (self._qiKatagoPrepared && self._qiKatagoPrepared !== session) {
@@ -1277,10 +1360,6 @@ async function ensureKatagoEngine(self, opts) {
                 self._qiKatagoPreparePromise = null;
             }
         }
-
-        self._qiKatagoGen = (self._qiKatagoGen || 0) + 1;
-        self._qiKatagoBusy = false;
-        const gen = self._qiKatagoGen;
 
         if (!session) {
             session = await acquireKatagoSession(engineDirId(self), buildKatagoBoardOpts(self));
@@ -1299,7 +1378,7 @@ async function ensureKatagoEngine(self, opts) {
         }
 
         const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
-        const trackMoveCount = symmetry || engineDirId(self) === 'directed-weiqi';
+        const trackMoveCount = symmetry || isSyncWeiqi(self) || engineDirId(self) === 'directed-weiqi';
         // 唤醒期间人类可能虚着，棋子位置不变，但轮次和着法历史仍须同步。
         for (let attempt = 0; attempt < 4; attempt++) {
             const snap = typeof self.copyBoard === 'function'
@@ -1342,7 +1421,8 @@ async function ensureKatagoEngine(self, opts) {
         self._qiKatago = session;
         touchKatagoActivity(self);
         // 刚同步完就核一次：确认盘面/行棋方/权重真的进了引擎（权重没吃下 = 引擎按普通围棋下）
-        await verifyEngineState(self, session, gen, '开局/唤醒同步').catch(() => { /* ignore */ });
+        if (!isSyncWeiqi(self))
+            await verifyEngineState(self, session, gen, '开局/唤醒同步').catch(() => { /* ignore */ });
         return session;
     })();
 
@@ -1365,8 +1445,9 @@ function startKatagoEngineInBackground(self, ws, opts) {
     const abortMatchOnFail = !opts || opts.abortMatchOnFail !== false;
     const pending = ensureKatagoEngine(self, { preferPrepared });
     const generation = self._qiKatagoGen;
-    pending.then(() => {
-        maybeScheduleKatago(self);
+    pending.then(session => {
+        if (session && self._qiKatago === session) maybeScheduleKatago(self);
+        else if (isSyncWeiqi(self) && generation !== self._qiKatagoGen) maybeScheduleKatago(self);
     }).catch((err) => {
         if (generation !== self._qiKatagoGen || !humanWs(self) || humanWs(self).readyState !== 1) return;
         console.error('启动 KataGo 失败', err);
@@ -1706,6 +1787,14 @@ function install(self, gameId) {
                 return;
             }
 
+            if (isSyncWeiqi(this) && (msg.type === 'move' || msg.type === 'pass')) {
+                if (!slot || slot === this.computerSlot) return;
+                if (origHM) origHM(ws, msg);
+                touchKatagoActivity(this);
+                maybeScheduleKatago(this);
+                return;
+            }
+
             if (msg.type === 'pass') {
                 handleHumanPassVsComputer(this, ws, slot);
                 return;
@@ -1748,6 +1837,7 @@ function install(self, gameId) {
                         if (this.pendingScore.agreed.size >= need) {
                             const lead = this.scoreProposalData && this.scoreProposalData.lead;
                             this.gameOver = true;
+                            if (isSyncWeiqi(this)) this.clearPending();
                             this.winner = lead > 0 ? 'player1' : (lead < 0 ? 'player2' : 'draw');
                             if (typeof this.setScoreResultTextByLead === 'function') this.setScoreResultTextByLead(lead);
                             this.broadcast({ type: 'scoreAgreed', winner: this.winner, lead });
@@ -1778,6 +1868,20 @@ function install(self, gameId) {
                 const rated = !this.friendlyMatch && !require('./common').qiForcedFriendlyMatch(this);
                 if (rated && (this._qiRatedUndoCount || 0) >= 3) {
                     ws.send(JSON.stringify({ type: 'error', message: '对方拒绝悔棋。' }));
+                    return;
+                }
+                if (isSyncWeiqi(this)) {
+                    if (this.pendingScore || !this.undoOneStep({ singleRound: true, requester: slot })) {
+                        ws.send(JSON.stringify({ type: 'error', message: '无法悔棋。' }));
+                        return;
+                    }
+                    if (rated) this._qiRatedUndoCount = (this._qiRatedUndoCount || 0) + 1;
+                    const waking = this._qiKatagoWakePromise;
+                    stopKatago(this);
+                    const gen = this._qiKatagoGen;
+                    Promise.resolve(waking).catch(() => {}).then(() => {
+                        if (gen === this._qiKatagoGen) maybeScheduleKatago(this);
+                    });
                     return;
                 }
                 let steps = 0;

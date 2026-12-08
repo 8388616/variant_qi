@@ -63,7 +63,6 @@ window.RoomPlugins['duo-quadricolour-weiqi'] = {
             numberOfHands: 1,
             currentPlayer: 1,
             turnColor: 1,
-            tryPlayLocalColor: null,
             fourTerritoryCache: null,
             mySlot: null,
             gameOver: false,
@@ -304,12 +303,16 @@ const BOARD_MARK_CHAR_LIST = (() => {
         }
 
         /** 试下走子：本地四色规则，落子颜色按黑→白→红→蓝本地推进 */
+        function fourTryPlayColor() {
+            const base = ps.tryPlayFromLive ? ps.tryPlayFromLiveStep : ps.tryPlayBaseStep;
+            return ((base || 0) + (ps.tryPlayStep || 0)) % 4 + 1;
+        }
+
         function fourTryPlayMove(row, col) {
             if (ps.board[row][col] !== 0) return false;
-            if (ps.tryPlayLocalColor == null) ps.tryPlayLocalColor = ps.turnColor || 1;
-            const colorVal = ps.tryPlayLocalColor;
+            const colorVal = fourTryPlayColor();
             const newBoard = localFourTryPlace(ps.board, row, col, colorVal);
-            if (!newBoard) return false;
+            if (!newBoard || QiWeiqiSquarePageRuntime.tryPlayRepeatsSituation(ps, newBoard, ply => ply % 4)) return false;
             if (ps.tryPlayStep < ps.tryPlayTotalSteps) {
                 ps.tryPlayBoards.length = ps.tryPlayStep + 1;
                 ps.tryPlayMarkers.length = ps.tryPlayStep + 1;
@@ -318,7 +321,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             ps.tryPlayMarkers.push([{ row, col, color: colorVal }]);
             ps.tryPlayTotalSteps = ps.tryPlayBoards.length - 1;
             ps.tryPlayStep = ps.tryPlayTotalSteps;
-            ps.tryPlayLocalColor = (ps.tryPlayLocalColor % 4) + 1;
             ps.board = copy2(newBoard);
             ps.lastMoveMarkers = [{ row, col, color: colorVal }];
             const slider = document.getElementById('replaySlider');
@@ -375,7 +377,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             const stepDisplay = document.getElementById('replayStepDisplay');
             if (!stepDisplay) return;
             if (ps.tryPlayMode) {
-                const cn = ['', '黑', '白', '红', '蓝'][ps.tryPlayLocalColor || 1];
+                const cn = ['', '黑', '白', '红', '蓝'][fourTryPlayColor()];
                 stepDisplay.innerText = '试下 ' + ps.tryPlayStep + ' / ' + ps.tryPlayTotalSteps + ' · 下' + cn;
             }
         }
@@ -393,7 +395,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             tryPlayMove: fourTryPlayMove,
             rebuildLiveReplayFromMoveCoords: fourRebuildLiveReplay,
             updateTryPlayDisplay: fourTryPlayDisplayUpdate,
-            getPreviewStoneColor: () => (ps.tryPlayMode ? ps.tryPlayLocalColor : ps.turnColor) || undefined,
+            getPreviewStoneColor: () => (ps.tryPlayMode ? fourTryPlayColor() : ps.turnColor) || undefined,
             editToolValues: { red: 3, blue: 4 }
         };
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, fourPageOpts);
@@ -528,7 +530,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
             onNewGameStarted() {
-                ps.tryPlayLocalColor = null;
                 if (page && page.clearEditModeUi) page.clearEditModeUi();
             },
             roomId,

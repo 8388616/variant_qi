@@ -4,7 +4,10 @@ const { pool } = require('./qi-accounts');
 const gameCatalog = require('./public/game-catalog');
 const gameRatings = new Map();
 const GAME_RATING_TTL = 60000;
-const defaultGameRating = () => ({ rating: 1500, rank: '1k' });
+function defaultGameRating(userId) {
+    const rating = initialRating(userId);
+    return { rating, rank: rankOf(rating) };
+}
 
 function notifyRatingRooms(entry, rooms) {
     for (const ref of entry.rooms) {
@@ -30,12 +33,12 @@ function publishGameRatings(update) {
     }
 }
 function gameRatingForRoom(userId, subGameId, room) {
-    if (!userId || !pool) return defaultGameRating();
+    if (!userId || !pool) return defaultGameRating(userId);
     const key = `${userId}:${subGameId}`;
     let entry = gameRatings.get(key);
     if (!entry) {
         if (gameRatings.size >= 5000) gameRatings.delete(gameRatings.keys().next().value);
-        entry = { value: defaultGameRating(), expires: 0, version: 0, rooms: new Set(), pending: null };
+        entry = { value: defaultGameRating(userId), expires: 0, version: 0, rooms: new Set(), pending: null };
         gameRatings.set(key, entry);
     }
     // 缓存只弱引用房间，销毁房间后不保留连接或整个棋盘。
@@ -50,7 +53,7 @@ function gameRatingForRoom(userId, subGameId, room) {
         entry.pending = pool.query('SELECT rating FROM user_game_ratings WHERE user_id=$1 AND sub_game_id=$2', [userId, subGameId])
             .then(result => {
                 if (version !== entry.version) return;
-                const rating = result.rows[0] ? Number(result.rows[0].rating) : 1500;
+                const rating = result.rows[0] ? Number(result.rows[0].rating) : initialRating(userId);
                 const changed = rating !== entry.value.rating;
                 entry.value = { rating, rank: rankOf(rating) };
                 entry.expires = Date.now() + GAME_RATING_TTL;

@@ -2249,8 +2249,7 @@ body.qi-room.qi-room-xiangqi {
     --qi-board-ar: calc(9.24 / 10.52);
 }
 body.qi-room.qi-room-xiangqi.qi-room-chess,
-body.qi-room.qi-room-xiangqi.qi-room-simulated-makruk,
-body.qi-room.qi-room-xiangqi.qi-room-simulated-shogi,
+body.qi-room.qi-room-xiangqi.qi-room-makruk,
 body.qi-room.qi-room-xiangqi.qi-room-hexagon-xiangqi {
     --qi-board-ar: 1;
 }
@@ -2279,8 +2278,8 @@ body.qi-room.qi-room-xiangqi .board-container.xiangqi-board-wrap #goBoard {
 /* 国际象棋 / 泰国象棋：8×8 正方形盘 */
 body.qi-room.qi-room-xiangqi.qi-room-chess .weiqi-board-view-row #goBoard,
 body.qi-room.qi-room-xiangqi.qi-room-chess .board-container.xiangqi-board-wrap #goBoard,
-body.qi-room.qi-room-xiangqi.qi-room-simulated-makruk .weiqi-board-view-row #goBoard,
-body.qi-room.qi-room-xiangqi.qi-room-simulated-makruk .board-container.xiangqi-board-wrap #goBoard {
+body.qi-room.qi-room-xiangqi.qi-room-makruk .weiqi-board-view-row #goBoard,
+body.qi-room.qi-room-xiangqi.qi-room-makruk .board-container.xiangqi-board-wrap #goBoard {
     aspect-ratio: 1 / 1 !important;
 }
 
@@ -2297,10 +2296,14 @@ body.qi-room.qi-room-circular-chess canvas#goBoard {
     max-height: none !important;
 }
 
-/* 模拟日本将棋：9×9 正方形盘 */
-body.qi-room.qi-room-xiangqi.qi-room-simulated-shogi .weiqi-board-view-row #goBoard,
-body.qi-room.qi-room-xiangqi.qi-room-simulated-shogi .board-container.xiangqi-board-wrap #goBoard {
-    aspect-ratio: 1 / 1 !important;
+/* 日本将棋：较长的 9×9 木盘 */
+body.qi-room.qi-room-xiangqi.qi-room-shogi {
+    --qi-board-ar: calc(10 / 11);
+    --qi-room-board: #ebbf86;
+}
+body.qi-room.qi-room-xiangqi.qi-room-shogi .weiqi-board-view-row #goBoard,
+body.qi-room.qi-room-xiangqi.qi-room-shogi .board-container.xiangqi-board-wrap #goBoard {
+    aspect-ratio: var(--qi-board-ar) !important;
 }
 
 /* 六角象棋：正六边形外框，正方形画布 */
@@ -2327,6 +2330,19 @@ body.qi-room.qi-room-shogi-bags .dyeing-bag-piece {
     border: none;
     padding: 0;
     font: inherit;
+}
+body.qi-room.qi-room-shogi .dyeing-bag-piece {
+    border-radius: 3px;
+    background: transparent;
+    box-shadow: none;
+}
+body.qi-room.qi-room-shogi .dyeing-bag-piece::after {
+    content: none;
+}
+body.qi-room.qi-room-shogi .dyeing-bag-piece canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 body.qi-room.qi-room-shogi-bags .dyeing-bag-piece.active {
     outline: 2px solid rgba(30, 140, 100, 0.95);

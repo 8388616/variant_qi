@@ -476,7 +476,11 @@
             let friendlyReadonly = false, friendlyForced = false, friendlyBeforeForce = false;
             function syncFriendlyMatch() {
                 const localPlay = !!S.localPlay;
-                const forced = localPlay || !!S._openingEdited || currentHandicap() > 0;
+                const nonRectangular = ctx.gameType === 'non-rectangular-weiqi';
+                const smallComputerBoard = ui?.vsComputerMode && (nonRectangular
+                    ? ctx.getTotalPoints?.() < 81
+                    : ctx.getBoardSize() < 9);
+                const forced = localPlay || !!S._openingEdited || currentHandicap() > 0 || !!smallComputerBoard;
                 if (forced) {
                     if (!friendlyForced) friendlyBeforeForce = friendlyMatch.checked;
                     friendlyMatch.checked = true;
@@ -484,7 +488,10 @@
                 friendlyForced = forced;
                 friendlyMatch.disabled = forced || friendlyReadonly || wrap.classList.contains('qi-time-control-readonly');
                 friendlyMatch.title = localPlay ? '本地对弈固定为友谊赛。'
-                    : (forced ? '让子棋和编辑过的棋盘固定为友谊赛。' : '');
+                    : smallComputerBoard ? (nonRectangular
+                        ? '不足 81 点的棋盘与电脑对弈时固定为友谊赛。'
+                        : '小于 9 路的棋盘与电脑对弈时固定为友谊赛。')
+                    : forced ? '让子棋和编辑过的棋盘固定为友谊赛。' : '';
             }
             function setFriendlyMatch(checked, readonly) {
                 friendlyForced = false;
@@ -971,8 +978,8 @@
 
         function openVsComputerSetup() {
             ensureModal();
-            ui.setFriendlyMatch(false, false);
             ui.vsComputerMode = true;
+            ui.setFriendlyMatch(false, false);
             ui._aiLevelChosen = false;
             ui._vsComputerStarting = false;
             ui.wrap.style.display = 'flex';
@@ -2840,6 +2847,7 @@
                     // 子棋类切换（非四角/不邻前手/权重/超级24 等）：以服务端状态校正客户端的乐观切换，
                     // 顺带刷新「与电脑对战」可用性（引擎目录随子棋类变，客户端本来会一直用旧的可用性）
                     syncStateWithMatch(msg);
+                    mtCtl?.refreshFriendlyMatch();
                     break;
                 case 'boardSizeChanged':
                     if (ctx.onBoardSizeChanged) ctx.onBoardSizeChanged(msg);
@@ -2849,6 +2857,7 @@
                         if (boardSizeSelect) 
                             boardSizeSelect.value = msg.boardSize;
                     }
+                    mtCtl?.refreshFriendlyMatch();
                     break;
                 case 'error':
                     if (S._optimisticSeat) {
@@ -3408,7 +3417,7 @@
     const petalRingContours = (() => {
         // 内外轮廓沿半径保持等宽，只保留轻微起伏。
         const scale = 0.95;
-        const bandWidth = 0.575 * scale;
+        const bandWidth = 0.61 * scale;
         const outer = [], inner = [];
         for (let i = 0; i < 24; i++) {
             const angle = i * Math.PI / 12;
@@ -3521,6 +3530,261 @@
                 x + radius * x2, y + radius * y2, x + radius * x3, y + radius * y3);
         }
         ctx.closePath();
+    }
+
+    // 前三行是五色圆子、方子和四瓣子，最后一行是白环和四种棋盘元素。
+    const satinAtlasColumns = 5;
+    const satinStoneRadiusRatio = 46 / 104;
+    let satinAtlas;
+
+    function getSatinAtlas() {
+        if (!satinAtlas && typeof global.Image === 'function') {
+            satinAtlas = new global.Image();
+            satinAtlas.onload = () => global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
+            satinAtlas.src = '/qi/assets/board/satin-board-pieces.webp?v=4';
+        }
+        return satinAtlas?.naturalWidth ? satinAtlas : null;
+    }
+
+    function paintSatinTile(ctx, image, sourceX, sourceY, tile, x, y, size, shadowScale, flipX, flipY) {
+        ctx.save();
+        ctx.shadowColor = shadowScale > 0 ? 'rgba(49,29,16,0.34)' : 'transparent';
+        ctx.shadowBlur = size * 0.094 * shadowScale;
+        ctx.shadowOffsetX = size * 0.009 * shadowScale;
+        ctx.shadowOffsetY = size * 0.041 * shadowScale;
+        ctx.translate(x, y);
+        if (flipX || flipY) ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+        ctx.drawImage(image, sourceX, sourceY, tile, tile, -size / 2, -size / 2, size, size);
+        ctx.restore();
+    }
+
+    function drawSatinSprite(ctx, column, row, x, y, size, shadowScale = 1, flipX = false, flipY = false) {
+        const atlas = getSatinAtlas();
+        if (!atlas) return false;
+        const tile = atlas.naturalWidth / satinAtlasColumns;
+        paintSatinTile(ctx, atlas, column * tile, row * tile, tile, x, y, size, shadowScale, flipX, flipY);
+        return true;
+    }
+
+    // 收口坐标按定稿的桥面图块计量，和实际图集的分辨率分开。
+    const bridgeArtSize = 208;
+    const bridgeRailLeft = 76;
+    const bridgeRailRight = 132;
+    let bridgeArtwork;
+
+    function bridgeCanvasContext() {
+        const canvas = global.document.createElement('canvas');
+        canvas.width = canvas.height = bridgeArtSize;
+        return canvas.getContext('2d');
+    }
+
+    function eraseBridgeRailEnds(ctx, top, bottom) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        if (top) {
+            ctx.moveTo(73, 0);
+            ctx.lineTo(135, 0);
+            ctx.lineTo(135, 74);
+            ctx.quadraticCurveTo(104, 72, 73, 74);
+            ctx.closePath();
+        }
+        if (bottom) {
+            ctx.moveTo(73, 127);
+            ctx.quadraticCurveTo(104, 117, 135, 127);
+            ctx.lineTo(135, bridgeArtSize);
+            ctx.lineTo(73, bridgeArtSize);
+            ctx.closePath();
+        }
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function separateBridgeLayers(artwork) {
+        const deck = bridgeCanvasContext();
+        deck.drawImage(artwork.original, 0, 0);
+        eraseBridgeRailEnds(deck, true, true);
+
+        const rail = bridgeCanvasContext();
+        const stripLeft = 74, stripWidth = 60;
+        const strip = artwork.source.getImageData(stripLeft, 0, stripWidth, bridgeArtSize);
+        const stride = stripWidth * 4;
+        const upperJoin = 67, lowerJoin = 136;
+        // 用竖轨两端的颜色接合被横桥面遮住的部分，供圆角处露出的窄边使用。
+        for (let y = upperJoin + 1; y < lowerJoin; y++) {
+            const t = (y - upperJoin) / (lowerJoin - upperJoin);
+            for (let i = 0; i < stride; i++) {
+                const upper = strip.data[upperJoin * stride + i];
+                const lower = strip.data[lowerJoin * stride + i];
+                strip.data[y * stride + i] = upper + (lower - upper) * t;
+            }
+        }
+        rail.putImageData(strip, stripLeft, 0);
+        artwork.rail = rail.canvas;
+        artwork.deck = deck.canvas;
+    }
+
+    function traceBridgeDeckEnd(ctx, left) {
+        const edge = left ? bridgeRailLeft : bridgeRailRight;
+        const inside = left ? 1 : -1;
+        const far = left ? bridgeArtSize : 0;
+        const inset = edge + inside * 14;
+        const upper = 73.3, lower = 125;
+        ctx.beginPath();
+        ctx.moveTo(far, 0);
+        ctx.lineTo(inset, 0);
+        ctx.lineTo(inset, upper);
+        ctx.quadraticCurveTo(edge, upper, edge, upper + 14);
+        ctx.lineTo(edge, lower - 14);
+        ctx.quadraticCurveTo(edge, lower, inset, lower);
+        ctx.lineTo(inset, bridgeArtSize);
+        ctx.lineTo(far, bridgeArtSize);
+        ctx.closePath();
+    }
+
+    function roundedBridgeDeck(artwork, left) {
+        if (artwork.ends.has(left)) return artwork.ends.get(left);
+        const ctx = bridgeCanvasContext();
+        const edge = left ? bridgeRailLeft : bridgeRailRight;
+        const inset = edge + (left ? 13 : -13);
+        ctx.save();
+        traceBridgeDeckEnd(ctx, left);
+        ctx.clip();
+        ctx.drawImage(artwork.deck, 0, 0);
+        ctx.globalCompositeOperation = 'source-atop';
+        const bevel = ctx.createLinearGradient(edge, 0, inset, 0);
+        bevel.addColorStop(0, 'rgba(40,58,73,0.42)');
+        bevel.addColorStop(0.43, 'rgba(63,82,99,0.15)');
+        bevel.addColorStop(1, 'rgba(63,82,99,0)');
+        ctx.fillStyle = bevel;
+        ctx.fillRect(Math.min(edge, inset), 71, 13, 56);
+
+        ctx.globalAlpha = 0.38;
+        const highlight = ctx.createLinearGradient(0, 73, 0, 125);
+        highlight.addColorStop(0, 'rgba(232,246,255,0.89)');
+        highlight.addColorStop(0.46, 'rgba(215,231,242,0.44)');
+        highlight.addColorStop(1, 'rgba(128,154,173,0.26)');
+        ctx.strokeStyle = highlight;
+        ctx.lineWidth = 2.15;
+        ctx.stroke();
+        ctx.restore();
+        artwork.ends.set(left, ctx.canvas);
+        return ctx.canvas;
+    }
+
+    function drawSatinBridge(ctx, x, y, size, { top, bottom, left, right }) {
+        if (!top && !bottom && !left && !right) return drawSatinSprite(ctx, 2, 3, x, y, size);
+        const atlas = getSatinAtlas();
+        if (!atlas) return false;
+        if (!bridgeArtwork) {
+            const source = bridgeCanvasContext();
+            const tile = atlas.naturalWidth / satinAtlasColumns;
+            source.drawImage(atlas, 2 * tile, 3 * tile, tile, tile, 0, 0, bridgeArtSize, bridgeArtSize);
+            bridgeArtwork = { source, original: source.canvas, ends: new Map(), tiles: new Map() };
+        }
+        const artwork = bridgeArtwork;
+        const key = (top ? 'T' : bottom ? 'B' : '') + (left ? 'L' : right ? 'R' : '');
+        let tile = artwork.tiles.get(key);
+        if (!tile) {
+            const layer = bridgeCanvasContext();
+            if (left || right) {
+                if (!artwork.rail) separateBridgeLayers(artwork);
+                const railTop = top ? 97 : 0;
+                const railEnd = bottom ? 108 : bridgeArtSize;
+                const height = railEnd - railTop;
+                layer.drawImage(artwork.rail, 0, railTop, bridgeArtSize, height, 0, railTop, bridgeArtSize, height);
+                layer.drawImage(roundedBridgeDeck(artwork, left), 0, 0);
+            } else {
+                layer.drawImage(artwork.original, 0, 0);
+                eraseBridgeRailEnds(layer, top, bottom);
+            }
+            tile = layer.canvas;
+            artwork.tiles.set(key, tile);
+        }
+        paintSatinTile(ctx, tile, 0, 0, bridgeArtSize, x, y, size, 1);
+        return true;
+    }
+
+    const stonePalettes = {
+        1: ['#575350', '#373433', '#292725', '#1c1a19'],
+        2: ['#ffffff', '#fafafa', '#eaeaea', '#cecece'],
+        3: ['#e56451', '#c53e2e', '#ae2d21', '#842319'],
+        4: ['#578bd0', '#3465aa', '#264d91', '#1e3860'],
+        10000: ['#acb499', '#8d9679', '#788264', '#596449']
+    };
+
+    // 当前路径是棋子的轮廓。共用柔和的左上高光和贴近棋盘的投影。
+    function paintSatinPath(ctx, x, y, radius, palette, shadowScale = 1, lightOffset = 0.38) {
+        ctx.save();
+        if (shadowScale > 0) {
+            ctx.shadowBlur = radius * 0.27 * shadowScale;
+            ctx.shadowColor = 'rgba(50,30,19,0.36)';
+            ctx.shadowOffsetX = radius * 0.018 * shadowScale;
+            ctx.shadowOffsetY = radius * 0.083 * shadowScale;
+        } else {
+            ctx.shadowColor = 'transparent';
+        }
+        const light = radius * lightOffset;
+        const tone = ctx.createRadialGradient(x - light, y - light, radius * 0.08, x, y, radius * 1.09);
+        tone.addColorStop(0, palette[0]);
+        tone.addColorStop(0.48, palette[1]);
+        tone.addColorStop(0.86, palette[2]);
+        tone.addColorStop(1, palette[3]);
+        ctx.fillStyle = tone;
+        ctx.fill();
+        if (shadowScale > 0 && ctx.globalAlpha === 1) {
+            ctx.shadowColor = 'transparent';
+            const bevel = ctx.createLinearGradient(x - radius, y - radius, x + radius, y + radius);
+            bevel.addColorStop(0, 'rgba(255,247,233,0.24)');
+            bevel.addColorStop(0.55, 'rgba(255,247,233,0.025)');
+            bevel.addColorStop(1, 'rgba(25,20,16,0.21)');
+            ctx.strokeStyle = bevel;
+            ctx.lineWidth = radius * 0.035;
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function drawNeutralGrooves(ctx, x, y, radius, outline) {
+        const length = radius * (outline === 'four-lobed' ? 0.89 : 1.02);
+        const width = radius * 0.106;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-Math.PI / 4);
+        for (const offset of [-radius * 0.142, radius * 0.142]) {
+            const top = offset - width / 2;
+            ctx.beginPath();
+            ctx.roundRect(-length / 2, top, length, width, width / 2);
+            const lip = ctx.createLinearGradient(0, top, 0, top + width);
+            lip.addColorStop(0, 'rgba(213,221,188,0.08)');
+            lip.addColorStop(1, 'rgba(225,233,204,0.65)');
+            ctx.strokeStyle = lip;
+            ctx.lineWidth = width * 0.17;
+            ctx.stroke();
+            const groove = ctx.createLinearGradient(0, top, 0, top + width);
+            groove.addColorStop(0, '#5c6649');
+            groove.addColorStop(0.25, '#505b3f');
+            groove.addColorStop(1, '#7e8a6a');
+            ctx.fillStyle = groove;
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+
+    function drawSatinStone(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1) {
+        const palette = stonePalettes[color];
+        if (!palette) return;
+        const outline = resolveStoneShape(shape, color);
+        const column = color === 10000 ? 4 : color - 1;
+        const row = { round: 0, square: 1, 'four-lobed': 2 }[outline];
+        const size = radius / satinStoneRadiusRatio;
+        if (row !== undefined && drawSatinSprite(ctx, column, row, x, y, size, shadowScale)) return;
+        if (outline === 'ring' && color === 2 && drawSatinSprite(ctx, 0, 3, x, y, size, shadowScale)) return;
+
+        ctx.beginPath();
+        traceStoneOutline(ctx, x, y, radius, shape, color);
+        paintSatinPath(ctx, x, y, radius, palette, shadowScale, outline === 'ring' ? 0.54 : 0.38);
+        if (color === 10000 && outline !== 'ring') drawNeutralGrooves(ctx, x, y, radius, outline);
     }
 
     function setStoneShape(shape) {
@@ -4084,11 +4348,15 @@
             }
         },
 
-        coordLabels(ctx, boardSize, padding, cellSize) {
+        coordLabels(ctx, boardSize, padding, cellSize, drawLabels) {
             ctx.font = `bold ${250 / boardSize}px Arial`;
-            ctx.fillStyle = '#3a281c';
+            ctx.fillStyle = GRID_LINE_COLOR;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
+            if (drawLabels) {
+                drawLabels(ctx);
+                return;
+            }
             for (let c = 0; c < boardSize; c++)
             {
                 let letter = String.fromCharCode(65 + c);
@@ -4123,69 +4391,24 @@
             }
         },
 
+        stone: drawSatinStone,
+
         stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale, stoneShape = currentStoneShape) {
-            const shInv = shadowInvScale != null && shadowInvScale > 0 ? shadowInvScale : 1;
-            const sculpted = stoneShadeStrength(stoneShape) < 1;
-            const blackRim = stoneRimColor(sculpted ? '#191919' : '#111', '#222', stoneShape);
-            const blackHighlight = stoneToneMidpoint(fourLobedStoneTone('#444', stoneShape), blackRim, stoneShape);
-            const blackMiddle = stoneToneMidpoint(fourLobedStoneTone('#222', stoneShape), blackRim, stoneShape);
-            const whiteMiddle = stoneToneMidpoint(fourLobedStoneTone('#eee', stoneShape), '#fff', stoneShape);
-            const whiteRim = sculpted ? stoneToneMidpoint('#e4e4e4', '#fff', stoneShape) : stoneRimColor('#aaa', '#eee', stoneShape);
+            const shadowScale = shadowInvScale > 0 ? shadowInvScale : 1;
             for (let r = 0; r < boardSize; r++) {
                 for (let c = 0; c < boardSize; c++) {
-                    const val = board[r][c];
-                    if (val !== 1 && val !== 2) continue;
+                    const color = board[r][c];
+                    if (color !== 1 && color !== 2) continue;
                     const x = padding + c * cellSize;
                     const y = padding + (boardSize - 1 - r) * cellSize;
-                    const radius = stoneRadius;
-                    const glossOffset = stoneHighlightOffset(radius, 3 * shInv, val, stoneShape);
-                    ctx.save();
-                    ctx.shadowBlur = 6 * shInv;
-                    ctx.shadowColor = stoneShadowColor(sculpted ? 0.4 : 0.5, stoneShape);
-                    ctx.shadowOffsetY = 2 * shInv;
-                    const grad = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
-                    if (val === 1) {
-                        grad.addColorStop(0, blackHighlight);
-                        grad.addColorStop(0.6, blackMiddle);
-                        grad.addColorStop(1, blackRim);
-                    } else {
-                        grad.addColorStop(0, '#fff');
-                        grad.addColorStop(0.5, whiteMiddle);
-                        grad.addColorStop(1, whiteRim);
-                    }
-                    ctx.beginPath();
-                    traceStoneOutline(ctx, x, y, radius, stoneShape, val);
-                    ctx.fillStyle = grad;
-                    ctx.fill();
-                    ctx.restore();
-                    if (!showMoveNumbers) {
-                        ctx.beginPath();
-                        ctx.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
-                        ctx.fillStyle = val === 1 ? blackHighlight : '#fff';
-                        ctx.fill();
-                    }
+                    drawSatinStone(ctx, x, y, stoneRadius, color, stoneShape, shadowScale);
                 }
             }
         },
 
         /** 双人四色围棋的红子、蓝子，供棋盘和编辑工具共用。 */
         colourStone(ctx, x, y, radius, color, invScale = 1) {
-            ctx.save();
-            ctx.shadowBlur = 6 * invScale;
-            ctx.shadowColor = stoneShadowColor(stoneShadeStrength() < 1 ? 0.4 : 0.5);
-            ctx.shadowOffsetY = 2 * invScale;
-            const gloss = 3 * invScale;
-            const grad = ctx.createRadialGradient(x - gloss, y - gloss, radius * 0.2, x, y, radius * 1.2);
-            const palette = color === 3 ? ['#b32e27', '#98201c', '#731815'] : ['#3a5baf', '#2c4295', '#101d6e'];
-            const highlight = fourLobedStoneTone(palette[0]);
-            grad.addColorStop(0, highlight);
-            grad.addColorStop(0.6, stoneToneMidpoint(fourLobedStoneTone(palette[1]), highlight));
-            grad.addColorStop(1, stoneToneMidpoint(stoneRimColor(palette[2], palette[1]), highlight));
-            ctx.beginPath();
-            traceStoneOutline(ctx, x, y, radius);
-            ctx.fillStyle = grad;
-            ctx.fill();
-            ctx.restore();
+            drawSatinStone(ctx, x, y, radius, color, undefined, invScale);
         },
 
         /** 直角三角形最后落子标记（棋子之上） */
@@ -4339,8 +4562,7 @@
                     || (board && board.length)
                     || 19;
                 const holeStyle = options.holeDisplayStyle
-                    || (ps && ps.holeDisplayStyle)
-                    || 'block';
+                    || (ps && ps.holeDisplayStyle) || RT?.getHoleDisplayStyle?.() || 'block';
                 // 空：无悬停预览
                 if (cellVal === 0 || tool === 'empty') return;
                 const x = padding + hoverCol * cellSize;
@@ -4348,13 +4570,10 @@
                 ctx.save();
                 ctx.globalAlpha = 0.45;
                 if (cellVal >= 1 && cellVal <= 4) {
-                    ctx.beginPath();
-                    traceStoneOutline(ctx, x, y, cellSize * 0.44, ps?.stoneShape, cellVal);
-                    ctx.fillStyle = ['#222', '#fff', '#aa2620', '#2a4baf'][cellVal - 1];
-                    ctx.fill();
+                    drawSatinStone(ctx, x, y, cellSize * 0.44, cellVal, ps?.stoneShape, 0);
                 } else if (cellVal === -1 && RT) {
                     if (holeStyle === 'hole' && RT.drawPitHole)
-                        RT.drawPitHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize, () => true);
+                        RT.drawPitHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize, (r, c) => board[r]?.[c] === -1);
                     else if (holeStyle !== 'void' && RT.drawRedBlockHole)
                         RT.drawRedBlockHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
                 } else if (cellVal === -2 && RT && RT.drawBridge) {
@@ -4377,15 +4596,13 @@
                 return;
             }
 
-            ctx.globalAlpha = 0.45;
+            ctx.save();
+            ctx.globalAlpha *= 0.45;
             const bsHover = (board && board.length) || 19;
             const color = options.previewStoneColor ?? (tryPlayMode ? (tryPlayCurrentPlayer === 1 ? 1 : 2) : (mySlot === 'player1' ? 1 : 2));
-            ctx.beginPath();
-            traceStoneOutline(ctx, padding + hoverCol * cellSize, padding + (bsHover - 1 - hoverRow) * cellSize,
-                cellSize * 0.44, ps?.stoneShape, color);
-            ctx.fillStyle = ['#222', '#fff', '#aa2620', '#2a4baf'][color - 1];
-            ctx.fill();
-            ctx.globalAlpha = 1.0;
+            drawSatinStone(ctx, padding + hoverCol * cellSize, padding + (bsHover - 1 - hoverRow) * cellSize,
+                cellSize * 0.44, color, ps?.stoneShape, 0);
+            ctx.restore();
         },
 
         hoverCaptureRing(ctx, hoverRow, hoverCol, padding, cellSize, stoneRadius, options) {
@@ -4584,23 +4801,25 @@
 
     /**
      * HiDPI：按 CSS 显示尺寸与 devicePixelRatio 设置 backing store，
-     * 并把变换设为逻辑坐标（logicalSize × logicalSize，默认 600）。
+     * 并把变换设为逻辑坐标（默认 600 × 600，可另外指定逻辑高度）。
      */
-    function setupHiDpiCanvas(canvas, logicalSize) {
+    function setupHiDpiCanvas(canvas, logicalSize, logicalHeight) {
         if (!canvas) return null;
         const logical = logicalSize > 0 ? logicalSize : DEFAULT_CANVAS_SIZE;
         const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
         const rect = canvas.getBoundingClientRect();
-        const css = (rect && rect.width > 0) ? rect.width : logical;
-        const backing = Math.max(1, Math.round(css * dpr));
-        if (canvas.width !== backing || canvas.height !== backing) {
-            canvas.width = backing;
-            canvas.height = backing;
+        const cssWidth = rect.width > 0 ? rect.width : logical;
+        const height = logicalHeight > 0 ? logicalHeight : logical;
+        const cssHeight = logicalHeight > 0 && rect.height > 0 ? rect.height : cssWidth * height / logical;
+        const backingWidth = Math.max(1, Math.round(cssWidth * dpr));
+        const backingHeight = Math.max(1, Math.round(cssHeight * dpr));
+        if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
+            canvas.width = backingWidth;
+            canvas.height = backingHeight;
         }
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
-        const scale = backing / logical;
-        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.setTransform(backingWidth / logical, 0, 0, backingHeight / height, 0, 0);
         ctx.imageSmoothingEnabled = true;
         return ctx;
     }
@@ -4696,7 +4915,7 @@
                 base.translate(cs / 2, cs / 2); base.scale(z, z); base.translate(-vcx, -vcy);
             }
             draw.grid(base, boardSize, padding, cellSize, cs, z > 1 ? 1 / z : undefined, grid?.trace);
-            draw.starPoints(base, boardSize, padding, cellSize);
+            draw.starPoints(base, boardSize, padding, cellSize, grid?.starPoints);
             draw.coordLabels(base, boardSize, padding, cellSize);
             return canvas;
         });
@@ -5112,6 +5331,9 @@
         GRID_LINE_COLOR,
         setStoneShape,
         traceStoneOutline,
+        paintSatinPath,
+        drawSatinSprite,
+        drawSatinBridge,
         stoneHighlightOffset,
         stoneShadeStrength,
         stoneShadowColor,
@@ -5637,7 +5859,33 @@
         return ps.BOARD_SIZE * ps.BOARD_SIZE;
     }
 
+    function sameWeiqiPosition(left, right) {
+        return !!left && left.length === right.length && left.every((row, r) =>
+            Array.isArray(row) ? row.length === right[r].length && row.every((cell, c) => cell === right[r][c])
+                : row === right[r]);
+    }
+
+    function tryPlayRepeatsSituation(ps, next, phaseAt = ply => ply % 2) {
+        const base = ps.tryPlayFromLive ? ps.tryPlayFromLiveStep : ps.tryPlayBaseStep;
+        const origin = base || 0;
+        const candidatePhase = phaseAt(origin + ps.tryPlayStep + 1);
+        const matches = (board, ply) => phaseAt(ply) === candidatePhase && sameWeiqiPosition(board, next);
+        const history = ps.tryPlayFromLive ? ps.liveReplayBoards : ps.replayBoards;
+        return (history || []).some((board, i) => i <= origin && matches(board, i))
+            || ps.tryPlayBoards.some((board, i) => i <= ps.tryPlayStep && matches(board, origin + i));
+    }
+
     function create(ps, dom, opts) {
+        const fotte = opts.gameType === 'fotte-weiqi';
+        const capture = opts.gameType === 'capture-weiqi';
+        const phaseAt = fotte ? (ply => ply === 0 ? 3 : ply % 4) : undefined;
+        const situationalSuperko = opts.enforceTryPlaySuperko || (
+            /(?:^|-)weiqi$/.test(opts.gameType) &&
+            !['capture-weiqi', 'sync-weiqi', 'real-time-weiqi', 'nogrid-weiqi', 'noweiqi',
+                'reversi-weiqi', 'torus-fill-weiqi', 'coin-weiqi', 'delayed-capture-weiqi'].includes(opts.gameType)
+        );
+        const tryPlayOrigin = () => ps.tryPlayFromLive ? ps.tryPlayFromLiveStep || 0 : ps.tryPlayBaseStep || 0;
+        const fottePlayerAt = ply => ply % 4 < 1 || ply % 4 === 3 ? 1 : 2;
         const minLib = opts.minLib != null ? opts.minLib : 1;
         const maxWeakLiberties = opts.maxWeakLiberties != null ? opts.maxWeakLiberties : 2;
         const isMouse = !!opts.isMouseDevice;
@@ -6105,6 +6353,7 @@
                     currentPlayer: ps.currentPlayer
                 });
             }
+            if (fotte) startPlayer = fottePlayerAt((fromLive ? ps.liveViewStep : ps.replayStep) || 0);
             if (fromLive) {
                 ps.tryPlayFromLive = true;
                 ps.tryPlayFromLiveStep = ps.liveViewStep || 0;
@@ -6205,15 +6454,8 @@
             const playerVal = ps.tryPlayCurrentPlayer;
             const newBoard = tryPlaceStone(ps.board, row, col, playerVal);
             if (!newBoard) return false;
-            if (opts.enforceTryPlaySuperko) {
-                const repeats = (boards, step) => boards.some((board, i) => i <= step
-                    && board.length === newBoard.length
-                    && board.every((row, r) => row.length === newBoard[r].length
-                        && row.every((value, c) => value === newBoard[r][c])));
-                const history = ps.tryPlayFromLive ? ps.liveReplayBoards : ps.replayBoards;
-                const historyStep = ps.tryPlayFromLive ? ps.tryPlayFromLiveStep : ps.tryPlayBaseStep;
-                if (repeats(ps.tryPlayBoards, ps.tryPlayStep) || repeats(history, historyStep)) return false;
-            }
+            if (capture && sameWeiqiPosition(ps.board, newBoard)) return false;
+            if (situationalSuperko && tryPlayRepeatsSituation(ps, newBoard, phaseAt)) return false;
 
             if (ps.tryPlayStep < ps.tryPlayTotalSteps) {
                 ps.tryPlayBoards.length = ps.tryPlayStep + 1;
@@ -6226,7 +6468,7 @@
             ps.tryPlayMarkers.push(newBoard.moveMarkers || [{ row, col, color: playerVal }]);
             ps.tryPlayTotalSteps = ps.tryPlayBoards.length - 1;
             ps.tryPlayStep = ps.tryPlayTotalSteps;
-            ps.tryPlayCurrentPlayer = 3 - ps.tryPlayCurrentPlayer;
+            ps.tryPlayCurrentPlayer = fotte ? fottePlayerAt(tryPlayOrigin() + ps.tryPlayStep) : 3 - ps.tryPlayCurrentPlayer;
 
             ps.board = deepCopyBoard(newBoard);
             ps.lastMoveMarkers = newBoard.moveMarkers || [{ row, col, color: playerVal }];
@@ -6255,7 +6497,7 @@
             const basePlayer = (ps.tryPlayBasePlayer === 1 || ps.tryPlayBasePlayer === 2)
                 ? ps.tryPlayBasePlayer
                 : (ps.tryPlayBaseStep === 0 ? 1 : (3 - ps.replayStepPlayers[ps.tryPlayBaseStep]));
-            ps.tryPlayCurrentPlayer = step % 2 === 0 ? basePlayer : (3 - basePlayer);
+            ps.tryPlayCurrentPlayer = fotte ? fottePlayerAt(tryPlayOrigin() + step) : (step % 2 === 0 ? basePlayer : 3 - basePlayer);
 
             document.getElementById('replaySlider').value = step;
             updateTryPlayDisplay();
@@ -6479,7 +6721,8 @@
         function syncState(state) {
             if (opts.editEdges && ps.editModeEnabled) {
                 if (state.boardSize && state.boardSize !== ps.BOARD_SIZE) editApi.clearEditModeUi();
-                else editApi.noteServerEdges(state[opts.editEdges.field]);
+                else editApi.noteServerEdges(opts.editEdges.readState
+                    ? opts.editEdges.readState(state) : state[opts.editEdges.field]);
             }
             // 子层标记跟随/剪枝的兜底（绕过 createWeiqiMessageBindings 直调 syncState 的路径也会走到；同一消息重复调用是幂等的）
             syncStoneMarksWithState(ps, state);
@@ -6757,6 +7000,7 @@
         // 公共默认文本（shell defaultKomiText）就会一直停留在旧格式；这里与 applyShellChrome 同 tick 覆盖。
         if (dom.komiInfo) dom.komiInfo.innerText = resolveKomiInfoText();
         global.addEventListener('qiStoneAppearanceChanged', drawBoard);
+        if (opts.supportsHoleStyle) global.addEventListener('qiHoleAppearanceChanged', drawBoard);
 
         return {
             mobileTwoStepPlacing,
@@ -7892,45 +8136,53 @@ function bensonCoreGraph(opts) {
         return boardCopy;
     }
 
-    function assignTerritoryWithRange(liveBoard, boardSize, options = {}) {
-        const isPassable = options.isPassable ?? ((v) => v !== -1);
-        const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-        for (let r = 0; r < boardSize; r++) {
-            for (let c = 0; c < boardSize; c++) {
-                if (liveBoard[r][c] !== 0) continue;
-                const maxDist = (r <= 1 || r >= boardSize - 2 || c <= 1 || c >= boardSize - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [dr, dc] of dirs) {
-                        const nr = cr + dr;
-                        const nc = cc + dc;
-                        if (nr >= 0 && nr < boardSize && nc >= 0 && nc < boardSize && isPassable(liveBoard[nr][nc]) && dist[nr][nc] === Infinity) {
-                            dist[nr][nc] = d + 1;
-                            queue.push([nr, nc]);
-                        }
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
+    function assignNearestWeiqiTerritory(cells, getNeighbors) {
+        // Search from the stones on the reversed graph to find the distance from each point to a stone.
+        const incoming = Array.from(cells, () => []);
+        for (let from = 0; from < cells.length; from++) {
+            for (const to of getNeighbors(from)) incoming[to].push(from);
         }
-        return territory;
+
+        function distancesTo(color) {
+            const unreachable = cells.length;
+            const distances = new Int32Array(cells.length).fill(unreachable);
+            const queue = [];
+            for (let point = 0; point < cells.length; point++) {
+                if (cells[point] === color) {
+                    distances[point] = 0;
+                    queue.push(point);
+                }
+            }
+            for (let head = 0; head < queue.length; head++) {
+                const point = queue[head];
+                for (const previous of incoming[point]) {
+                    if (distances[previous] !== unreachable) continue;
+                    distances[previous] = distances[point] + 1;
+                    queue.push(previous);
+                }
+            }
+            return distances;
+        }
+
+        const black = distancesTo(1);
+        const white = distancesTo(2);
+        return Array.from(cells, (value, i) => {
+            if (value !== 0) return 0;
+            if (black[i] < white[i]) return 1;
+            if (white[i] < black[i]) return 2;
+            return 3;
+        });
+    }
+
+    function squareTerritoryNeighbors(size) {
+        const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+        return (row, col) => offsets.map(([dr, dc]) => [row + dr, col + dc])
+            .filter(([r, c]) => r >= 0 && r < size && c >= 0 && c < size);
+    }
+
+    function assignTerritoryWithRange(liveBoard, boardSize, options = {}) {
+        return assignTerritoryWithRangeGrid(liveBoard, boardSize, boardSize,
+            squareTerritoryNeighbors(boardSize), () => true, { passCell: options.isPassable });
     }
 
     function computeScore(liveBoard, territory, boardSize) {
@@ -8016,44 +8268,8 @@ function bensonCoreGraph(opts) {
     }
 
     function assignTerritoryWithRangeWithHoles(liveBoard, boardSize, isHole) {
-        const territory = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-        for (let r = 0; r < boardSize; r++) {
-            for (let c = 0; c < boardSize; c++) {
-                if (liveBoard[r][c] !== 0 || isHole(r, c)) continue;
-                const maxDist = (r <= 1 || r >= boardSize - 2 || c <= 1 || c >= boardSize - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(boardSize).fill().map(() => Array(boardSize).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [dr, dc] of dirs) {
-                        const nr = cr + dr;
-                        const nc = cc + dc;
-                        if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) continue;
-                        if (isHole(nr, nc)) continue;
-                        if (dist[nr][nc] !== Infinity) continue;
-                        dist[nr][nc] = d + 1;
-                        queue.push([nr, nc]);
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+        return assignTerritoryWithRangeGrid(liveBoard, boardSize, boardSize,
+            squareTerritoryNeighbors(boardSize), (r, c) => !isHole(r, c), { passCell: () => true });
     }
 
     function computeScoreWithHoles(liveBoard, territory, boardSize, isHole) {
@@ -8224,221 +8440,250 @@ function bensonCoreGraph(opts) {
         return 1;
     }
 
-    function drawPitHole(row, col, ctx, padding, cellSize, boardSize, isHole)
-    {
-        const innerLeft = padding + Math.max(col - 0.5, 0) * cellSize;
-        const innerTop = padding + Math.max(boardSize - 1 - row - 0.5, 0) * cellSize;
-        const innerRight = padding + Math.min(col + 0.5, boardSize - 1) * cellSize;
-        const innerBottom = padding + Math.min(boardSize - 1 - row + 0.5, boardSize - 1) * cellSize;
-        const innerWidth = innerRight - innerLeft;
-        const innerHeight = innerBottom - innerTop;
+    function getHoleDisplayStyle() {
+        return global.QiRoomPreferences?.getHoleStyle?.() || 'block';
+    }
 
-        ctx.fillStyle = '#d9c8ac';
-        ctx.fillRect(innerLeft, innerTop, innerWidth, innerHeight);
+    function getHoleEditPreview(state) {
+        if (state?.editModeEnabled && state.editTool === 'hole' && state.isHoverValid
+            && state.hoverRow >= 0 && state.hoverCol >= 0) {
+            return { row: state.hoverRow, col: state.hoverCol };
+        }
+        return null;
+    }
 
-        const shadowWidth = Math.max(4, cellSize * 0.2);
-        if (!isHole(row + 1, col)) {
-            const shadowTop = padding + Math.max(boardSize - 1 - row - 0.5, 0) * cellSize;
-            const gradTop = ctx.createLinearGradient(innerLeft, shadowTop, innerLeft, shadowTop + shadowWidth);
-            gradTop.addColorStop(0, 'rgba(0,0,0,0.45)');
-            gradTop.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = gradTop;
-            ctx.fillRect(innerLeft, shadowTop, innerWidth, shadowWidth);
-        }
-        if (!isHole(row, col - 1)) {
-            const shadowLeft = padding + Math.max(col - 0.5, 0) * cellSize;
-            const gradLeft = ctx.createLinearGradient(shadowLeft, innerTop, shadowLeft + shadowWidth, innerTop);
-            gradLeft.addColorStop(0, 'rgba(0,0,0,0.3)');
-            gradLeft.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = gradLeft;
-            ctx.fillRect(shadowLeft, innerTop, shadowWidth, innerHeight);
-        }
-        if (!isHole(row, col + 1)) {
-            const shadowRight = padding + Math.min(col + 0.5, boardSize - 1) * cellSize;
-            const gradRight = ctx.createLinearGradient(shadowRight - shadowWidth, innerTop, shadowRight, innerTop);
-            gradRight.addColorStop(0, 'rgba(0,0,0,0)');
-            gradRight.addColorStop(1, 'rgba(0,0,0,0.3)');
-            ctx.fillStyle = gradRight;
-            ctx.fillRect(shadowRight - shadowWidth, innerTop, shadowWidth, innerHeight);
+    function traceGridWithoutHoles(path, size, padding, cellSize, breaksGrid) {
+        for (let row = 0; row < size; row++) {
+            const y = padding + (size - 1 - row) * cellSize;
+            for (let col = 0; col < size; col++) {
+                if (breaksGrid(row, col)) continue;
+                const x = padding + col * cellSize;
+                if (col + 1 < size && !breaksGrid(row, col + 1)) {
+                    path.moveTo(x, y);
+                    path.lineTo(x + cellSize, y);
+                }
+                if (row + 1 < size && !breaksGrid(row + 1, col)) {
+                    path.moveTo(x, y);
+                    path.lineTo(x, y - cellSize);
+                }
+            }
         }
     }
 
-    /** 洞围棋「方块」显示模式下的红色障碍格 */
-    function drawRedBlockHole(row, col, ctx, padding, cellSize, boardSize)
-    {
-        const x = padding + col * cellSize;
-        const y = padding + (boardSize - 1 - row) * cellSize;
-        const size = cellSize * 0.8;
-        const halfSize = size / 2;
-        const left = x - halfSize;
-        const top = y - halfSize;
+    function drawSquareHoleBoard(ctx, board, size, padding, cellSize, canvasSize, opts = {}) {
+        const C = global.QiSquareWeiqiCanvas;
+        const style = getHoleDisplayStyle();
+        const holes = [];
+        const isHole = (row, col) => board[row]?.[col] === -1;
+        for (let row = 0; row < size; row++) {
+            for (let col = 0; col < size; col++) {
+                if (isHole(row, col)) holes.push([row, col]);
+            }
+        }
 
+        const preview = style === 'block' ? null : getHoleEditPreview(opts.pageState);
+        let grid;
+        if (style !== 'block' && (holes.length || preview)) {
+            const breaksGrid = (row, col) => isHole(row, col) || (preview?.row === row && preview.col === col);
+            grid = {
+                key: 'holes:' + holes.map(([row, col]) => row * size + col).join(',') + ':' +
+                    (preview ? preview.row * size + preview.col : ''),
+                trace: path => traceGridWithoutHoles(path, size, padding, cellSize, breaksGrid),
+                starPoints: C.getStarPoints(size).filter(([row, col]) => !breaksGrid(row, col))
+            };
+        }
+        if (style === 'hole') {
+            for (const [row, col] of holes) drawPitHole(row, col, ctx, padding, cellSize, size, isHole);
+        }
+        if (opts.cacheBase) {
+            C.drawSquareBoardBase(ctx, size, padding, cellSize, canvasSize, undefined, undefined, undefined, grid);
+        } else {
+            C.draw.grid(ctx, size, padding, cellSize, canvasSize, opts.strokeInvScale, grid?.trace);
+            C.draw.starPoints(ctx, size, padding, cellSize, grid?.starPoints);
+            C.draw.coordLabels(ctx, size, padding, cellSize);
+        }
+        if (style === 'block') {
+            for (const [row, col] of holes) drawInsetHole(row, col, ctx, padding, cellSize, size);
+        }
+    }
+
+    function drawPitSurface(ctx, left, top, width, height, cellSize, openTop = false, openLeft = false, openRight = false) {
+        ctx.fillStyle = '#967553';
+        ctx.fillRect(left, top, width, height);
+
+        const shadowWidth = Math.min(width, height, Math.max(4, cellSize * 0.2));
+        if (!openTop) {
+            const grad = ctx.createLinearGradient(left, top, left, top + shadowWidth);
+            grad.addColorStop(0, 'rgba(49,28,15,0.45)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(left, top, width, shadowWidth);
+        }
+        if (!openLeft) {
+            const grad = ctx.createLinearGradient(left, top, left + shadowWidth, top);
+            grad.addColorStop(0, 'rgba(49,28,15,0.3)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(left, top, shadowWidth, height);
+        }
+        if (!openRight) {
+            const right = left + width;
+            const grad = ctx.createLinearGradient(right - shadowWidth, top, right, top);
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
+            grad.addColorStop(1, 'rgba(49,28,15,0.3)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(right - shadowWidth, top, shadowWidth, height);
+        }
+    }
+
+    function drawPitHole(row, col, ctx, padding, cellSize, boardSize, isHole) {
+        const left = padding + Math.max(col - 0.5, 0) * cellSize;
+        const top = padding + Math.max(boardSize - 1 - row - 0.5, 0) * cellSize;
+        const right = padding + Math.min(col + 0.5, boardSize - 1) * cellSize;
+        const bottom = padding + Math.min(boardSize - 1 - row + 0.5, boardSize - 1) * cellSize;
+        drawPitSurface(ctx, left, top, right - left, bottom - top, cellSize,
+            isHole(row + 1, col), isHole(row, col - 1), isHole(row, col + 1));
+    }
+
+    /** 为没有方格坐标的棋盘绘制居中的洞。 */
+    function drawHoleAtPoint(ctx, x, y, cellSize, style = getHoleDisplayStyle()) {
+        if (style === 'block') drawInsetHoleAtPoint(ctx, x, y, cellSize);
+        else if (style === 'hole') {
+            const size = cellSize * 0.84;
+            drawPitSurface(ctx, x - size / 2, y - size / 2, size, size, cellSize);
+        }
+    }
+
+    function drawInsetHole(row, col, ctx, padding, cellSize, boardSize) {
+        drawInsetHoleAtPoint(ctx, padding + col * cellSize, padding + (boardSize - 1 - row) * cellSize, cellSize);
+    }
+
+    /** 方块样式：格线在圆角木缘处收住，碗底用内阴影表现下凹。 */
+    function drawInsetHoleAtPoint(ctx, x, y, cellSize) {
+        if (global.QiSquareWeiqiCanvas.drawSatinSprite(ctx, 1, 3, x, y, cellSize, 0)) return;
+        const outer = cellSize * 0.415, inner = cellSize * 0.348;
         ctx.save();
-        ctx.shadowBlur = 6;
-        ctx.shadowColor = 'rgba(0,0,0,0.5)';
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 2;
 
-        const grad = ctx.createLinearGradient(left, top, left + size, top + size);
-        grad.addColorStop(0, '#c02020');
-        grad.addColorStop(0.5, '#a00000');
-        grad.addColorStop(1, '#880000');
-        ctx.fillStyle = grad;
-        ctx.fillRect(left, top, size, size);
-
-        const highlightX = left + size * 0.35;
-        const highlightY = top + size * 0.35;
-        const radius = size * 0.6;
-        const radialGrad = ctx.createRadialGradient(highlightX, highlightY, 0, highlightX, highlightY, radius);
-        radialGrad.addColorStop(0, 'rgba(255, 255, 255, 0.4)');
-        radialGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.2)');
-        radialGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = radialGrad;
         ctx.beginPath();
-        ctx.arc(highlightX, highlightY, radius, 0, Math.PI * 2);
+        ctx.roundRect(x - outer, y - outer, 2 * outer, 2 * outer, cellSize * 0.18);
+        const rim = ctx.createLinearGradient(x - outer, y - outer, x + outer, y + outer);
+        rim.addColorStop(0, '#aa6d3e');
+        rim.addColorStop(0.44, '#c48d55');
+        rim.addColorStop(1, '#efbe80');
+        ctx.fillStyle = rim;
         ctx.fill();
-
-        ctx.restore();
-    }
-
-    function drawBridge(row, col, ctx, padding, cellSize, boardSize)
-    {
-        const x = padding + col * cellSize;
-        const y = padding + (boardSize - 1 - row) * cellSize;
-        const deckLength = cellSize * 0.76;
-        const deckWidth = cellSize * 0.24;
-        ctx.save();
-        ctx.lineWidth = Math.max(1.4, cellSize * 0.065);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = '#174584';
-
-        const verticalGrad = ctx.createLinearGradient(x - deckWidth, y, x + deckWidth, y);
-        verticalGrad.addColorStop(0, '#5e9aca');
-        verticalGrad.addColorStop(0.45, '#5d9ed8');
-        verticalGrad.addColorStop(1, '#5e90cf');
-        ctx.fillStyle = verticalGrad;
-        // 底边(row=0)的桥朝上延展、顶边(row=boardSize-1)的桥朝下延展
-        if (row == 0)
-        {
-            ctx.fillRect(x - deckWidth / 2, y - deckLength / 2, deckWidth, deckLength / 2 + deckWidth / 2);
-            ctx.beginPath();
-            ctx.moveTo(x - deckWidth / 2, y - deckLength / 2);
-            ctx.lineTo(x - deckWidth / 2, y + deckWidth / 2);
-            ctx.moveTo(x + deckWidth / 2, y - deckLength / 2);
-            ctx.lineTo(x + deckWidth / 2, y + deckWidth / 2);
-        }
-        else if (row == boardSize - 1)
-        {
-            ctx.fillRect(x - deckWidth / 2, y - deckWidth / 2, deckWidth, deckLength / 2 + deckWidth / 2);
-            ctx.beginPath();
-            ctx.moveTo(x - deckWidth / 2, y - deckWidth / 2);
-            ctx.lineTo(x - deckWidth / 2, y + deckLength / 2);
-            ctx.moveTo(x + deckWidth / 2, y - deckWidth / 2);
-            ctx.lineTo(x + deckWidth / 2, y + deckLength / 2);
-        }
-        else
-        {
-            ctx.fillRect(x - deckWidth / 2, y - deckLength / 2, deckWidth, deckLength);
-            ctx.beginPath();
-            ctx.moveTo(x - deckWidth / 2, y - deckLength / 2);
-            ctx.lineTo(x - deckWidth / 2, y + deckLength / 2);
-            ctx.moveTo(x + deckWidth / 2, y - deckLength / 2);
-            ctx.lineTo(x + deckWidth / 2, y + deckLength / 2);
-        }
+        ctx.lineWidth = cellSize * 0.021;
+        ctx.strokeStyle = '#b07a49';
         ctx.stroke();
 
-        const horizontalGrad = ctx.createLinearGradient(x, y - deckWidth, x, y + deckWidth);
-        horizontalGrad.addColorStop(0, '#5e9aca');
-        horizontalGrad.addColorStop(0.45, '#5d9ed8');
-        horizontalGrad.addColorStop(1, '#5e90cf');
-        ctx.fillStyle = horizontalGrad;
-        if (col == 0)
-        {
-            ctx.fillRect(x - deckWidth / 2 + ctx.lineWidth, y - deckWidth / 2, deckLength / 2 + deckWidth / 2 - ctx.lineWidth, deckWidth);
-            ctx.beginPath();
-            ctx.moveTo(x - deckWidth / 2, y - deckWidth / 2);
-            ctx.lineTo(x + deckLength / 2, y - deckWidth / 2);
-            ctx.moveTo(x - deckWidth / 2, y + deckWidth / 2);
-            ctx.lineTo(x + deckLength / 2, y + deckWidth / 2);   
-        }
-        else if (col == boardSize - 1)
-        {
-            ctx.fillRect(x - deckLength / 2, y - deckWidth / 2, deckLength / 2 + deckWidth / 2 - ctx.lineWidth, deckWidth);
-            ctx.beginPath();
-            ctx.moveTo(x - deckLength / 2, y - deckWidth / 2);
-            ctx.lineTo(x + deckWidth / 2, y - deckWidth / 2);
-            ctx.moveTo(x - deckLength / 2, y + deckWidth / 2);
-            ctx.lineTo(x + deckWidth / 2, y + deckWidth / 2);
-        }
-        else
-        {
-            ctx.fillRect(x - deckLength / 2, y - deckWidth / 2, deckLength, deckWidth);
-            ctx.beginPath();
-            ctx.moveTo(x - deckLength / 2, y - deckWidth / 2);
-            ctx.lineTo(x + deckLength / 2, y - deckWidth / 2);
-            ctx.moveTo(x - deckLength / 2, y + deckWidth / 2);
-            ctx.lineTo(x + deckLength / 2, y + deckWidth / 2);
-        }
-        ctx.stroke();
-
-        ctx.restore();
-    }
-
-    function drawNeutralStone(row, col, ctx, padding, cellSize, boardSize)
-    {
-        const radius = 0.44 * cellSize;
-        const x = padding + col * cellSize, y = padding + (boardSize - 1 - row) * cellSize;
-        ctx.save();
-        ctx.shadowBlur = 6;
-        ctx.shadowColor = global.QiSquareWeiqiCanvas.stoneShadowColor();
-        ctx.shadowOffsetY = 2;
-        const grad = ctx.createRadialGradient(x - 3, y - 3, radius * 0.2, x, y, radius * 1.2);
-        const { fourLobedStoneTone, stoneToneMidpoint, stoneRimColor } = global.QiSquareWeiqiCanvas;
-        const highlight = fourLobedStoneTone('#70b080');
-        grad.addColorStop(0, highlight);
-        grad.addColorStop(0.5, stoneToneMidpoint(fourLobedStoneTone('#509060'), highlight));
-        grad.addColorStop(1, stoneToneMidpoint(stoneRimColor('#307040', '#509060'), highlight));
         ctx.beginPath();
-        global.QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius);
-        ctx.fillStyle = grad;
+        ctx.roundRect(x - inner, y - inner, 2 * inner, 2 * inner, cellSize * 0.13);
+        const floor = ctx.createLinearGradient(x - inner, y - inner, x + inner, y + inner);
+        floor.addColorStop(0, '#362317');
+        floor.addColorStop(0.30, '#4b3321');
+        floor.addColorStop(1, '#765637');
+        ctx.fillStyle = floor;
         ctx.fill();
         ctx.restore();
     }
 
-    function drawMine(row, col, ctx, padding, cellSize, boardSize)
-    {
-        const cx = padding + col * cellSize;
-        const cy = padding + (boardSize - 1 - row) * cellSize;
-        const spikeOuter = cellSize * 0.43, spikeInner = cellSize * 0.26, bodyRadius = cellSize * 0.24;
-        ctx.save();
-        ctx.shadowBlur = Math.max(4, cellSize * 0.1);
-        ctx.shadowColor = 'rgba(10,10,10,0.45)';
-        ctx.shadowOffsetY = Math.max(1, cellSize * 0.04);
-        ctx.fillStyle = '#303030';
-        for (let i = 0; i < 8; i++) {
-            const a = (Math.PI / 4) * i;
-            const ax = Math.cos(a), ay = Math.sin(a);
-            const px = Math.cos(a + Math.PI / 2), py = Math.sin(a + Math.PI / 2);
-            ctx.beginPath();
-            ctx.moveTo(cx + ax * spikeOuter, cy + ay * spikeOuter);
-            ctx.lineTo(cx + ax * spikeInner + px * cellSize * 0.05, cy + ay * spikeInner + py * cellSize * 0.05);
-            ctx.lineTo(cx + ax * spikeInner - px * cellSize * 0.05, cy + ay * spikeInner - py * cellSize * 0.05);
-            ctx.closePath();
-            ctx.fill();
+    const bridgeUnderPalette = ['#839db3', '#637e97', '#4d6479', '#3e5367'];
+    const bridgeDeckPalette = ['#a9becd', '#8da6bb', '#6b839a', '#465f75'];
+
+    function drawBridge(row, col, ctx, padding, cellSize, boardSize) {
+        const x = padding + col * cellSize;
+        const y = padding + (boardSize - 1 - row) * cellSize;
+        const C = global.QiSquareWeiqiCanvas;
+        const edges = {
+            top: boardSize > 1 && row === boardSize - 1,
+            bottom: boardSize > 1 && row === 0,
+            left: boardSize > 1 && col === 0,
+            right: boardSize > 1 && col === boardSize - 1
+        };
+        if (C.drawSatinBridge(ctx, x, y, cellSize, edges)) return;
+
+        const halfLength = cellSize * 0.429, halfWidth = cellSize * 0.127;
+        const left = x - (edges.left ? halfWidth : halfLength);
+        const right = x + (edges.right ? halfWidth : halfLength);
+        const top = edges.top ? y - halfWidth * 0.2 : y - halfLength;
+        const bottom = edges.bottom ? y + halfWidth * 0.2 : y + halfLength;
+
+        ctx.beginPath();
+        ctx.roundRect(x - halfWidth, top, halfWidth * 2, bottom - top, halfWidth * 0.85);
+        C.paintSatinPath(ctx, x, y, halfLength, bridgeUnderPalette);
+
+        // 短的投影留在纵向桥面上，强调两条线从不同高度通过。
+        const shadowStart = y + halfWidth * 0.32;
+        if (bottom > shadowStart) {
+            ctx.save();
+            const shadowEnd = Math.min(bottom, y + halfWidth + cellSize * 0.070);
+            const shadow = ctx.createLinearGradient(0, shadowStart, 0, shadowEnd);
+            shadow.addColorStop(0, 'rgba(24,38,51,0.52)');
+            shadow.addColorStop(1, 'rgba(24,38,51,0)');
+            ctx.fillStyle = shadow;
+            ctx.fillRect(x - halfWidth, shadowStart, halfWidth * 2, shadowEnd - shadowStart);
+            ctx.restore();
         }
-        const bodyGrad = ctx.createRadialGradient(cx - bodyRadius * 0.35, cy - bodyRadius * 0.35, bodyRadius * 0.2, cx, cy, bodyRadius * 1.15);
-        bodyGrad.addColorStop(0, '#6c6c6c');
-        bodyGrad.addColorStop(0.45, '#4e4e4e');
-        bodyGrad.addColorStop(1, '#252525');
-        ctx.fillStyle = bodyGrad;
+
+        // 横向桥面覆盖下层线，抬高的中段留下清楚的跨越感。
+        const inset = halfWidth * 0.82, rise = cellSize * 0.073;
         ctx.beginPath();
-        ctx.arc(cx, cy, bodyRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.moveTo(left + inset, y - halfWidth);
+        ctx.quadraticCurveTo(x, y - halfWidth - rise, right - inset, y - halfWidth);
+        ctx.quadraticCurveTo(right, y - halfWidth * 0.78, right, y);
+        ctx.quadraticCurveTo(right, y + halfWidth, right - inset, y + halfWidth);
+        ctx.quadraticCurveTo(x, y + halfWidth - rise, left + inset, y + halfWidth);
+        ctx.quadraticCurveTo(left, y + halfWidth, left, y);
+        ctx.quadraticCurveTo(left, y - halfWidth * 0.78, left + inset, y - halfWidth);
+        ctx.closePath();
+        C.paintSatinPath(ctx, x, y, halfLength, bridgeDeckPalette);
+    }
+
+    function drawNeutralStone(row, col, ctx, padding, cellSize, boardSize) {
+        global.QiSquareWeiqiCanvas.draw.stone(ctx, padding + col * cellSize,
+            padding + (boardSize - 1 - row) * cellSize, cellSize * 0.44, 10000);
+    }
+
+    const minePalette = ['#706965', '#4e4946', '#383532', '#292724'];
+    const mineCorePalette = ['#f3967d', '#df7158', '#bd5140', '#933c30'];
+    const mineValley = [-0.340, 0.340 * Math.sqrt(3)];
+    // 一颗圆钝的凸齿，连同两侧凹口，绕中心转六次。
+    const mineLobe = [
+        [-0.313, 0.605, -0.163, 0.645, -0.164, 0.752],
+        [-0.185, 0.855, -0.125, 1.018, 0, 1.018],
+        [0.125, 1.018, 0.185, 0.855, 0.164, 0.752],
+        [0.163, 0.645, 0.313, 0.605, -mineValley[0], mineValley[1]]
+    ];
+
+    function drawMine(row, col, ctx, padding, cellSize, boardSize) {
+        const x = padding + col * cellSize;
+        const y = padding + (boardSize - 1 - row) * cellSize;
+        const radius = cellSize * 0.427;
+        const C = global.QiSquareWeiqiCanvas;
+        if (C.drawSatinSprite(ctx, 3, 3, x, y, cellSize)) return;
         ctx.beginPath();
-        ctx.arc(cx - bodyRadius * 0.38, cy - bodyRadius * 0.45, bodyRadius * 0.23, 0, Math.PI * 2);
+        ctx.moveTo(x + mineValley[0] * radius, y - mineValley[1] * radius);
+        for (let i = 0; i < 6; i++) {
+            const angle = i * Math.PI / 3;
+            const cos = Math.cos(angle), sin = Math.sin(angle);
+            for (const [x1, y1, x2, y2, x3, y3] of mineLobe) {
+                ctx.bezierCurveTo(
+                    x + (x1 * cos + y1 * sin) * radius, y + (x1 * sin - y1 * cos) * radius,
+                    x + (x2 * cos + y2 * sin) * radius, y + (x2 * sin - y2 * cos) * radius,
+                    x + (x3 * cos + y3 * sin) * radius, y + (x3 * sin - y3 * cos) * radius
+                );
+            }
+        }
+        ctx.closePath();
+        C.paintSatinPath(ctx, x, y, radius, minePalette);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, radius * 0.408, 0, 2 * Math.PI);
+        ctx.fillStyle = '#34302e';
         ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x, y, radius * 0.354, 0, 2 * Math.PI);
+        C.paintSatinPath(ctx, x, y, radius * 0.354, mineCorePalette, 0);
         ctx.restore();
     }
 
@@ -8986,44 +9231,21 @@ function bensonCoreGraph(opts) {
         return boardCopy;
     }
 
-    /** 网格图版：最近归属（口径同服务端 gridGraphWeiqiRules.assignTerritoryWithRange：距离阈值 5/4，超出阈值算共有） */
-    function assignTerritoryWithRangeGrid(liveBoard, gridW, gridH, getNeighbors, isIntersection, options) {
-        const o = options || {};
-        const passCell = o.passCell || ((v) => v !== -1);
-        const territory = Array(gridW).fill().map(() => Array(gridH).fill(0));
-        for (let r = 0; r < gridW; r++) {
-            for (let c = 0; c < gridH; c++) {
-                if (!isIntersection(r, c) || liveBoard[r][c] !== 0) continue;
-                const maxDist = (r <= 1 || r >= gridW - 2 || c <= 1 || c >= gridH - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = Array(gridW).fill().map(() => Array(gridH).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [nr, nc] of getNeighbors(cr, cc)) {
-                        if (!passCell(liveBoard[nr][nc])) continue;
-                        if (dist[nr][nc] !== Infinity) continue;
-                        dist[nr][nc] = d + 1;
-                        queue.push([nr, nc]);
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+    /** 网格图版最近归属，使用棋种的可通行邻接。 */
+    function assignTerritoryWithRangeGrid(liveBoard, gridW, gridH, getNeighbors, isIntersection, options = {}) {
+        const passCell = options?.passCell ?? (value => value !== -1);
+        const cells = Array.from({ length: gridW * gridH }, (_, i) => {
+            const r = Math.floor(i / gridH), c = i % gridH;
+            return isIntersection(r, c) ? liveBoard[r][c] : null;
+        });
+        const territory = assignNearestWeiqiTerritory(cells, (point) => {
+            if (cells[point] === null) return [];
+            const r = Math.floor(point / gridH), c = point % gridH;
+            return getNeighbors(r, c)
+                .map(([nr, nc]) => nr * gridH + nc)
+                .filter(i => cells[i] !== null && passCell(cells[i]));
+        });
+        return Array.from({ length: gridW }, (_, r) => territory.slice(r * gridH, (r + 1) * gridH));
     }
 
     /** 网格图版：计分（子 + 地 + 公共地各半） */
@@ -9174,6 +9396,7 @@ function bensonCoreGraph(opts) {
 
     global.QiWeiqiSquarePageRuntime = {
         create,
+        tryPlayRepeatsSituation,
         syncTryPlayActionButtons,
         /** 对局按钮（虚着/悔棋/认输/和棋/申请终局）与「试下」按钮的可见性：自写插件统一调它 */
         syncGameActionButtons,
@@ -9207,6 +9430,7 @@ function bensonCoreGraph(opts) {
         computeScoreWithHoles,
         weiqiScoringHooks,
         removeDeadAndDyingGrid,
+        assignNearestWeiqiTerritory,
         assignTerritoryWithRangeGrid,
         computeScoreGrid,
         gridGraphWeiqiScoringOps,
@@ -9228,8 +9452,12 @@ function bensonCoreGraph(opts) {
         defaultKomiTotalPoints,
         countBoardPlayerStones,
         pickRichestBoard,
+        getHoleDisplayStyle,
+        getHoleEditPreview,
+        drawSquareHoleBoard,
+        drawHoleAtPoint,
         drawPitHole,
-        drawRedBlockHole,
+        drawRedBlockHole: drawInsetHole,
         drawBridge,
         drawNeutralStone,
         drawMine,
@@ -9255,9 +9483,11 @@ function bensonCoreGraph(opts) {
     const guestKey = 'qiRoomPreferences';
     const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring']);
     const holeStyles = new Set(['block', 'hole', 'void']);
+    const whiteCellMarkers = new Set(['hatch', 'corners', 'dots']);
     const storageKey = id => id === null ? guestKey : guestKey + ':' + id;
     let gameType, gameTitle, subGameId, supportsStoneShape, ui;
     let displayedHoleStyle = 'block';
+    let displayedWhiteCellMarker = 'hatch';
     let autoSingleCaptureEnabled = false;
     let active = readProfile(null);
     const profiles = new Map([[null, active]]);
@@ -9378,7 +9608,14 @@ function bensonCoreGraph(opts) {
             autoSingleCaptureEnabled = autoSingleCapture;
             window.dispatchEvent(new Event('qiGreedyAutoSingleCaptureChanged'));
         }
+        const whiteCellMarker = whiteCellMarkers.has(values.whiteCellNextBlackMarker)
+            ? values.whiteCellNextBlackMarker : 'hatch';
+        if (gameType === 'white-cell-weiqi' && displayedWhiteCellMarker !== whiteCellMarker) {
+            displayedWhiteCellMarker = whiteCellMarker;
+            window.dispatchEvent(new Event('qiWhiteCellNextBlackMarkerChanged'));
+        }
         if (!ui) return;
+        if (ui.whiteCellMarker) ui.whiteCellMarker.value = whiteCellMarker;
         if (ui.greedyAutoSingle) {
             ui.greedyAutoSingle.checked = values.greedyAutoSingleCapture === true;
             ui.greedyAutoSingle.disabled = !greedyReady;
@@ -9402,6 +9639,7 @@ function bensonCoreGraph(opts) {
             general: document.getElementById('roomGeneralStoneShapeSelect'),
             game: document.getElementById('roomGameStoneShapeSelect'),
             greedyAutoSingle: document.getElementById('greedyAutoSingleCaptureCheckbox'),
+            whiteCellMarker: document.getElementById('whiteCellNextBlackMarkerSelect'),
             status: document.getElementById('roomPreferencesStatus')
         };
         function selectTab(index) {
@@ -9431,6 +9669,10 @@ function bensonCoreGraph(opts) {
             document.getElementById('roomGreedyPreferences').hidden = gameType !== 'greedy-weiqi';
             ui.greedyAutoSingle.onchange = () => update('greedyAutoSingleCapture', ui.greedyAutoSingle.checked);
         }
+        if (ui.whiteCellMarker) {
+            document.getElementById('roomWhiteCellPreferences').hidden = gameType !== 'white-cell-weiqi';
+            ui.whiteCellMarker.onchange = () => update('whiteCellNextBlackMarker', ui.whiteCellMarker.value);
+        }
         button.onclick = () => {
             dialog.showModal();
             selectTab(0);
@@ -9442,6 +9684,7 @@ function bensonCoreGraph(opts) {
     window.QiRoomPreferences = {
         getHoleStyle: () => displayedHoleStyle,
         getGreedyAutoSingleCapture: () => autoSingleCaptureEnabled,
+        getWhiteCellNextBlackMarker: () => displayedWhiteCellMarker,
         init(game, title, stone) {
             gameType = subGameId = game;
             gameTitle = title;
@@ -9525,7 +9768,7 @@ function bensonCoreGraph(opts) {
         const C = window.QiSquareWeiqiCanvas;
         const R = window.QiWeiqiSquarePageRuntime;
         const value = tool.cellValue ?? R.DEFAULT_EDIT_CELL_BY_TOOL[tool.value];
-        if (typeof value === 'string' && value && config.title !== '国际跳棋') {
+        if (typeof value === 'string' && value && !config.drawEditToolIcon && config.title !== '国际跳棋') {
             const icon = document.createElement('span');
             icon.className = 'qi-edit-tool-glyph';
             const chess = /^[♔-♟]/.test(tool.label);
@@ -9572,7 +9815,7 @@ function bensonCoreGraph(opts) {
         } else if (tool.value === 'neutral') {
             R.drawNeutralStone(1, 1, ctx, pad, cell, 3);
         } else if (tool.value === 'hole') {
-            const style = config.features.holeStyle ? window.QiRoomPreferences.getHoleStyle() : 'block';
+            const style = R.getHoleDisplayStyle();
             if (style === 'hole') R.drawPitHole(1, 1, ctx, pad, cell, 3, (r, c) => r === 1 && c === 1);
             else if (style === 'void') {
                 // 显示洞四周剩下的格线，中心保留木色。
@@ -9647,7 +9890,10 @@ function bensonCoreGraph(opts) {
             panel.appendChild(b);
             return b;
         });
-        const renderItems = () => items.forEach((button, i) => render(button, tools[i]));
+        const renderItems = () => items.forEach((button, i) => {
+            button.style.display = select.options[i]?.hidden ? 'none' : '';
+            render(button, tools[i]);
+        });
         current.addEventListener('click', () => {
             if (!panel.classList.contains('hidden')) return hidePanel();
             renderItems();
@@ -9836,8 +10082,8 @@ function bensonCoreGraph(opts) {
         document.body.classList.toggle('qi-room-circular-chess', !!features.circularChess);
         document.body.classList.toggle('qi-room-xiangqi', !!features.xiangqi);
         document.body.classList.toggle('qi-room-chess', !!features.chess);
-        document.body.classList.toggle('qi-room-simulated-makruk', !!features.simulatedMakruk);
-        document.body.classList.toggle('qi-room-simulated-shogi', !!features.simulatedShogi);
+        document.body.classList.toggle('qi-room-makruk', !!features.makruk);
+        document.body.classList.toggle('qi-room-shogi', !!features.shogi);
         document.body.classList.toggle('qi-room-janggi', !!features.janggi);
         document.body.classList.toggle('qi-room-hexagon-xiangqi', !!features.hexagonXiangqi);
         document.body.classList.toggle('qi-room-dual-boards', !!features.dualBoards);
@@ -9863,7 +10109,7 @@ function bensonCoreGraph(opts) {
             if (features.dyeingBags) {
                 if (blackTitle) blackTitle.innerHTML = sideDot('red') + '红方';
                 if (whiteTitle) whiteTitle.innerHTML = sideDot('green') + '绿方';
-            } else if (features.chess) {
+            } else if (features.chess || features.makruk) {
                 if (blackTitle) blackTitle.innerHTML = sideDot('white') + '白方';
                 if (whiteTitle) whiteTitle.innerHTML = sideDot('black') + '黑方';
             } else if (features.janggi) {
@@ -9984,8 +10230,8 @@ function bensonCoreGraph(opts) {
             // 染色象棋 / 国际象棋等：规则内联在插件内，不加载通用象棋规则
             const inlineRules = config.features.dyeingBags
                 || config.features.chess
-                || config.features.simulatedMakruk
-                || config.features.simulatedShogi
+                || config.features.makruk
+                || config.features.shogi
                 || config.features.janggi
                 || config.features.hexagonXiangqi;
             if (!inlineRules) {

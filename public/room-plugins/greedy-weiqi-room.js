@@ -165,7 +165,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             // A lone empty intersection or a mandatory pass is never sufficient.
             if (!next || countOpponentCaptures(ps.board, next, ps.currentPlayer) <= 0) return null;
             const history = liveCandidateHistorySet();
-            if (history && history.has(boardToString(next))) return null;
+            if (history && history.has(situationKey(next, 3 - ps.currentPlayer))) return null;
             return { ...p, key: JSON.stringify([ps.mySlot, ps.numberOfHands, ps.currentPlayer,
                 boardToString(ps.board), p.row, p.col]) };
         }
@@ -216,6 +216,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             return brd.map(row => row.join(',')).join(';');
         }
 
+        const situationKey = (board, player) => player + ':' + boardToString(board);
+
         function hasStrictlyBetterCapture(boardBefore, playerVal, myCap, skipRow, skipCol, histSet) {
             const n = ps.BOARD_SIZE;
             for (let r = 0; r < n; r++) {
@@ -224,7 +226,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     if (r === skipRow && c === skipCol) continue;
                     const nb = basePlaceStone(boardBefore, r, c, playerVal);
                     if (!nb) continue;
-                    if (histSet && histSet.has(boardToString(nb))) continue;
+                    if (histSet && histSet.has(situationKey(nb, 3 - playerVal))) continue;
                     if (countOpponentCaptures(boardBefore, nb, playerVal) > myCap) return true;
                 }
             }
@@ -234,7 +236,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         function greedyTryPlaceStone(boardBefore, row, col, playerVal, histSet) {
             const newBoard = basePlaceStone(boardBefore, row, col, playerVal);
             if (!newBoard) return null;
-            if (histSet && histSet.has(boardToString(newBoard))) return null;
+            if (histSet && histSet.has(situationKey(newBoard, 3 - playerVal))) return null;
             const myCap = countOpponentCaptures(boardBefore, newBoard, playerVal);
             if (hasStrictlyBetterCapture(boardBefore, playerVal, myCap, row, col, histSet || null)) return null;
             return newBoard;
@@ -255,7 +257,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     if (boardBefore[r][c] !== 0) continue;
                     const nb = basePlaceStone(boardBefore, r, c, playerVal);
                     if (!nb) continue;
-                    if (histSet && histSet.has(boardToString(nb))) continue;
+                    if (histSet && histSet.has(situationKey(nb, 3 - playerVal))) continue;
                     const cap = countOpponentCaptures(boardBefore, nb, playerVal);
                     if (cap > 0) scored.push({ row: r, col: c, cap });
                     if (cap > maxCap) maxCap = cap;
@@ -281,20 +283,13 @@ const scoreTitle = document.getElementById('scoreTitle');
         function tryPlayBaseHistorySet() {
             const key = tryPlayBaseSig();
             if (key === tryPlayBaseKey && tryPlayBaseSet) return tryPlayBaseSet;
+            const history = ps.tryPlayFromLive ? ps.liveReplayBoards : ps.replayBoards;
+            const end = ps.tryPlayFromLive ? ps.tryPlayFromLiveStep : ps.tryPlayBaseStep;
+            const startPlayer = (ps.tryPlayBasePlayer || 1);
             const set = new Set();
-            const add = (b) => { if (b) set.add(boardToString(b)); };
-            if (ps.tryPlayFromLive) {
-                const arr = ps.liveReplayBoards || [];
-                const step = ps.tryPlayFromLiveStep != null ? ps.tryPlayFromLiveStep : (ps.liveViewStep || 0);
-                if (arr.length > 0) {
-                    for (let i = 0; i <= Math.min(step, arr.length - 1); i++) add(arr[i]);
-                } else if (ps.liveOpeningBoard) {
-                    add(ps.liveOpeningBoard);
-                }
-            } else {
-                const arr = ps.replayBoards || [];
-                const step = ps.tryPlayBaseStep || 0;
-                for (let i = 0; i <= Math.min(step, arr.length - 1); i++) add(arr[i]);
+            for (let i = 0; i <= (end || 0) && i < history.length; i++) {
+                const player = ((end - i) % 2 === 0) ? startPlayer : 3 - startPlayer;
+                set.add(situationKey(history[i], player));
             }
             tryPlayBaseKey = key;
             tryPlayBaseSet = set;
@@ -322,7 +317,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             const key = tryPlayCandSignature(playerVal);
             if (key !== tryPlayCandKey) {
                 const histSet = new Set(tryPlayBaseHistorySet());
-                for (const b of (ps.tryPlayBoards || [])) { if (b) histSet.add(boardToString(b)); }
+                for (let i = 0; i <= ps.tryPlayStep; i++) {
+                    const player = (ps.tryPlayStep - i) % 2 === 0 ? playerVal : 3 - playerVal;
+                    histSet.add(situationKey(ps.tryPlayBoards[i], player));
+                }
                 tryPlayCandKey = key;
                 tryPlayCandList = computeMaxCaptureCandidates(ps.board, playerVal, histSet);
             }
@@ -353,8 +351,11 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         // 分支回放只使用当前路径到当前手的盘面，后续着法和其它支线不参与禁全同。
         function liveCandidateHistorySet() {
-            if (ps.replayMode) return new Set(ps.replayBoards.slice(0, ps.replayStep + 1).map(boardToString));
-            if (browsingLiveHistory()) return new Set(ps.liveReplayBoards.slice(0, ps.liveViewStep + 1).map(boardToString));
+            if (ps.replayMode) {
+                const first = ps.replayStepPlayers[1] || ps.currentPlayer;
+                return new Set(ps.replayBoards.slice(0, ps.replayStep + 1).map(
+                    (board, i) => situationKey(board, i % 2 === 0 ? first : 3 - first)));
+            }
             return ps.liveReplayHistSet || null;
         }
 
@@ -490,9 +491,9 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
                 // 逐手重建时维护这一条路径的历史，而不是使用页面此前选中的分支。
                 const histSet = new Set();
                 const built = R().buildReplayFromImportData(data, (board, row, col, playerVal) => {
-                    histSet.add(boardToString(board));
+                    histSet.add(situationKey(board, playerVal));
                     const next = greedyTryPlaceStone(board, row, col, playerVal, histSet);
-                    if (next) histSet.add(boardToString(next));
+                    if (next) histSet.add(situationKey(next, 3 - playerVal));
                     return next;
                 }, QiSquareWeiqiCanvas.deepCopyBoard, () => QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE));
                 ps.replayBoards = built.replayBoards;
@@ -527,7 +528,8 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
                     ? QiSquareWeiqiCanvas.deepCopyBoard(ob)
                     : QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
                 let curBoard = createEmpty();
-                const histSet = new Set([boardToString(curBoard)]);
+                const firstPlayer = moveCoords?.[0]?.player === 'player2' ? 2 : 1;
+                const histSet = new Set([situationKey(curBoard, firstPlayer)]);
                 const liveReplayBoards = [QiSquareWeiqiCanvas.deepCopyBoard(curBoard)];
                 const liveReplayMarkers = [[]];
                 const liveReplayStepPlayers = [0];
@@ -538,11 +540,12 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
                         const newBoard = greedyTryPlaceStone(curBoard, move.row, move.col, playerVal, histSet);
                         if (newBoard) {
                             curBoard = newBoard;
-                            histSet.add(boardToString(curBoard));
                         }
+                        histSet.add(situationKey(curBoard, 3 - playerVal));
                         liveReplayBoards.push(QiSquareWeiqiCanvas.deepCopyBoard(curBoard));
                         liveReplayMarkers.push([{ row: move.row, col: move.col, color: playerVal }]);
                     } else if (move.type === 'pass') {
+                        histSet.add(situationKey(curBoard, 3 - playerVal));
                         liveReplayBoards.push(QiSquareWeiqiCanvas.deepCopyBoard(curBoard));
                         liveReplayMarkers.push([]);
                     }
@@ -558,7 +561,8 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
                 const mcs = moveCoords || [];
                 if (mcs.length <= startLen) return true;
                 let curBoard = QiSquareWeiqiCanvas.deepCopyBoard(ps.liveReplayBoards[ps.liveReplayBoards.length - 1]);
-                const histSet = ps.liveReplayHistSet || new Set([boardToString(curBoard)]);
+                const firstPlayer = mcs[startLen]?.player === 'player2' ? 2 : 1;
+                const histSet = ps.liveReplayHistSet || new Set([situationKey(curBoard, firstPlayer)]);
                 for (let i = startLen; i < mcs.length; i++) {
                     const move = mcs[i];
                     const playerVal = move.player === 'player1' ? 1 : 2;
@@ -567,11 +571,12 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
                         const newBoard = greedyTryPlaceStone(curBoard, move.row, move.col, playerVal, histSet);
                         if (newBoard) {
                             curBoard = newBoard;
-                            histSet.add(boardToString(curBoard));
                         }
+                        histSet.add(situationKey(curBoard, 3 - playerVal));
                         ps.liveReplayBoards.push(QiSquareWeiqiCanvas.deepCopyBoard(curBoard));
                         ps.liveReplayMarkers.push([{ row: move.row, col: move.col, color: playerVal }]);
                     } else if (move.type === 'pass') {
+                        histSet.add(situationKey(curBoard, 3 - playerVal));
                         ps.liveReplayBoards.push(QiSquareWeiqiCanvas.deepCopyBoard(curBoard));
                         ps.liveReplayMarkers.push([]);
                     } else { return false; }

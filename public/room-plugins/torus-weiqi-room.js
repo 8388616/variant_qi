@@ -221,40 +221,8 @@ window.RoomPlugins['torus-weiqi'] = {
                 return boardCopy;
             },
             assignTerritoryWithRange(liveBoard, n) {
-                const territory = Array(n).fill().map(() => Array(n).fill(0));
-                const maxDist = 4;
-                for (let r = 0; r < n; r++) {
-                    for (let c = 0; c < n; c++) {
-                        if (liveBoard[r][c] !== 0) continue;
-                        let blackMin = Infinity;
-                        let whiteMin = Infinity;
-                        const dist = Array(n).fill().map(() => Array(n).fill(Infinity));
-                        dist[r][c] = 0;
-                        const queue = [[r, c]];
-                        let front = 0;
-                        while (front < queue.length) {
-                            const [cr, cc] = queue[front++];
-                            const d = dist[cr][cc];
-                            if (d > maxDist) continue;
-                            if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                            if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                            for (const [nr, nc] of this.neighbors(cr, cc, n)) {
-                                if (dist[nr][nc] === Infinity) {
-                                    dist[nr][nc] = d + 1;
-                                    queue.push([nr, nc]);
-                                }
-                            }
-                        }
-                        if (blackMin <= maxDist && whiteMin <= maxDist) {
-                            if (blackMin < whiteMin) territory[r][c] = 1;
-                            else if (whiteMin < blackMin) territory[r][c] = 2;
-                            else territory[r][c] = 3;
-                        } else if (blackMin <= maxDist) territory[r][c] = 1;
-                        else if (whiteMin <= maxDist) territory[r][c] = 2;
-                        else territory[r][c] = 3;
-                    }
-                }
-                return territory;
+                return QiWeiqiSquarePageRuntime.assignTerritoryWithRangeGrid(liveBoard, n, n,
+                    (r, c) => this.neighbors(r, c, n), () => true);
             }
         };
 
@@ -599,32 +567,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                         for (const cc of columnImages(c, n, s, D)) {
                             const x = lineX(cc, g);
                             const y = lineY(rr, g);
-                            ctx.save();
-                            ctx.shadowBlur = 6 * shInv;
-                            ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-                            ctx.shadowOffsetY = 2 * shInv;
-                            const gloss = QiSquareWeiqiCanvas.stoneHighlightOffset(stoneRadius, 3 * invZ, val);
-                            const grad = ctx.createRadialGradient(x - gloss, y - gloss, stoneRadius * 0.2, x, y, stoneRadius * 1.2);
-                            if (val === 1) {
-                                grad.addColorStop(0, '#444');
-                                grad.addColorStop(0.6, '#222');
-                                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-                            } else {
-                                grad.addColorStop(0, '#fff');
-                                grad.addColorStop(0.5, '#eee');
-                                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-                            }
-                            ctx.beginPath();
-                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, val);
-                            ctx.fillStyle = grad;
-                            ctx.fill();
-                            ctx.restore();
-                            if (!ps.showMoveNumbers) {
-                                ctx.beginPath();
-                                ctx.arc(x - gloss, y - gloss, stoneRadius * 0.15, 0, 2 * Math.PI);
-                                ctx.fillStyle = val === 1 ? '#444' : '#fff';
-                                ctx.fill();
-                            }
+                            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val, undefined, shInv);
                         }
                     }
                 }

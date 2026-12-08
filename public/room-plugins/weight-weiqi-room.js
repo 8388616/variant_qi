@@ -330,33 +330,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     if (val === 0) continue;
                     const x = PADDING + c * CELL_SIZE + CELL_SIZE / 2;
                     const y = PADDING + (boardSize - 1 - r) * CELL_SIZE + CELL_SIZE / 2;
-                    const radius = stoneRadius;
-                    ctx.save();
-                    ctx.shadowBlur = 6;
-                    ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-                    ctx.shadowOffsetY = 2;
-                    const glossOffset = QiSquareWeiqiCanvas.stoneHighlightOffset(radius, 3, val);
-                    const grad = ctx.createRadialGradient(x - glossOffset, y - glossOffset, radius * 0.2, x, y, radius * 1.2);
-                    if (val === 1) {
-                        grad.addColorStop(0, '#444');
-                        grad.addColorStop(0.6, '#222');
-                        grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-                    } else {
-                        grad.addColorStop(0, '#fff');
-                        grad.addColorStop(0.5, '#eee');
-                        grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-                    }
-                    ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, radius, undefined, val);
-                    ctx.fillStyle = grad;
-                    ctx.fill();
-                    ctx.restore();
-                    if (!ps.showMoveNumbers) {
-                        ctx.beginPath();
-                        ctx.arc(x - glossOffset, y - glossOffset, radius * 0.15, 0, 2 * Math.PI);
-                        ctx.fillStyle = val === 1 ? '#444' : '#fff';
-                        ctx.fill();
-                    }
+                    QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val);
                 }
             }
 

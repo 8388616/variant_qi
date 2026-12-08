@@ -1,79 +1,39 @@
 window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['mirror-weiqi'] = (() => {
+    const mirrorFrame = ['#f6f9fc', '#bbc5cc', '#8d9da9', '#586773'];
+    const mirrorGlass = ['#f0f8fe', '#dbe7ef', '#b4c7d5', '#91a8b9'];
+
     function drawMirrorPiece(ctx, x, y, cellSize, direction, preview) {
-        const a = cellSize * 0.37;
-        // The right angle is opposite the facing direction; the hypotenuse faces it.
+        const radius = cellSize * 0.38;
+        // 直角与朝向相反，反射用的斜边朝向原来的方向。
         const sx = direction.includes('L') ? 1 : -1;
         const sy = direction.includes('U') ? 1 : -1;
+        const C = window.QiSquareWeiqiCanvas;
         const corners = [
-            { x: sx * a, y: sy * a },
-            { x: sx * a, y: -sy * a },
-            { x: -sx * a, y: sy * a }
+            { x: x + sx * radius, y: y + sy * radius },
+            { x: x + sx * radius, y: y - sy * radius },
+            { x: x - sx * radius, y: y + sy * radius }
         ];
-        function triangle(points, dx = 0, dy = 0) {
-            ctx.beginPath();
-            ctx.moveTo(points[0].x + dx, points[0].y + dy);
-            for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x + dx, points[i].y + dy);
-            ctx.closePath();
-        }
         ctx.save();
-        if (preview) ctx.globalAlpha = 0.6;
-        ctx.translate(x, y);
-        ctx.lineJoin = 'round';
-        // One fixed light source above the board: backing and shadow extend straight down.
-        const depth = cellSize * 0.065;
-        ctx.shadowColor = 'rgba(25, 20, 16, 0.42)';
-        ctx.shadowBlur = cellSize * 0.13;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = cellSize * 0.07;
-        triangle(corners, 0, depth);
-        ctx.fillStyle = '#414b55';
-        ctx.fill();
-        ctx.shadowColor = 'transparent';
-
-        const frame = ctx.createLinearGradient(0, -a, 0, a);
-        frame.addColorStop(0, '#f5f7f9');
-        frame.addColorStop(1, '#7b8791');
-        triangle(corners);
-        ctx.fillStyle = frame;
-        ctx.fill();
-        ctx.strokeStyle = '#727d86';
-        ctx.lineWidth = cellSize * 0.025;
-        ctx.stroke();
-
-        // Inset about the triangle's incenter to keep an even silver rim.
-        const insetCenter = a * (Math.SQRT2 - 1);
-        const glass = corners.map(p => ({
-            x: sx * insetCenter + (p.x - sx * insetCenter) * 0.79,
-            y: sy * insetCenter + (p.y - sy * insetCenter) * 0.79
-        }));
-        triangle(glass);
-        // The glass also fades vertically, independent of the mirror's facing direction.
-        const reflection = ctx.createLinearGradient(0, -a, 0, a);
-        reflection.addColorStop(0, '#f4f7f9');
-        reflection.addColorStop(1, '#9daab3');
-        ctx.fillStyle = reflection;
-        ctx.fill();
-
-        // Bevels facing upward catch the light; downward-facing edges stay darker.
-        const center = { x: sx * a / 3, y: sy * a / 3 };
-        for (let i = 0; i < corners.length; i++) {
-            const p = corners[i], q = corners[(i + 1) % corners.length];
-            const dx = q.x - p.x, dy = q.y - p.y;
-            let nx = dy, ny = -dx;
-            if (nx * ((p.x + q.x) / 2 - center.x) + ny * ((p.y + q.y) / 2 - center.y) < 0) {
-                nx = -nx;
-                ny = -ny;
-            }
-            const lighting = -ny / Math.hypot(dx, dy);
-            const silver = Math.round(153 + 100 * Math.max(0, lighting) - 65 * Math.max(0, -lighting));
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(q.x, q.y);
-            ctx.strokeStyle = `rgb(${silver}, ${Math.min(255, silver + 4)}, ${Math.min(255, silver + 8)})`;
-            ctx.lineWidth = cellSize * 0.035;
-            ctx.stroke();
+        if (preview) ctx.globalAlpha *= 0.60;
+        if (C.drawSatinSprite(ctx, 4, 3, x, y, cellSize, preview ? 0 : 1, sx < 0, sy < 0)) {
+            ctx.restore();
+            return;
         }
+        C.traceRoundedPolygon(ctx, corners, cellSize * 0.084);
+        C.paintSatinPath(ctx, x, y, radius, mirrorFrame, preview ? 0 : 1);
+
+        const offset = radius * (Math.SQRT2 - 1);
+        const center = { x: x + sx * offset, y: y + sy * offset };
+        const face = corners.map(p => ({
+            x: center.x + (p.x - center.x) * 0.84,
+            y: center.y + (p.y - center.y) * 0.84
+        }));
+        C.traceRoundedPolygon(ctx, face, cellSize * 0.060);
+        C.paintSatinPath(ctx, x, y, radius, mirrorGlass, 0);
+        ctx.lineWidth = cellSize * 0.018;
+        ctx.strokeStyle = 'rgba(247,252,255,0.58)';
+        ctx.stroke();
         ctx.restore();
     }
 

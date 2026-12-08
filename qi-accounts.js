@@ -7,6 +7,7 @@ const svgCaptcha = require("svg-captcha");
 const { getGameName } = require("./public/game-catalog");
 const holeStyles = new Set(["block", "hole", "void"]);
 const stoneShapes = new Set(["round", "square", "four-lobed", "petal-ring"]);
+const whiteCellMarkers = new Set(["hatch", "corners", "dots"]);
 const challenges = new Map();
 const COOKIE = "qi_session";
 const TTL = 30 * 86400000;
@@ -281,6 +282,7 @@ function mount(app) {
       const perGame = setting === "gameStoneShape";
       const valid = setting === "holeStyle" ? holeStyles.has(value)
         : setting === "greedyAutoSingleCapture" ? typeof value === "boolean"
+        : setting === "whiteCellNextBlackMarker" ? whiteCellMarkers.has(value)
         : (setting === "stoneShape" || perGame) && (value === null || stoneShapes.has(value));
       const validGame = typeof game === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(game)
         && typeof getGameName(game) === "string" && getGameName(game) !== game;

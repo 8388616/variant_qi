@@ -333,6 +333,8 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     resolveTurn() {
+        // 公共的让子/编辑会清空 historyBoards，首轮仍需存下起始盘面。
+        if (!this.historyBoards.length) this.historyBoards.push(this.copyBoard(this.board));
         const blackMove = this.pendingBlack?.move || null;
         const whiteMove = this.pendingWhite?.move || null;
         const blackPass = this.pendingBlack?.pass || false;
@@ -488,7 +490,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
         this.scoreProposalData = { lead, blackTotal, whiteTotal, requester, opponent };
         const proposalMsg = { type: 'scoreProposal', lead, blackTotal, whiteTotal };
         requester.send(JSON.stringify(proposalMsg));
-        opponent.send(JSON.stringify(proposalMsg));
+        if (opponent !== requester) opponent.send(JSON.stringify(proposalMsg));
         this.pendingScore = { requester, opponent, agreed: new Set() };
     }
 
@@ -736,33 +738,38 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
         });
     }
 
-    undoOneStep() {
-        while (this.moveCoords.length > 0 && !this.moveCoords[this.moveCoords.length - 1].applied) {
-            this.moveCoords.pop();
-        }
-        if (this.historyBoards.length <= 1) {
-            if (this.pendingBlack || this.pendingWhite) {
-                this.clearPending();
-                this._openNextSyncWindowIfTimed();
-                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-            }
-            return;
-        }
-        const popped = this.historyBoards.pop();
-        this.historyBoardSet.delete(this.boardToString(popped));
-        if (this.moveCoords.length > 0) this.moveCoords.pop();
-        if (this.historyMarkers.length > 0) this.historyMarkers.pop();
+    undoOneStep({ singleRound = false, requester } = {}) {
+        const pending = requester === 'player1' ? this.pendingBlack
+            : requester === 'player2' ? this.pendingWhite : (this.pendingBlack || this.pendingWhite);
+        if (!this.moveCoords.length && !pending) return false;
 
-        this.board = this.copyBoard(this.historyBoards[this.historyBoards.length - 1]);
-        this.numberOfHands = this.historyBoards.length;
-        this.lastMoveMarkers = this.historyMarkers.length
-            ? this.copyMarkers(this.historyMarkers[this.historyMarkers.length - 1])
-            : [];
+        // 普通悔棋仍退到前一个成功回合之前，人机悔棋按实际提交的一整轮计数。
+        if (!singleRound) {
+            while (this.moveCoords.length && !this.moveCoords.at(-1).applied) this.moveCoords.pop();
+        }
+        const removed = this.moveCoords.pop();
+        if (removed?.applied && !(removed.blackPass && removed.whitePass)) {
+            this.historyBoardSet.delete(this.boardToString(this.historyBoards.pop()));
+            this.historyMarkers.pop();
+        }
+        if (this.historyBoards.length) {
+            this.board = this.copyBoard(this.historyBoards.at(-1));
+            this.lastMoveMarkers = this.copyMarkers(this.historyMarkers.at(-1) || []);
+            const lastSaved = this.moveCoords.findLastIndex(turn => turn.applied && !(turn.blackPass && turn.whitePass));
+            // 禁全同回合留下的洞不属于成功局面，但悔棋后需恢复仍在棋谱中的洞。
+            for (let i = lastSaved + 1; i < this.moveCoords.length; i++) {
+                const turn = this.moveCoords[i];
+                if (!turn.applied) this.board = this.applyFailedTurnHoles(this.board, turn.black, turn.white);
+                this.lastMoveMarkers = [];
+            }
+        }
+        this.numberOfHands = Math.max(1, this.historyBoards.length);
         this.gameOver = false;
         this.winner = null;
         this.clearPending();
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
         this._openNextSyncWindowIfTimed();
+        return true;
     }
 
     resetGame() {

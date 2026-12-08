@@ -27,7 +27,7 @@
         // 围棋族（方格、单点落子）
         'weiqi', 'capture-weiqi', 'greedy-weiqi', 'short-liberty-weiqi', 'various-liberty-weiqi',
         'global-liberty-weiqi', 'zeroliberty-weiqi', 'skip-adjacency-weiqi', 'front-back-weiqi',
-        'hole-weiqi', 'bridge-weiqi', 'neutral-stone-weiqi', 'weight-weiqi', 'broken-line-weiqi',
+        'hole-weiqi', 'bridge-weiqi', 'neutral-stone-weiqi', 'weight-weiqi', 'broken-line-weiqi', 'white-cell-weiqi',
         'sudoku-weiqi', 'custom-weiqi', 'shizi-weiqi', 'family-weiqi', 'fat-weiqi',
         'drift-weiqi', 'rotation-weiqi', 'magnetism-weiqi', 'instability-weiqi', 'duo-quadricolour-weiqi',
         'noweiqi', 'reverse-noweiqi', 'nopincer', 'reversi-weiqi', 'wxd',
@@ -42,6 +42,7 @@
 
     /** 这些棋种回放需要站内特有的着法信息（SGF 表达不了）→ SGF 一律不能导入 */
     const SGF_IMPORT_REFUSE = {
+        'white-cell-weiqi': 'SGF 没有初始黑格信息，请用本站 JSON 棋谱导入。',
         'choice-weiqi': 'SGF 没有候选点信息（选点围棋的着法要带 @候选点），请用本站 JSON 棋谱导入。',
         'choice-wuziqi': 'SGF 没有候选点信息（选点五子棋的着法要带 @候选点），请用本站 JSON 棋谱导入。',
         'random-colour-wuziqi': 'SGF 没有棋子颜色信息（随机色五子棋的胜负由五连棋子的颜色决定），请用本站 JSON 棋谱导入。'

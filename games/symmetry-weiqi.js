@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 /**
  * 全部七种对称（客户端插件里有一份必须逐字一致的映射与同样的类型判断，见 public/room-plugins/symmetry-weiqi-room.js）：
@@ -37,7 +37,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
         if (this.openingBoard === undefined) this.openingBoard = (typeof this.copyBoard === 'function' ? this.copyBoard(this.board) : (Array.isArray(this.board[0]) ? this.board.map(r => r.slice()) : this.board.slice()));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -591,20 +591,14 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
     {
         if (steps === 0 || steps > this.historyBoards.length) return;
         for (let i = 0; i < steps; i++) {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
                 this.lastMoveMarkers = [];
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             if (this.historySymmetryAxis.length > 0)
                 this.symmetryAxis = this.historySymmetryAxis.pop();
             this.currentPlayer = 3 - this.currentPlayer;
@@ -687,7 +681,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -750,7 +744,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
         if (compactInit.length) {
             applyInitialPositionCompact(this.board, this.boardSize, compactInit);
             this.historyBoards = [this.copyBoard(this.board)];
-            this.historyBoardSet.add(this.boardToString(this.board));
+            this.historyBoardSet.seed(this.boardToString(this.board));
         }
 
         const rawMoves = data.moves || [];

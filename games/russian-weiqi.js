@@ -1,4 +1,4 @@
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
     constructor(room) {
@@ -9,7 +9,7 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
         this.moveCoords = [];
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.historyLastUsed = [];
@@ -415,39 +415,14 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     /** 编辑棋盘后种「这一手局面」用的 key */
-    superKoSeedKey() { return this.superKoKey(this.board, this.lastUsedShapeByColor); }
+    superKoOpeningKey() { return this.superKoKey(this.openingBoard, { 1: -1, 2: -1 }); }
 
-    /** 悔棋删 key 用：按被撤那一手的着法条目 + 当时的形状快照，重建它记过的 key */
-    superKoKeyForUndo(board, coord, shapeBefore) {
-        const pre = shapeBefore || { 1: -1, 2: -1 };
-        const isSingle = coord && (coord.singleStone === true || (Array.isArray(coord.stones) && coord.stones.length === 1));
-        // 着法条目未必带 shapeIndex（russian/ukrainian 只记落点）→ 用落点反推形状
-        let shape = null;
-        if (coord && !isSingle) {
-            if (coord.shapeIndex != null) shape = coord.shapeIndex;
-            else if (Array.isArray(coord.stones)) {
-                const si = this.inferShapeIndexFromStones(coord.stones);
-                shape = si >= 0 ? si : null;
-            }
-        }
-        return this.superKoKey(board, this.shapeStateAfter(
-            coord && coord.player === 'player2' ? 2 : 1,
-            shape
-        ));
-    }
+    superKoSeedKey() { return this.superKoKey(this.board, this.lastUsedShapeByColor); }
 
     performUndo(steps, requesterWs) {
         if (steps === 0 || steps > this.historyBoards.length) return;
         for (let i = 0; i < steps; i++) {
-            if (this.historyBoards.length > 0) {
-                const lastBoard = this.historyBoards[this.historyBoards.length - 1];
-                const lastCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                const lastShapeBefore = this.historyLastUsed.length > 0
-                    ? this.historyLastUsed[this.historyLastUsed.length - 1]
-                    : this.lastUsedShapeByColor;
-                this.historyBoardSet.delete(this.superKoKeyForUndo(lastBoard, lastCoord, lastShapeBefore));
-                this.historyBoards.pop();
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0) this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else this.lastMoveMarkers = [];
             if (this.historyLastUsed.length > 0) this.lastUsedShapeByColor = this.historyLastUsed.pop();
@@ -455,6 +430,7 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
             if (this.historyNextShape.length > 0) this.nextShapeIndex = this.historyNextShape.pop();
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             if (this.nextShapeSnapshots.length > 1) this.nextShapeSnapshots.pop();
             this.currentPlayer = 3 - this.currentPlayer;
         }

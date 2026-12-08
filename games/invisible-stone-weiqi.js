@@ -1,4 +1,4 @@
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, qiMatchTimeControl, qiProtocol, squareWeiqiRules, computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, qiMatchTimeControl, qiProtocol, squareWeiqiRules, computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
 class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
     constructor(room, initialSize = 9) {
         super(room);
@@ -9,7 +9,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyInvisible = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -154,6 +154,8 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     /** 编辑棋盘后种「这一手局面」用的 key（同一套定义，别退回纯盘面串） */
+    superKoOpeningKey() { return this.superKoKey(this.openingBoard, this.emptyInvisible()); }
+
     superKoSeedKey() { return this.superKoKey(this.board, this.invisible); }
 
     diffRemovedStones(oldBoard, newBoard) {
@@ -584,6 +586,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                         this.invisible[row][col] = false;
                         const enemySlot = enemyVal === 1 ? 'black' : 'white';
                         this.revealMoveAt(row, col, enemySlot);
+                        this.historyBoardSet.add(this.superKoSeedKey());
                         this.historyBoards.push(this.copyBoard(this.board));
                         this.historyInvisible.push(this.copyInvisible(this.invisible));
                         this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
@@ -840,14 +843,9 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
         if (steps === 0 || steps > this.historyBoards.length) return;
 
         for (let i = 0; i < steps; i++) {
-            const poppedCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
             if (this.historyBoards.length > 0) {
-                const poppedBoard = this.historyBoards.pop();
-                const poppedInvisible = this.historyInvisible.length > 0 ? this.historyInvisible.pop() : null;
-                // 只有落子（type 'move'）进过集合：虚着/点隐身子显形只推了快照没记 key，
-                // 拿它们的快照去 delete 会误删「同一盘面上一次落子」的记录（禁全同随后失效）。
-                if (poppedCoord && poppedCoord.type === 'move')
-                    this.historyBoardSet.delete(this.superKoKey(poppedBoard, poppedInvisible || this.emptyInvisible()));
+                this.historyBoards.pop();
+                this.historyInvisible.pop();
             }
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
@@ -855,6 +853,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                 this.lastMoveMarkers = [];
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
@@ -1116,6 +1115,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                     const v = this.board[move.revealRow][move.revealCol];
                     const ps = v === 1 ? 'black' : 'white';
                     this.revealMoveAt(move.revealRow, move.revealCol, ps);
+                    this.historyBoardSet.add(this.superKoSeedKey());
                 }
                 this.historyBoards.push(this.copyBoard(this.board));
                 this.historyInvisible.push(this.copyInvisible(this.invisible));

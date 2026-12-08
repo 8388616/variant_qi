@@ -1,6 +1,6 @@
 ﻿'use strict';
 
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 const MAX_DRIFTS = 8;
 
@@ -217,7 +217,7 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
         this.driftInterval = computeDriftInterval(this.boardSize);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.historyHandNumAts = [];
         this.historyDriftCounts = [];
         this.moveHistory = [];
@@ -564,6 +564,7 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
 
         this.moveHistory.push(slot);
         this.moveCoords.push({ type: 'pass', player: slot });
+        this.historyBoardSet.add(driftSuperKoKey(this, finalBoard, finalHand, finalDriftCount, this.moveCoords.length), this.moveCoords.length);
         this.board = finalBoard;
         this.handNumAt = finalHand;
         this.driftCount = finalDriftCount;
@@ -731,6 +732,8 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     /** 编辑棋盘后种「这一手局面」用的 key（同一套定义，别退回纯盘面串） */
+    superKoOpeningKey() { return driftSuperKoKey(this, this.openingBoard, initZero2D(this.boardSize), 0, 0); }
+
     superKoSeedKey() {
         return driftSuperKoKey(this, this.board, this.handNumAt, this.driftCount, this.moveCoords.length);
     }
@@ -739,15 +742,10 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
         if (steps === 0 || steps > this.historyBoards.length) return;
 
         for (let i = 0; i < steps; i++) {
-            const poppedCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
             if (this.historyBoards.length > 0) {
-                const poppedBoard = this.historyBoards.pop();
-                const poppedHand = this.historyHandNumAts.length > 0 ? this.historyHandNumAts.pop() : null;
-                const poppedDrift = this.historyDriftCounts.length > 0 ? this.historyDriftCounts.pop() : 0;
-                // 只有落子（type 'move'）进过集合：虚着只推了快照没记 key，拿它去 delete 会误删上一次落子的记录。
-                // 快照对应「第 moveCoords.length 手之后」的局面（此时 moveCoords 还没 pop）→ 当时手数就是它。
-                if (poppedCoord && poppedCoord.type === 'move' && poppedHand)
-                    this.historyBoardSet.delete(driftSuperKoKey(this, poppedBoard, poppedHand, poppedDrift, this.moveCoords.length));
+                this.historyBoards.pop();
+                this.historyHandNumAts.pop();
+                this.historyDriftCounts.pop();
             }
             if (this.historyMarkers.length > 0) {
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
@@ -756,6 +754,7 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
             }
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             this.currentPlayer = 3 - this.currentPlayer;
         }
 
@@ -865,7 +864,7 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
         this.driftInterval = computeDriftInterval(this.boardSize);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.historyHandNumAts = [];
         this.historyDriftCounts = [];
         this.moveHistory = [];
@@ -1048,6 +1047,7 @@ class DriftWeiqiRoom extends QiTwoPlayerRoomBase {
 
                 this.moveHistory.push(slot);
                 this.moveCoords.push({ type: 'pass', player: slot });
+                this.historyBoardSet.add(driftSuperKoKey(this, finalBoard, finalHand, finalDriftCount, this.moveCoords.length), this.moveCoords.length);
                 this.board = finalBoard;
                 this.handNumAt = finalHand;
                 this.driftCount = finalDriftCount;

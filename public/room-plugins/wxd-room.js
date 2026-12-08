@@ -88,7 +88,6 @@ window.RoomPlugins["wxd"] = {
                 replayStep: 0,
                 replayTotalSteps: 0,
                 tryPlayMode: false,
-                tryPlayFromLive: false,
                 tryPlayBaseStep: 0,
                 tryPlayBoards: [],
                 tryPlayMarkers: [],
@@ -281,25 +280,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                         const v = ps.board[r][c2];
                         if (v === 0) continue;
                         const p = boardCenterOfCell(r, c2);
-                        const grad = ctx.createRadialGradient(p.x - 3, p.y - 3, stoneRadius * 0.2, p.x, p.y, stoneRadius * 1.2);
-                        if (v === 1) {
-                            grad.addColorStop(0, '#444');
-                            grad.addColorStop(0.6, '#222');
-                            grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-                        } else {
-                            grad.addColorStop(0, '#fff');
-                            grad.addColorStop(0.5, '#eee');
-                            grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-                        }
-                        ctx.save();
-                        ctx.shadowBlur = 6;
-                        ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-                        ctx.shadowOffsetY = 2;
-                        ctx.beginPath();
-                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, p.x, p.y, stoneRadius, undefined, v);
-                        ctx.fillStyle = grad;
-                        ctx.fill();
-                        ctx.restore();
+                        QiSquareWeiqiCanvas.draw.stone(ctx, p.x, p.y, stoneRadius, v);
                     }
                 }
 
@@ -378,6 +359,10 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
 
             function updateTurn() {
                 updateActionButtons();
+                if (scoreTitle) {
+                    scoreTitle.textContent = ps.gameOver && !ps.tryPlayMode
+                        ? QiWeiqiSquarePageRuntime.gameResultTitleText(ps) : '　';
+                }
                 if (ps.tryPlayMode) {
                     const stepDisplay = document.getElementById('replayStepDisplay');
                     stepDisplay.textContent = `试下 ${ps.tryPlayStep} / ${ps.tryPlayTotalSteps}`;
@@ -386,9 +371,6 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                     return;
                 }
                 if (ps.replayMode) {
-                    // 终局结果照常显示在比分区（打谱面板只写手数；导入棋谱以记录为准）
-                    if (ps.gameOver && scoreTitle)
-                        scoreTitle.textContent = QiWeiqiSquarePageRuntime.gameResultTitleText(ps);
                     if (ps.replayStep <= 0) {
                         turnDisplay.textContent = '打谱：初始局面';
                     } else {
@@ -400,8 +382,6 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 }
                 if (ps.gameOver) {
                     turnDisplay.textContent = '对局结束';
-                    // 终局结果（导入棋谱以记录为准）
-                    if (scoreTitle) scoreTitle.textContent = QiWeiqiSquarePageRuntime.gameResultTitleText(ps);
                     return;
                 }
                 const hasStarted = !!(ps.matchStarted || ps.matchStartedOnce);
@@ -429,13 +409,12 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 });
                 const tryPlayBtn = document.getElementById('tryPlayBtn');
                 if (tryPlayBtn) {
-                    tryPlayBtn.style.display = showMatchButtons ? 'none' : '';
+                    tryPlayBtn.style.display = showMatchButtons && !ps.gameOver ? 'none' : '';
                     tryPlayBtn.textContent = ps.tryPlayMode ? '试下结束' : '试下';
                 }
             }
 
-            function updateReplayUI() {
-                if (ps.tryPlayMode) return;
+            function rebuildReplayFromLive() {
                 const n = ps.BOARD_SIZE;
                 // 起始局面必须是「开局盘」（可能被编辑过），不能用空盘：
                 // 用空盘重建时，编辑过但不在 moveLog 里的棋子会被抹掉（刷新/同步后棋盘就空了）
@@ -456,24 +435,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 let curPlayer = 1;
                 let curOver = false;
                 let curWinner = null;
-                const lastBy = { black: null, white: null };
-                const center = ps.center;
-
-                function replayCanPlayerMove(slot) {
-                    const from = lastBy[slot] || center;
-                    for (let dr = -1; dr <= 1; dr++) {
-                        for (let dc = -1; dc <= 1; dc++) {
-                            if (dr === 0 && dc === 0) continue;
-                            const nr = from.row + dr;
-                            const nc = from.col + dc;
-                            if (nr < 0 || nr >= n || nc < 0 || nc >= n) continue;
-                            if (curBoard[nr][nc] !== 0) continue;
-                            if (nr === center.row && nc === center.col) continue;
-                            return true;
-                        }
-                    }
-                    return false;
-                }
+                const lastBy = { player1: null, player2: null };
 
                 for (const m of ps.moveLog) {
                     if (!m || m.type !== 'move') continue;
@@ -490,8 +452,8 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                     lastBy[slot] = { row, col };
 
                     const other = slot === 'player1' ? 'player2' : 'player1';
-                    const selfCan = replayCanPlayerMove(slot);
-                    const otherCan = replayCanPlayerMove(other);
+                    const selfCan = wxdTryPlayCanMoveFrom(curBoard, lastBy, slot);
+                    const otherCan = wxdTryPlayCanMoveFrom(curBoard, lastBy, other);
                     if (!selfCan && !otherCan) {
                         curOver = true;
                         const whiteAdj = curWhiteScore + ps.komi;
@@ -514,6 +476,15 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                     replayWinners.push(curWinner);
                 }
 
+                // 最后一手采用服务端局面，保留认输、和棋、超时和导入棋谱的结果。
+                const total = replayBoards.length - 1;
+                replayBoards[total] = ps.board.map(row => row.slice());
+                replayMarkers[total] = ps.lastMoveMarkers.map(marker => ({ ...marker }));
+                replayScores[total] = { blackScore: ps.blackScore, whiteScore: ps.whiteScore };
+                replayCurrentPlayers[total] = ps.currentPlayer;
+                replayGameOvers[total] = ps.gameOver;
+                replayWinners[total] = ps.winner;
+
                 ps.replayBoards = replayBoards;
                 ps.replayMarkers = replayMarkers;
                 ps.replayStepPlayers = replayStepPlayers;
@@ -521,21 +492,13 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 ps.replayCurrentPlayers = replayCurrentPlayers;
                 ps.replayGameOvers = replayGameOvers;
                 ps.replayWinners = replayWinners;
-                const total = replayBoards.length - 1;
+                ps.replayMode = false;
                 ps.replayTotalSteps = total;
                 ps.replayStep = total;
                 const slider = document.getElementById('replaySlider');
                 slider.max = total;
                 slider.value = total;
                 document.getElementById('replayStepDisplay').textContent = `${total} / ${total}`;
-
-                ps.board = replayBoards[total].map((row) => row.slice());
-                ps.lastMoveMarkers = (replayMarkers[total] || []).map((m) => ({ ...m }));
-                ps.blackScore = replayScores[total].blackScore;
-                ps.whiteScore = replayScores[total].whiteScore;
-                ps.currentPlayer = replayCurrentPlayers[total];
-                ps.gameOver = replayGameOvers[total];
-                ps.winner = replayWinners[total];
             }
 
             function setReplayStep(step) {
@@ -557,7 +520,9 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 ps.gameOver = !!ps.replayGameOvers[step];
                 ps.winner = ps.replayWinners[step] || null;
 
-                document.getElementById('replaySlider').value = String(step);
+                const slider = document.getElementById('replaySlider');
+                slider.max = ps.replayTotalSteps;
+                slider.value = String(step);
                 document.getElementById('replayStepDisplay').textContent = `${step} / ${ps.replayTotalSteps}`;
                 updateTurn();
                 updateScoreBoard();
@@ -591,7 +556,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             }
 
             function wxdBuildLastByFromMoveList(moves) {
-                const lastBy = { black: null, white: null };
+                const lastBy = { player1: null, player2: null };
                 for (let i = 0; i < moves.length; i++) {
                     const m = moves[i];
                     if (m && m.type === 'move') lastBy[m.player] = { row: m.row, col: m.col };
@@ -699,20 +664,20 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             }
 
             function enterTryPlay() {
-                updateReplayUI();
-                const wasReplay = ps.replayMode;
-                const base = wasReplay ? ps.replayStep : ps.replayTotalSteps;
-                ps.tryPlayFromLive = !wasReplay;
+                const base = ps.replayStep;
+                const lastBy = wxdBuildLastByFromMoveList(ps.moveLog.slice(0, base));
+                const noMoves = !wxdTryPlayCanMoveFrom(ps.board, lastBy, 'player1')
+                    && !wxdTryPlayCanMoveFrom(ps.board, lastBy, 'player2');
                 ps.tryPlayMode = true;
                 ps.tryPlayBaseStep = base;
-                if (!wasReplay) ps.replayMode = true;
-                ps.tryPlayBoards = [ps.replayBoards[base].map((r) => r.slice())];
-                ps.tryPlayMarkers = [(ps.replayMarkers[base] || []).map((m) => ({ ...m }))];
+                ps.replayMode = true;
+                ps.tryPlayBoards = [ps.board.map(row => row.slice())];
+                ps.tryPlayMarkers = [ps.lastMoveMarkers.map(marker => ({ ...marker }))];
                 ps.tryPlayStepPlayers = [ps.replayStepPlayers[base]];
-                ps.tryPlayScores = [{ ...ps.replayScores[base] }];
-                ps.tryPlayCurrentPlayers = [ps.replayCurrentPlayers[base]];
-                ps.tryPlayGameOvers = [!!ps.replayGameOvers[base]];
-                ps.tryPlayWinners = [ps.replayWinners[base]];
+                ps.tryPlayScores = [{ blackScore: ps.blackScore, whiteScore: ps.whiteScore }];
+                ps.tryPlayCurrentPlayers = [ps.currentPlayer];
+                ps.tryPlayGameOvers = [noMoves];
+                ps.tryPlayWinners = [noMoves ? ps.winner : null];
                 ps.tryPlayBranchMoves = [];
                 ps.tryPlayStep = 0;
                 ps.tryPlayTotalSteps = 0;
@@ -727,7 +692,6 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             function exitTryPlay() {
                 const base = ps.tryPlayBaseStep;
                 ps.tryPlayMode = false;
-                ps.tryPlayFromLive = false;
                 ps.tryPlayBoards = [];
                 ps.tryPlayMarkers = [];
                 ps.tryPlayStepPlayers = [];
@@ -738,7 +702,6 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 ps.tryPlayBranchMoves = [];
                 ps.tryPlayStep = 0;
                 ps.tryPlayTotalSteps = 0;
-                updateReplayUI();
                 setReplayStep(base);
             }
 
@@ -789,17 +752,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 setSlots: (s) => { ps.slots = s; },
                 getMySlot: () => ps.mySlot,
                 setMySlot: (s) => { ps.mySlot = s; },
-                getTimeControlDefaults: (boardSize) => {
-                    const n = Number.isFinite(boardSize) && boardSize > 0 ? boardSize : ps.BOARD_SIZE;
-                    const points = n * n;
-                    return {
-                        mainMinutes: Math.ceil(0.83 * points),
-                        byoyomiSeconds: Math.ceil(0.24 * Math.pow(points, 0.75)),
-                        maxTimeouts: Math.ceil(0.6 * Math.pow(points, 0.25))
-                    };
-                },
                 updateTurn,
-                updateReplayUI: () => { if (typeof updateReplayUI === 'function') updateReplayUI(); },
                 // 试下虚着/悔棋要落到具体某一步：seatOverlayOnly 短路后公共代码只能靠这里拿到步进函数
                 setTryPlayStep: setTryPlayStepWxD,
                 colorStatus});
@@ -836,9 +789,9 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
                 updateKomiText();
                 if (_seatOverlay.matchTimeCtl && state.matchTime !== undefined)
                     _seatOverlay.matchTimeCtl.applyMatchTimeFromState(state);
+                rebuildReplayFromLive();
                 updateTurn();
                 updateScoreBoard();
-                updateReplayUI();
                 updateRecordButtons();
                 updateRadioStyles();
                 drawBoard();
@@ -1103,7 +1056,7 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             updateKomiText();
             updateTurn();
             updateScoreBoard();
-            updateReplayUI();
+            rebuildReplayFromLive();
             drawBoard();
 
         /* board edit UI */

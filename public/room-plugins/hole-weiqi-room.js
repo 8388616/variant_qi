@@ -15,8 +15,7 @@ window.RoomPlugins['hole-weiqi'] = {
             "woodTexture": true,
             "editBoard": true,
             "compoundPalette": false,
-            "zoomScroll": false,
-            "holeStyle": true
+            "zoomScroll": false
         },
         "editTools": [
             {
@@ -142,7 +141,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
         const R = () => QiWeiqiSquarePageRuntime;
 
-        window.addEventListener('qiHoleAppearanceChanged', () => drawBoard());
 
         function holeTryPlaceStone(boardBefore, row, col, playerVal) {
             return R().tryPlaceStoneNLiberty(
@@ -195,57 +193,13 @@ const scoreTitle = document.getElementById('scoreTitle');
             return nums;
         }
 
-        function isHoleCell(r, c) {
-            return r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE && ps.board[r][c] === -1;
-        }
-
-        function traceGridWithoutHoles(path, isHole) {
-            const { BOARD_SIZE: size, CELL_SIZE: cell, PADDING: pad } = ps;
-            for (let row = 0; row < size; row++) {
-                const y = pad + (size - 1 - row) * cell;
-                for (let col = 0; col < size; col++) {
-                    if (isHole(row, col)) continue;
-                    const x = pad + col * cell;
-                    if (col + 1 < size && !isHole(row, col + 1)) {
-                        path.moveTo(x, y);
-                        path.lineTo(x + cell, y);
-                    }
-                    if (row + 1 < size && !isHole(row + 1, col)) {
-                        path.moveTo(x, y);
-                        path.lineTo(x, y - cell);
-                    }
-                }
-            }
-        }
-
-        function drawHoles(drawHole) {
-            const { BOARD_SIZE: size, CELL_SIZE: cell, PADDING: pad } = ps;
-            for (let row = 0; row < size; row++) {
-                for (let col = 0; col < size; col++) {
-                    if (isHoleCell(row, col)) drawHole(row, col, ctx, pad, cell, size, isHoleCell);
-                }
-            }
-        }
-
         function holeDrawBoard() {
             const C = QiSquareWeiqiCanvas;
             const d = C.draw;
             const cs = C.DEFAULT_CANVAS_SIZE;
             const { BOARD_SIZE: size, CELL_SIZE: cellSize, PADDING: pad } = ps;
-            const holeStyle = window.QiRoomPreferences?.getHoleStyle() || 'block';
-            const hasGaps = holeStyle !== 'block';
-            const previewHole = ps.editModeEnabled && ps.editTool === 'hole' && ps.isHoverValid;
-            const breaksGrid = (row, col) => isHoleCell(row, col)
-                || (previewHole && row === ps.hoverRow && col === ps.hoverCol);
-
             d.clear(ctx, cs);
-            if (holeStyle === 'hole') drawHoles(R().drawPitHole);
-            d.grid(ctx, size, pad, cellSize, cs, undefined,
-                hasGaps ? (path) => traceGridWithoutHoles(path, breaksGrid) : undefined);
-            d.starPoints(ctx, size, pad, cellSize,
-                hasGaps ? C.getStarPoints(size).filter(([row, col]) => !breaksGrid(row, col)) : undefined);
-            d.coordLabels(ctx, size, pad, cellSize);
-            if (holeStyle === 'block') drawHoles(R().drawRedBlockHole);
+            R().drawSquareHoleBoard(ctx, ps.board, size, pad, cellSize, cs, { pageState: ps });
             const stoneRadius = cellSize * 0.44;
             const markLenDefault = cellSize * 0.352;
             const lowerLastMoveMarker = ps.showMoveNumbers || ps.showEstimateActive;
@@ -278,8 +232,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 hoverCapture: !!ps.hoverCapture,
                 pageState: ps,
                 editModeEnabled: !!ps.editModeEnabled,
-                editTool: ps.editTool,
-                holeDisplayStyle: holeStyle
+                editTool: ps.editTool
             });
             if (ps.showEstimateActive && ps.cachedLiveBoard && ps.cachedTerritory) {
                 d.estimateOverlay(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, ps.cachedLiveBoard, ps.cachedTerritory);
@@ -340,6 +293,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
+            supportsHoleStyle: true,
             editTools: config.editTools,
             recordDownloadPrefix,
             minLib,

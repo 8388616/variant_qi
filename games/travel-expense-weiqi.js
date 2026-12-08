@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareTravelExpenseWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonTravelExpenseWeiqiLead, squareTravelExpenseWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
@@ -10,7 +10,7 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -124,41 +124,41 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     countGroupLiberties(board, row, col) {
-        return squareTravelExpenseWeiqiRules.countGroupLiberties(board, row, col, this.boardSize);
+        return squareWeiqiRules.countGroupLiberties(board, row, col, this.boardSize);
     }
 
     removeGroup(board, row, col, color) {
-        squareTravelExpenseWeiqiRules.removeGroup(board, row, col, color, this.boardSize);
+        squareWeiqiRules.removeGroup(board, row, col, color, this.boardSize);
     }
 
     tryPlaceStone(boardBefore, row, col, playerVal) {
-        return squareTravelExpenseWeiqiRules.tryPlaceStoneNLiberty(
+        return squareWeiqiRules.tryPlaceStoneNLiberty(
             boardBefore, row, col, playerVal, this.boardSize, (b) => this.copyBoard(b), 1
         );
     }
 
     isLibertySurroundedByOpponent(board, libertyRow, libertyCol, opponentColor) {
-        return squareTravelExpenseWeiqiRules.isLibertySurroundedByOpponent(
+        return squareWeiqiRules.isLibertySurroundedByOpponent(
             board, libertyRow, libertyCol, opponentColor, this.boardSize
         );
     }
 
     removeDeadAndDying(srcBoard) {
-        return squareTravelExpenseWeiqiRules.removeDeadAndDying(srcBoard, this.boardSize, (b) => this.copyBoard(b));
+        return squareWeiqiRules.removeDeadAndDying(srcBoard, this.boardSize, (b) => this.copyBoard(b));
     }
 
     assignTerritoryWithRange(liveBoard) {
-        return squareTravelExpenseWeiqiRules.assignTerritoryWithRange(liveBoard, this.boardSize);
+        return squareWeiqiRules.assignTerritoryWithRange(liveBoard, this.boardSize);
     }
 
     computeScore(liveBoard, territory) {
-        return squareTravelExpenseWeiqiRules.computeScore(liveBoard, territory, this.boardSize);
+        return squareWeiqiRules.computeScore(liveBoard, territory, this.boardSize);
     }
 
     /** 形势判断 / 数点：用 Benson 档（公共口径；子类要改口径就覆写这个方法） */
     computeLead() {
         const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25);
-        const { lead } = computeBensonTravelExpenseWeiqiLead(this.board, KOMI, squareTravelExpenseWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeBensonWeiqiLead(this.board, KOMI, squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -248,7 +248,7 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
         switch (msg.type)
         {
             case 'setBoardSize':
-                qiProtocol.setBoardSizeTravelExpenseWeiqiObserver(this, ws, msg, slot);
+                qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
 
             case 'move': {
@@ -371,14 +371,7 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -387,11 +380,12 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length == 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+            this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -486,7 +480,7 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -550,6 +544,11 @@ class TravelExpenseWeiqiRoom extends QiTwoPlayerRoomBase
                     return;
                 }
                 const newBoardStr = this.boardToString(newBoard);
+                if (this.historyBoardSet.has(newBoardStr)) {
+                    this.resetToEmpty();
+                    requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱回放失败：着法违反禁全同。' }));
+                    return;
+                }
                 this.historyBoards.push(this.copyBoard(newBoard));
                 this.historyBoardSet.add(newBoardStr);
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));

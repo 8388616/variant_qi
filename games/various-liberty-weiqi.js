@@ -1,6 +1,6 @@
 'use strict';
 
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 const BACKPACK_CAP = 8;
 
@@ -140,9 +140,7 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
         this.whiteBag = initialBag();
         this.currentPlayer = 1;
         this.historyStacks = [];
-        this.historyBoardSet = new Set();
-        /** 与 historyStacks 对齐：仅落子步对应禁全同哈希，虚着为 null */
-        this.koStack = [];
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
         this.moveHistory = [];
@@ -310,6 +308,8 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
         return markers.map(m => ({ row: m.row, col: m.col, color: m.color, level: m.level }));
     }
 
+    superKoOpeningKey() { return this.boardToString(this.openingBoard, copyLevelBoard(this.boardSize)); }
+
     boardToString(board, levelBoard) {
         const rows = [];
         for (let r = 0; r < this.boardSize; r++) {
@@ -399,13 +399,12 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
         for (let i = 0; i < steps; i++) {
             if (this.historyStacks.length > 0) {
                 this.historyStacks.pop();
-                const ko = this.koStack.pop();
-                if (ko) this.historyBoardSet.delete(ko);
             }
             if (this.historyMarkers.length > 0) this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else this.lastMoveMarkers = [];
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             this.currentPlayer = 3 - this.currentPlayer;
         }
 
@@ -441,7 +440,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 1;
         this.historyStacks = [];
         this.historyBoardSet.clear();
-        this.koStack = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
         this.moveHistory = [];
@@ -467,7 +465,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
         this.whiteBag = initialBag();
         this.historyStacks = [];
         this.historyBoardSet.clear();
-        this.koStack = [];
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -490,7 +487,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 1;
         this.historyStacks = [];
         this.historyBoardSet.clear();
-        this.koStack = [];
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -626,7 +622,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
                 }
 
                 this.historyBoardSet.add(newBoardStr);
-                this.koStack.push(newBoardStr);
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                 this.moveHistory.push(slot);
                 this.moveCoords.push({
@@ -655,7 +650,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
                 const n = this.moveCoords.length;
                 replenishAfterPly(bag, n);
 
-                this.koStack.push(null);
                 this.pushSnapshot();
             }
         }
@@ -780,7 +774,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
                 this.levelBoard = placed.levelBoard;
 
                 this.historyBoardSet.add(newBoardStr);
-                this.koStack.push(newBoardStr);
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                 this.moveHistory.push(slot);
                 this.moveCoords.push({
@@ -824,7 +817,6 @@ class VariousLibertyWeiqiRoom extends QiTwoPlayerRoomBase {
                 const bagPass = slot === 'player1' ? this.blackBag : this.whiteBag;
                 replenishAfterPly(bagPass, nPass);
 
-                this.koStack.push(null);
                 this.pushSnapshot();
                 this.broadcast({ type: 'broadcast', action: 'pass', ...this.getState() });
                 this._syncClockAfterTurnChange();

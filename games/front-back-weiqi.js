@@ -1,4 +1,4 @@
-const { QiTwoPlayerRoomBase, qiBoardSeatOverlay, qiMatchTimeControl, qiProtocol, squareWeiqiRules } = require('../common');
+const { WeiqiSuperkoHistory, QiTwoPlayerRoomBase, qiBoardSeatOverlay, qiMatchTimeControl, qiProtocol, squareWeiqiRules } = require('../common');
 
 class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
     constructor(room) {
@@ -85,7 +85,7 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
         this.lastMoveMarkers = [];
         this.historySnapshots = [];
         this.pushSnapshot();
-        this.positionHistorySet = new Set([this.stateToString()]);
+        this.positionHistorySet = new WeiqiSuperkoHistory(this, this.stateToString());
         this.initialPosition = [];
         for (const [side, board] of [['A', boardA], ['B', boardB]]) {
             for (let row = 0; row < this.boardSize; row++) {
@@ -127,6 +127,8 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     /** 'A' 或 'B' */
+    superkoPhaseAt(ply) { return ply % 4; }
+
     expectedBoard() {
         const m = this.nextMoveNumber % 4;
         return m === 1 || m === 2 ? 'A' : 'B';
@@ -222,45 +224,8 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
      * 对局作气仍按正反面规则（雷为气），仅形势/数点按上处理。
      */
     assignTerritoryBlockingMines(liveBoard, mines) {
-        const isMine = (r, c) => this.isMine(mines, r, c);
-        const territory = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
-        const n = this.boardSize;
-        for (let r = 0; r < n; r++) {
-            for (let c = 0; c < n; c++) {
-                if (liveBoard[r][c] !== 0) continue;
-                if (isMine(r, c)) continue;
-                const maxDist = (r <= 1 || r >= n - 2 || c <= 1 || c >= n - 2) ? 5 : 4;
-                let blackMin = Infinity, whiteMin = Infinity;
-                const dist = Array(n).fill().map(() => Array(n).fill(Infinity));
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                let front = 0;
-                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (let [dr, dc] of dirs) {
-                        const nr = cr + dr, nc = cc + dc;
-                        if (nr < 0 || nr >= n || nc < 0 || nc >= n) continue;
-                        if (isMine(nr, nc)) continue;
-                        if (dist[nr][nc] !== Infinity) continue;
-                        dist[nr][nc] = d + 1;
-                        queue.push([nr, nc]);
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+        return squareWeiqiRules.assignTerritoryWithRangeWithHoles(liveBoard, this.boardSize,
+            (r, c) => this.isMine(mines, r, c));
     }
 
     applyStoneMove(which, row, col, playerVal) {
@@ -473,15 +438,7 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
         if (this.moveCoords.length > 0) this.moveCoords.pop();
         this.gameOver = false;
         this.winner = null;
-        this.positionHistorySet = new Set();
-        for (let i = 0; i < this.historySnapshots.length; i++) {
-            const s = this.historySnapshots[i];
-            const ba = s.boardA.map(row => row.join(',')).join(';');
-            const bb = s.boardB.map(row => row.join(',')).join(';');
-            const ma = s.minesA.map(p => `${p.row},${p.col}`).sort().join('|');
-            const mb = s.minesB.map(p => `${p.row},${p.col}`).sort().join('|');
-            this.positionHistorySet.add(`${ba}#${bb}#${ma}#${mb}`);
-        }
+        this.positionHistorySet.rewind(this.moveCoords.length);
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
     }
 

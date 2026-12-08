@@ -5,6 +5,13 @@ const fs = require('fs');
 const path = require('path');
 
 const KATAGOS_ROOT = path.join(__dirname, 'katagos');
+const SITUATIONAL_SUPERKO_GAMES = new Set([
+    'weiqi', 'biliberty-weiqi', 'bridge-weiqi', 'broken-line-weiqi',
+    'cairo-pentagon-weiqi', 'directed-weiqi', 'fotte-weiqi', 'greedy-weiqi',
+    'hexagon-weiqi', 'hole-weiqi', 'rus-weiqi', 'snub-quadrangle-weiqi',
+    'symmetry-weiqi', 'torus-weiqi', 'translocation-weiqi', 'triliberty-weiqi',
+    'twisted-space-weiqi', 'weak-magnetism-weiqi', 'weight-weiqi'
+]);
 // 与 KataGo 一致：A-Z 跳过 I（单字母 0-24）；≥25 用双字母（AA=25），与 cpp tryParseLetterCoordinate 一致
 const GTP_LETTERS = 'ABCDEFGHJKLMNOPQRSTUVWXYZ';
 
@@ -374,6 +381,7 @@ class KatagoGtpSession {
         return new Promise((resolve, reject) => {
             let settled = false;
             const isRus = this.gameId === 'rus-weiqi';
+            let setKoRuleAfterStartup = false;
             try {
                 // 限制 OpenMP/BLAS 线程，避免 2 核机器上多进程互相抢核导致假死
                 const spawnEnv = {
@@ -384,13 +392,20 @@ class KatagoGtpSession {
                     NUMEXPR_NUM_THREADS: process.env.NUMEXPR_NUM_THREADS || '1'
                 };
                 const args = ['gtp', '-model', model, '-config', cfg];
+                const overrides = [];
+                if (SITUATIONAL_SUPERKO_GAMES.has(this.gameId)) {
+                    // An entire rules preset and individual rules cannot coexist in KataGo's config.
+                    setKoRuleAfterStartup = !isRus && /^\s*rules\s*=/m.test(fs.readFileSync(cfg, 'utf8'));
+                    if (!setKoRuleAfterStartup) overrides.push('koRule=SITUATIONAL');
+                }
                 // These engines validate the initial grid before GTP ready.
                 // Supply physical dimensions before spawn: a square config
                 // default would abort before the first boardsize command.
                 if (this.gameId === 'cairo-pentagon-weiqi' || this.gameId === 'hexagon-weiqi') {
                     const { boardWidth, boardHeight } = resolveBoardDimensions(this.gameId, opts);
-                    args.push('-override-config', `defaultBoardXSize=${boardWidth},defaultBoardYSize=${boardHeight}`);
+                    overrides.push(`defaultBoardXSize=${boardWidth}`, `defaultBoardYSize=${boardHeight}`);
                 }
+                if (overrides.length) args.push('-override-config', overrides.join(','));
                 this.proc = spawn(exe, args, {
                     cwd: dir,
                     stdio: ['pipe', 'pipe', 'pipe'],
@@ -469,6 +484,7 @@ class KatagoGtpSession {
                         || await this.command('known_command rus-position', { timeoutMs: 30000 }) !== 'true')) {
                         throw new Error('罗斯围棋需要支持 rus-position 的新版引擎，当前 GTP name: ' + name);
                     }
+                    if (setKoRuleAfterStartup) await this.command('kata-set-rule ko SITUATIONAL');
                 })
                 .then(() => {
                     if (!settled) {
@@ -850,6 +866,7 @@ class KatagoGtpSession {
      * @param {{ boardSize: number, komi: number, board: number[][], gameId?: string, maxTranslocationMoves?: number, weights?: number[][] }} opts
      */
     async setupGame(opts) {
+        if (this.gameId === 'sync-weiqi') return this.setupSyncGame(opts);
         // 坐标映射（六角围棋这类「引擎网格 ≠ 站点网格」的棋盘）：由棋种提供，见 games/non-rectangular-weiqi.js
         this.coordOf = (opts && typeof opts.coordOf === 'function') ? opts.coordOf : null;
         this.coordInverse = (opts && typeof opts.coordInverse === 'function') ? opts.coordInverse : null;
@@ -1145,6 +1162,7 @@ class KatagoGtpSession {
      * 避免电脑第一手 genmove 才触发。
      */
     async primeNn() {
+        if (this.gameId === 'sync-weiqi') return; // 此引擎没有 kata-raw-nn。
         const size = this.boardWidth != null
             ? this.boardWidth + 'x' + this.boardHeight
             : this.boardSize;
@@ -1165,6 +1183,82 @@ class KatagoGtpSession {
         const e = this.coordOf ? this.coordOf(row, col) : { row, col };
         if (!e) return null;
         return toGtpVertex(e.row, e.col, boardWidth, boardHeight);
+    }
+
+    async setupSyncGame({ boardSize, komi, initialBoard, syncRounds, board }) {
+        if (this.boardWidth !== boardSize || this.boardHeight !== boardSize) {
+            await this.command('boardsize ' + boardSize);
+            this.boardSize = this.boardWidth = this.boardHeight = boardSize;
+        }
+        const supported = await this.command('known_command sync_choose');
+        if (supported.trim() !== 'true') throw new Error('需使用支持 sync_choose 的同步围棋引擎。');
+        await this.command('clear_board');
+        await this.command('komi ' + komi);
+        const cells = [];
+        initialBoard.forEach((row, r) => row.forEach((value, c) => {
+            if (value) cells.push(value === -1 ? '-1' : value === 1 ? 'B' : 'W', this.syncVertex({row: r, col: c}));
+        }));
+        if (cells.length) await this.command('set_position ' + cells.join(' '));
+        this.syncRoundCount = 0;
+        for (const round of syncRounds) await this.playSyncRound(round);
+        await this.verifySyncBoard(board);
+    }
+
+    // 同步围棋的 GTP 和 sync_board 都从底行开始，对应网站 row=0。
+    syncVertex(point) {
+        if (!point) return 'pass';
+        const vertex = toGtpVertex(this.boardHeight - 1 - point.row, point.col, this.boardWidth, this.boardHeight);
+        if (!vertex) throw new Error('无效的同步围棋坐标');
+        return vertex;
+    }
+
+    async playSyncRound(round) {
+        const black = this.syncVertex(round.black);
+        const white = this.syncVertex(round.white);
+        const raw = await this.command('sync_play ' + black + ' ' + white);
+        if (raw.trim() !== (round.applied ? '1' : '0'))
+            throw new Error('同步围棋引擎的回合判定与服务端不一致。');
+        this.syncRoundCount++;
+    }
+
+    async verifySyncBoard(board) {
+        const expected = board.map(row => row.map(value => value === -1 ? 'x' : value).join('')).join('/');
+        const raw = await this.command('sync_board');
+        if (raw.trim() !== expected) throw new Error('同步围棋引擎棋盘与服务端不一致。');
+    }
+
+    async chooseSyncMove(slot, { confirmPass, isCurrent }) {
+        const color = slotToGtpColor(slot);
+        const raw = await this.command('sync_choose ' + color, { timeoutMs: GENMOVE_TIMEOUT_MS });
+        if (!isCurrent()) return null;
+        if (/^pass$/i.test(raw.trim()) && confirmPass) {
+            return this.querySyncMoveAtZeroTemperature(slot, isCurrent);
+        }
+        return this.parseSyncMove(raw);
+    }
+
+    async querySyncMoveAtZeroTemperature(slot, isCurrent) {
+        await this.restorePendingTemperatures(isCurrent);
+        if (!isCurrent()) return null;
+        const name = 'chosenMoveTemperature';
+        const saved = Number(await this.command('kata-get-param ' + name));
+        if (!isCurrent()) return null;
+        if (!Number.isFinite(saved) || saved < 0 || saved > 10) throw new Error('KataGo 温度参数无效');
+        this._pendingTemperatureRestore = [saved];
+        try {
+            await this.command('kata-set-param ' + name + ' 0');
+            if (!isCurrent()) return null;
+            const raw = await this.command('sync_choose ' + slotToGtpColor(slot), { timeoutMs: GENMOVE_TIMEOUT_MS });
+            return isCurrent() ? this.parseSyncMove(raw) : null;
+        } finally {
+            if (isCurrent()) await this.restorePendingTemperatures(isCurrent);
+        }
+    }
+
+    parseSyncMove(raw) {
+        const move = fromGtpVertex(raw, this.boardWidth, this.boardHeight);
+        if (!raw.trim() || !move || move.resign) throw new Error('同步围棋引擎返回了无效着法：' + raw);
+        return move.pass ? move : { row: this.boardHeight - 1 - move.row, col: move.col };
     }
 
     async setSymmetryAxis(axis, verify = false) {
@@ -1227,6 +1321,11 @@ class KatagoGtpSession {
     async canEndGame(slot, opts = {}) {
         const isCurrent = () => !this.dead && (!opts.isCurrent || opts.isCurrent());
         const canSearch = () => isCurrent() && (!opts.canSearch || opts.canSearch());
+        if (this.gameId === 'sync-weiqi') {
+            if (!canSearch()) return false;
+            const move = await this.querySyncMoveAtZeroTemperature(slot, isCurrent);
+            return canSearch() && move?.pass === true;
+        }
         if (!canSearch()) return false;
         await this.restorePendingTemperatures(isCurrent);
         const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
@@ -1324,6 +1423,10 @@ class KatagoGtpSession {
         if (!novice && !this._noviceTemperatureApplied) return;
         const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
         const noviceValues = [1.2, 0.9];
+        if (this.gameId === 'sync-weiqi') {
+            names.pop(); // 同步引擎只有一个温度参数。
+            noviceValues[0] = noviceValues[1];
+        }
         if (!this._configuredTemperatures) {
             const values = [];
             for (const name of names) {

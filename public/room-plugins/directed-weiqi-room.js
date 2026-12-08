@@ -1,12 +1,17 @@
 window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['directed-weiqi'] = (() => {
+    const GAME_ID = 'directed-weiqi';
+    const FULLY_DIRECTED_ID = 'fully-directed-weiqi';
+    const SUB_GAME_NAMES = new Map([[GAME_ID, '有向围棋'], [FULLY_DIRECTED_ID, '完全有向围棋']]);
+    const FULL_RULES = "基本规则同围棋。<br /><br />棋盘上随机出现断线和带箭头的单向线，气不能从逆箭头方向取得。<br /><br /><strong>设计者：@east</strong>。<br /><br />";
     const edgeEditTools = [
         { value: 'cycleEdge', label: '切换方向', icon: false },
         { value: 'clearArrow', label: '无箭头', icon: false },
         { value: 'arrowLeft', label: '左箭头', direction: [0, -1] },
         { value: 'arrowRight', label: '右箭头', direction: [0, 1] },
         { value: 'arrowUp', label: '上箭头', direction: [1, 0] },
-        { value: 'arrowDown', label: '下箭头', direction: [-1, 0] }
+        { value: 'arrowDown', label: '下箭头', direction: [-1, 0] },
+        { value: 'breakEdge', label: '断线', icon: false }
     ];
     const arrowArmLength = Math.hypot(0.058 + 0.05, 0.13) * 1.2;
     const arrowBack = arrowArmLength * Math.cos(Math.PI / 4);
@@ -31,7 +36,7 @@ window.RoomPlugins['directed-weiqi'] = (() => {
 return {
     shell: {
         "title": "有向围棋",
-        "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机出现带箭头的单向线，气不能从逆箭头方向取得。<br /><br /><strong>设计者：@east</strong>",
+        "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机出现带箭头的单向线，气不能从逆箭头方向取得。<br /><br /><strong>设计者：@east</strong>。<br /><br />",
         "defaultKomiText": "黑贴白3点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
@@ -82,7 +87,6 @@ return {
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
         var config = ctx.config || {};
-        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "有向围棋";
         var minLib = config.minLib != null ? config.minLib : 1;
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
@@ -90,36 +94,49 @@ return {
         // Keep these rules in sync with games/directed-weiqi.js.
         const DIRECTIONS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
-        function createTopology(size, directedEdges, scoringOps) {
+        function createTopology(size, directedEdges, scoringOps, brokenEdges = []) {
             const pointCount = size * size;
             const points = Array.from({ length: pointCount }, (_, i) => [Math.floor(i / size), i % size]);
             const valid = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < size && c >= 0 && c < size;
             const point = (r, c) => r * size + c;
             const key = (from, to) => from * pointCount + to;
             const arrows = new Set();
-            if (!Array.isArray(directedEdges)) throw new Error('棋谱中的单向线必须是数组。');
-            const edges = directedEdges.map(edge => {
-                if (!Array.isArray(edge) || edge.length !== 4) throw new Error('棋谱中的单向线坐标无效。');
-                const [r1, c1, r2, c2] = edge;
-                if (!valid(r1, c1) || !valid(r2, c2) || Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1)
-                    throw new Error('单向线必须连接棋盘上上下左右相邻的两个点。');
-                const from = point(r1, c1), to = point(r2, c2);
-                if (arrows.has(key(from, to)) || arrows.has(key(to, from))) throw new Error('棋谱中有重复的单向线。');
-                arrows.add(key(from, to));
-                return edge.slice();
+            const cuts = new Set();
+            const occupiedEdges = new Set();
+            function parseEdges(list, label, add) {
+                if (!Array.isArray(list)) throw new Error(`棋谱中的${label}必须是数组。`);
+                return list.map(edge => {
+                    if (!Array.isArray(edge) || edge.length !== 4) throw new Error(`棋谱中的${label}坐标无效。`);
+                    const [r1, c1, r2, c2] = edge;
+                    if (!valid(r1, c1) || !valid(r2, c2) || Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1)
+                        throw new Error(`${label}必须连接棋盘上上下左右相邻的两个点。`);
+                    const from = point(r1, c1), to = point(r2, c2);
+                    const edgeKey = key(Math.min(from, to), Math.max(from, to));
+                    if (occupiedEdges.has(edgeKey)) throw new Error('同一条边不能重复设置。');
+                    occupiedEdges.add(edgeKey);
+                    add(from, to);
+                    return edge.slice();
+                });
+            }
+            const edges = parseEdges(directedEdges, '单向线', (from, to) => arrows.add(key(from, to)));
+            const cutEdges = parseEdges(brokenEdges, '断线', (from, to) => {
+                cuts.add(key(from, to));
+                cuts.add(key(to, from));
             });
+            const isCut = (r1, c1, r2, c2) => cuts.has(key(point(r1, c1), point(r2, c2)));
 
             const adjacent = points.map(([r, c]) => DIRECTIONS
                 .map(([dr, dc]) => [r + dr, c + dc])
-                .filter(([nr, nc]) => valid(nr, nc))
+                .filter(([nr, nc]) => valid(nr, nc) && !isCut(r, c, nr, nc))
                 .map(([nr, nc]) => point(nr, nc)));
             const supplies = (from, to) => !arrows.has(key(to, from));
             const incoming = adjacent.map((neighbors, to) => neighbors.filter(from => supplies(from, to)));
             const outgoing = adjacent.map((neighbors, from) => neighbors.filter(to => supplies(from, to)));
             const ordinary = adjacent.map((neighbors, from) =>
                 neighbors.filter(to => supplies(from, to) && supplies(to, from)));
-            const physical = adjacent.map(neighbors => neighbors.map(i => points[i]));
-            const ops = scoringOps(size, size, (r, c) => physical[point(r, c)], valid);
+            // 棋盘箭头指向供气端，所以沿可见箭头走，要用气流的反向邻接。
+            const arrowNeighbors = incoming.map(neighbors => neighbors.map(i => points[i]));
+            const ops = scoringOps(size, size, (r, c) => arrowNeighbors[point(r, c)], valid);
 
             // 逆着气的传递方向走，找出直接和间接供应这颗棋子的空点。
             function liberties(stones, start, limit = Infinity) {
@@ -289,6 +306,8 @@ return {
 
             return {
                 edges,
+                cutEdges,
+                isCut,
                 gridEdgeDirection(r1, c1, r2, c2) {
                     const a = point(r1, c1), b = point(r2, c2);
                     // 格线上显示的箭头与存储的供气方向相反。
@@ -304,6 +323,7 @@ return {
 
 // ======================== 配置 ========================
         const ps = {
+            subGameId: GAME_ID,
             BOARD_SIZE: 19,
             KOMI: 3,
             PADDING: 0,
@@ -481,38 +501,73 @@ const BOARD_MARK_CHAR_LIST = (() => {
         const scoringOps = QiWeiqiSquarePageRuntime.gridGraphWeiqiScoringOps;
         let topology = createTopology(ps.BOARD_SIZE, [], scoringOps);
         let topologyKey = '';
-        function arrowIndex(edges, [r1, c1, r2, c2]) {
+        function edgeIndex(edges, [r1, c1, r2, c2]) {
             return edges.findIndex(([a, b, c, d]) => (a === r1 && b === c1 && c === r2 && d === c2)
                 || (a === r2 && b === c2 && c === r1 && d === c1));
         }
 
-        // undefined 表示无需改动，null 表示移除已有箭头。
-        function targetArrow(tool, edge, current) {
+        function packEdges(arrows, cuts) {
+            return [...arrows, ...cuts.map(edge => [...edge, 'cut'])];
+        }
+
+        function syncTopology(size, arrows, cuts) {
+            const key = size + ':' + JSON.stringify([arrows, cuts]);
+            if (key === topologyKey) return;
+            topology = createTopology(size, arrows, scoringOps, cuts);
+            topologyKey = key;
+        }
+
+        // undefined 表示无需改动，null 表示恢复普通线。
+        function targetEdge(tool, edge, current) {
+            const cut = current?.[4] === 'cut';
+            if (tool === 'breakEdge') {
+                if (ps.subGameId !== FULLY_DIRECTED_ID || cut) return;
+                return [...edge, 'cut'];
+            }
             const [r1, c1, r2, c2] = edge;
             // 边命中结果按行/列升序，棋盘箭头显示方向与记录的供气方向相反。
             if (tool === 'cycleEdge') {
-                if (!current) return [r2, c2, r1, c1];
+                if (!current || cut) return [r2, c2, r1, c1];
                 return current[0] === r1 && current[1] === c1 ? null : edge;
             }
             if (tool === 'clearArrow') return current ? null : undefined;
-            const [dr, dc] = edgeEditTools.find(item => item.value === tool).direction;
+            const direction = edgeEditTools.find(item => item.value === tool)?.direction;
+            if (!direction) return;
+            const [dr, dc] = direction;
             if (dr ? r1 === r2 : c1 === c2) return;
             const arrow = dr > 0 || dc > 0 ? [r2, c2, r1, c1] : edge;
-            if (current?.[0] === arrow[0] && current[1] === arrow[1]) return;
+            if (!cut && current?.[0] === arrow[0] && current[1] === arrow[1]) return;
             return arrow;
         }
 
-        function traceDirectedGrid(path) {
+        function editPreview() {
+            const edge = ps.editModeEnabled ? ps.hoverEditEdge : null;
+            if (!edge) return null;
+            const existing = topology.edges[edgeIndex(topology.edges, edge)];
+            const current = topology.isCut(...edge) ? [...edge, 'cut'] : existing;
+            const target = targetEdge(ps.editTool, edge, current);
+            return target === undefined ? null : { edge, existing, current, target };
+        }
+
+        function traceGridEdge(path, edge, direction) {
+            const [r1, c1, r2, c2] = edge;
             const { BOARD_SIZE: size, PADDING: padding, CELL_SIZE: cell } = ps;
             const point = (r, c) => ({ x: padding + c * cell, y: padding + (size - 1 - r) * cell });
+            const a = point(r1, c1), b = point(r2, c2);
+            const from = direction < 0 ? b : a;
+            const to = direction < 0 ? a : b;
+            const end = direction ? arrowTip(from, to) : to;
+            path.moveTo(from.x, from.y);
+            path.lineTo(end.x, end.y);
+        }
+
+        function traceDirectedGrid(path, hiddenEdge) {
+            const size = ps.BOARD_SIZE;
             function traceEdge(r1, c1, r2, c2) {
-                const direction = topology.gridEdgeDirection(r1, c1, r2, c2);
-                const a = point(r1, c1), b = point(r2, c2);
-                const from = direction < 0 ? b : a;
-                const to = direction < 0 ? a : b;
-                const end = direction ? arrowTip(from, to) : to;
-                path.moveTo(from.x, from.y);
-                path.lineTo(end.x, end.y);
+                if (topology.isCut(r1, c1, r2, c2)
+                    || (hiddenEdge?.[0] === r1 && hiddenEdge[1] === c1
+                        && hiddenEdge[2] === r2 && hiddenEdge[3] === c2)) return;
+                traceGridEdge(path, [r1, c1, r2, c2], topology.gridEdgeDirection(r1, c1, r2, c2));
             }
             for (let r = 0; r < size; r++) {
                 for (let c = 0; c < size; c++) {
@@ -529,27 +584,40 @@ const BOARD_MARK_CHAR_LIST = (() => {
             traceArrowBetween(path, from, to);
         }
 
+        function getBoardGrid() {
+            const preview = editPreview();
+            const hiddenEdge = preview?.target?.[4] === 'cut' ? preview.edge : null;
+            if (!topology.edges.length && !topology.cutEdges.length && !hiddenEdge) return;
+            return {
+                key: 'directed:' + topologyKey + ':' + (hiddenEdge?.join(',') || ''),
+                trace: path => traceDirectedGrid(path, hiddenEdge)
+            };
+        }
+
         function drawArrows() {
-            const edges = topology.edges;
-            const hovered = ps.editModeEnabled ? ps.hoverEditEdge : null;
-            const index = hovered ? arrowIndex(edges, hovered) : -1;
-            const current = edges[index];
-            const target = hovered ? targetArrow(ps.editTool, hovered, current) : undefined;
-            // 下一步移除箭头时，先将当前箭头淡化。
-            const preview = target === null ? current : target;
-            if (!edges.length && !preview) return;
+            const preview = editPreview();
+            if (!topology.edges.length && !preview) return;
             const arrows = new Path2D();
-            edges.forEach((edge, i) => {
-                if (!preview || i !== index) traceArrow(arrows, edge);
-            });
+            for (const edge of topology.edges) {
+                if (edge !== preview?.existing) traceArrow(arrows, edge);
+            }
             ctx.save();
             ctx.lineWidth = 1.5;
             ctx.lineJoin = 'round';
             ctx.strokeStyle = QiSquareWeiqiCanvas.GRID_LINE_COLOR;
             ctx.stroke(arrows);
             if (preview) {
+                const { edge, existing, current, target } = preview;
                 const path = new Path2D();
-                traceArrow(path, preview);
+                const cutting = target?.[4] === 'cut';
+                const reconnecting = current?.[4] === 'cut';
+                const arrow = cutting || target === null ? existing : target;
+                if (cutting || reconnecting) {
+                    const direction = cutting ? topology.gridEdgeDirection(...edge)
+                        : arrow ? (arrow[0] === edge[0] && arrow[1] === edge[1] ? -1 : 1) : 0;
+                    traceGridEdge(path, edge, direction);
+                }
+                if (arrow) traceArrow(path, arrow);
                 ctx.globalAlpha = 0.45;
                 ctx.stroke(path);
             }
@@ -560,23 +628,28 @@ const BOARD_MARK_CHAR_LIST = (() => {
             enableEditBoard: true,
             enforceTryPlaySuperko: true,
             editEdges: {
-                field: 'directedEdges',
+                field: 'topologyEdits',
                 tools: edgeEditTools.map(tool => tool.value),
-                read: () => topology.edges,
+                read: () => packEdges(topology.edges, topology.cutEdges),
+                readState: state => Array.isArray(state.directedEdges)
+                    ? packEdges(state.directedEdges, state.brokenEdges || []) : undefined,
                 write(edges) {
-                    topology = createTopology(ps.BOARD_SIZE, edges, scoringOps);
-                    topologyKey = ps.BOARD_SIZE + ':' + JSON.stringify(edges);
+                    const arrows = [], cuts = [];
+                    for (const edge of edges) {
+                        if (edge[4] === 'cut') cuts.push(edge.slice(0, 4));
+                        else arrows.push(edge);
+                    }
+                    syncTopology(ps.BOARD_SIZE, arrows, cuts);
                 },
                 change(tool, edge, edges) {
-                    const index = arrowIndex(edges, edge);
-                    const arrow = targetArrow(tool, edge, edges[index]);
-                    if (arrow === undefined) return null;
-                    if (index < 0) return [...edges, arrow];
-                    if (arrow) return edges.map((existing, i) => i === index ? arrow : existing);
+                    const index = edgeIndex(edges, edge);
+                    const target = targetEdge(tool, edge, edges[index]);
+                    if (target === undefined) return null;
+                    if (index < 0) return [...edges, target];
+                    if (target) return edges.map((existing, i) => i === index ? target : existing);
                     return edges.filter((_, i) => i !== index);
                 }
             },
-            recordDownloadPrefix,
             minLib,
             maxWeakLiberties: 2,
             tryPlaceStone: (...args) => topology.tryPlaceStone(...args),
@@ -587,9 +660,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             roomId,
             roomPassword,
             isMouseDevice,
-            getBoardGrid: () => topology.edges.length
-                ? { key: 'directed:' + topologyKey, trace: traceDirectedGrid }
-                : undefined,
+            getBoardGrid,
             afterDrawBoard() {
                 drawArrows();
                 syncScrollbarsFromView();
@@ -602,7 +673,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             updateTurn,
             showEstimate,
             clearEstimate,
-            downloadRecord,
             showScoreConfirm,
             hideScoreConfirm,
             enterReplayMode,
@@ -675,7 +745,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord,
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, SUB_GAME_NAMES.get(ps.subGameId)),
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -712,15 +782,46 @@ const BOARD_MARK_CHAR_LIST = (() => {
             drawBoardCore();
         }
 
+        const subGameSelect = document.getElementById('subGameSelect');
+
+        function syncSubGameControls() {
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher?.syncSettingsSelect(subGameSelect);
+            }
+            const fullyDirected = ps.subGameId === FULLY_DIRECTED_ID;
+            const rulesTitle = document.getElementById('rulesTitle');
+            const rulesBody = document.getElementById('rulesBody');
+            if (rulesTitle) rulesTitle.textContent = SUB_GAME_NAMES.get(ps.subGameId);
+            if (rulesBody) rulesBody.innerHTML = fullyDirected
+                ? FULL_RULES : config.rulesHtml || window.RoomPlugins[GAME_ID].shell.rulesHtml;
+            const toolSelect = document.getElementById('editToolSelect');
+            const cutOption = toolSelect && Array.from(toolSelect.options).find(option => option.value === 'breakEdge');
+            if (cutOption) {
+                cutOption.hidden = !fullyDirected;
+                if (!fullyDirected && toolSelect.value === 'breakEdge') {
+                    toolSelect.value = 'empty';
+                    toolSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+        }
+
         function handleMessage(msg) {
             const state = msg.state || msg;
+            const nextSubGame = state.subGameId;
+            if (SUB_GAME_NAMES.has(nextSubGame) && nextSubGame !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                page.clearEditModeUi();
+                ps.liveReplayBoards = [];
+                ps.userBoardMarks = Object.create(null);
+                ps.userStoneMarks = Object.create(null);
+                clearMobileMovePreview();
+                ps.subGameId = nextSubGame;
+                syncSubGameControls();
+            }
             if (Array.isArray(state.directedEdges)) {
-                const size = state.boardSize ?? ps.BOARD_SIZE;
-                const key = size + ':' + JSON.stringify(state.directedEdges);
-                if (key !== topologyKey) {
-                    topology = createTopology(size, state.directedEdges, scoringOps);
-                    topologyKey = key;
-                }
+                syncTopology(state.boardSize ?? ps.BOARD_SIZE, state.directedEdges, state.brokenEdges || []);
             }
             const mkBefore = lastMoveMarkerKey();
             weiqiHandleMessageInner(msg);
@@ -1019,6 +1120,18 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ps.waitingScoreConfirm = false;
             };
         }
+        if (subGameSelect) {
+            subGameSelect.replaceChildren(...Array.from(SUB_GAME_NAMES, ([id, name]) => new Option(name, id)));
+            subGameSelect.style.display = 'inline-block';
+            subGameSelect.addEventListener('change', () => {
+                const next = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (next !== ps.subGameId && SUB_GAME_NAMES.has(next) && ps.ws?.readyState === 1) {
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: next }));
+                }
+            });
+        }
+        syncSubGameControls();
         connectWebSocket(handleMessage);
         })();
     }

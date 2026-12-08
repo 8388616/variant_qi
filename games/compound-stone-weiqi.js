@@ -105,13 +105,13 @@ const Rules = (() => {
     function key(board, remaining) { return JSON.stringify([board,remaining.player1,remaining.player2]); }
     return {defaults:()=>clone(defaults),definitions,inventory,coords,geometryValid,apply,parseMove,spend,key,clone};
 })();
-const { qiProtocol, qiBoardSeatOverlay, qiApplyRecordKomi, normalizeQiRecordForImport, applyInitialPositionCompact } = require('../common');
+const { WeiqiSuperkoHistory, qiProtocol, qiBoardSeatOverlay, qiApplyRecordKomi, normalizeQiRecordForImport, applyInitialPositionCompact } = require('../common');
 
 class CompoundStoneWeiqiRoom extends WeiqiRoom {
     constructor(room) {
         super(room);
         this.resetInventory();
-        this.historyBoardSet.add(this.superKoSeedKey());
+        this.historyBoardSet.seed(this.superKoSeedKey());
     }
     resetInventory(pieces) {
         this.compoundStones = Rules.definitions(pieces);
@@ -179,8 +179,7 @@ class CompoundStoneWeiqiRoom extends WeiqiRoom {
         }
         this.board=this.copyBoard(this.historyBoards.at(-1)||this.openingBoard);
         this.compoundRemaining=Rules.clone(this.historyInventories.at(-1)||Rules.inventory(this.compoundStones));
-        this.historyBoardSet=new Set([Rules.key(this.openingBoard,Rules.inventory(this.compoundStones))]);
-        this.moveCoords.forEach((move,i)=>{if(move.type==='move')this.historyBoardSet.add(Rules.key(this.historyBoards[i],this.historyInventories[i]));});
+        this.historyBoardSet.rewind(this.moveCoords.length);
         this.passCounter=0;
         for(let i=this.moveCoords.length-1;i>=0 && this.moveCoords[i].type==='pass';i--)this.passCounter++;
         this.broadcast({type:'broadcast',action:'undoAccept',...this.getState()});
@@ -190,13 +189,13 @@ class CompoundStoneWeiqiRoom extends WeiqiRoom {
         this.resetInventory();
         super.resetGame();
         this.openingBoard=this.copyBoard(this.board);
-        this.historyBoardSet.add(this.superKoSeedKey());
+        this.historyBoardSet.seed(this.superKoSeedKey());
     }
     resetToEmpty() {
         this.resetInventory();
         super.resetToEmpty();
         this.openingBoard=this.copyBoard(this.board);
-        this.historyBoardSet.add(this.superKoSeedKey());
+        this.historyBoardSet.seed(this.superKoSeedKey());
     }
     exportRecord() {
         return {...super.exportRecord(),gameId:'compound-stone-weiqi',gameType:'复合子围棋',
@@ -220,7 +219,7 @@ class CompoundStoneWeiqiRoom extends WeiqiRoom {
             this.boardSize=size;this.resetToEmpty();this.resetInventory(pieces);
             applyInitialPositionCompact(this.board,size,data.initialPosition);
             this.openingBoard=this.copyBoard(this.board);
-            this.historyBoardSet=new Set([this.superKoSeedKey()]);
+            this.historyBoardSet = new WeiqiSuperkoHistory(this, this.superKoSeedKey());
             moves.forEach((move,i)=>{try{this.applyRecordedMove(move);}catch(error){throw new Error('第'+(i+1)+'手：'+error.message);}});
             const normalized=normalizeQiRecordForImport(this,data);
             if(normalized.timeControl){

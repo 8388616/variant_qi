@@ -894,20 +894,7 @@ const scoreBoard = document.getElementById('scoreBoard');
                     const cx = cellOrigin(cc) + CELL / 2;
                     const cy = cellOriginY(rr) + CELL / 2;
                     const rad = CELL * 0.38;
-                    const grd = ctx.createRadialGradient(cx - rad * 0.25, cy - rad * 0.25, rad * 0.1, cx, cy, rad);
-                    if (black) {
-                        grd.addColorStop(0, '#666');
-                        grd.addColorStop(0.55, '#111');
-                        grd.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#000', '#111'));
-                    } else {
-                        grd.addColorStop(0, '#fff');
-                        grd.addColorStop(0.55, '#e8e8e8');
-                        grd.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#bbb', '#e8e8e8'));
-                    }
-                    ctx.fillStyle = grd;
-                    ctx.beginPath();
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, cx, cy, rad, undefined, black ? 1 : 2);
-                    ctx.fill();
+                    QiSquareWeiqiCanvas.draw.stone(ctx, cx, cy, rad, black ? 1 : 2);
                 }
 
                 drawPawn(ps.blackRow, ps.blackCol, true);

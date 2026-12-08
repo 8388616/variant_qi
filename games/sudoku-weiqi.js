@@ -1,6 +1,6 @@
 'use strict';
 
-const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 /* ========== 数独求解器（精确、完备） ==========
  * 支持 N=9（宫 3×3）与 N=16（宫 4×4）。
@@ -361,8 +361,7 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         this.openingDigitBoard = emptyDigitBoard(this.boardSize);
         this.currentPlayer = 1;
         this.historyStacks = [];
-        this.historyBoardSet = new Set();
-        this.koStack = [];
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -468,6 +467,8 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         qiMatchTimeControl.setActiveSlot(this.tcClock, slot, Date.now());
         this._broadcastClock();
     }
+
+    superKoOpeningKey() { return this.boardToString(this.openingBoard, this.openingDigitBoard); }
 
     boardToString(board, digitBoard) {
         const db = digitBoard || this.digitBoard;
@@ -609,13 +610,12 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         for (let i = 0; i < steps; i++) {
             if (this.historyStacks.length > 0) {
                 this.historyStacks.pop();
-                const ko = this.koStack.pop();
-                if (ko) this.historyBoardSet.delete(ko);
             }
             if (this.historyMarkers.length > 0) this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else this.lastMoveMarkers = [];
             if (this.moveHistory.length > 0) this.moveHistory.pop();
             if (this.moveCoords.length > 0) this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             this.currentPlayer = 3 - this.currentPlayer;
         }
 
@@ -663,7 +663,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 1;
         this.historyStacks = [];
         this.historyBoardSet.clear();
-        this.koStack = [];
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -707,7 +706,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 1;
         this.historyStacks = [];
         this.historyBoardSet.clear();
-        this.koStack = [];
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -819,7 +817,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
                 this.currentPlayer = 3 - this.currentPlayer;
                 this.passCounter++;
                 this.lastMoveMarkers = [];
-                this.koStack.push(null);
                 this._maybeRefreshBags();
                 this.pushSnapshot();
                 continue;
@@ -838,7 +835,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
                 this.currentPlayer = 3 - this.currentPlayer;
                 this.passCounter = 0;
                 this.lastMoveMarkers = [];
-                this.koStack.push(null);
                 this._maybeRefreshBags();
                 this.pushSnapshot();
                 continue;
@@ -888,7 +884,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
             this.board = placed.board;
             this.digitBoard = placed.digitBoard;
             this.historyBoardSet.add(newBoardStr);
-            this.koStack.push(newBoardStr);
             this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
             this.moveHistory.push(slot);
             this.moveCoords.push({ type: 'move', player: slot, row, col, digit });
@@ -950,7 +945,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 3 - this.currentPlayer;
         this.passCounter = 0;
         this.lastMoveMarkers = [];
-        this.koStack.push(null);
         this._maybeRefreshBags();
         this.pushSnapshot();
         this.broadcast({
@@ -967,7 +961,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
         this.board = placed.board;
         this.digitBoard = placed.digitBoard;
         this.historyBoardSet.add(newBoardStr);
-        this.koStack.push(newBoardStr);
         this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
         this.moveHistory.push(slot);
         this.moveCoords.push({ type: 'move', player: slot, row, col, digit });
@@ -1066,7 +1059,6 @@ class SudokuWeiqiRoom extends QiTwoPlayerRoomBase {
                 this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
                 this.passCounter++;
                 this.lastMoveMarkers = [];
-                this.koStack.push(null);
                 this._maybeRefreshBags();
                 this.pushSnapshot();
                 this.broadcast({ type: 'broadcast', action: 'pass', ...this.getState() });

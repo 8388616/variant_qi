@@ -582,32 +582,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                         for (const cc of torusImages(c, n, s, D, ps.torusOffsetCol)) {
                             const x = lineX(cc, g);
                             const y = lineY(rr, g);
-                            ctx.save();
-                            ctx.shadowBlur = 6 * shInv;
-                            ctx.shadowColor = QiSquareWeiqiCanvas.stoneShadowColor();
-                            ctx.shadowOffsetY = 2 * shInv;
-                            const gloss = QiSquareWeiqiCanvas.stoneHighlightOffset(stoneRadius, 3 * invZ, val);
-                            const grad = ctx.createRadialGradient(x - gloss, y - gloss, stoneRadius * 0.2, x, y, stoneRadius * 1.2);
-                            if (val === 1) {
-                                grad.addColorStop(0, '#444');
-                                grad.addColorStop(0.6, '#222');
-                                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#111', '#222'));
-                            } else {
-                                grad.addColorStop(0, '#fff');
-                                grad.addColorStop(0.5, '#eee');
-                                grad.addColorStop(1, QiSquareWeiqiCanvas.stoneRimColor('#aaa', '#eee'));
-                            }
-                            ctx.beginPath();
-                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, val);
-                            ctx.fillStyle = grad;
-                            ctx.fill();
-                            ctx.restore();
-                            if (!ps.showMoveNumbers) {
-                                ctx.beginPath();
-                                ctx.arc(x - gloss, y - gloss, stoneRadius * 0.15, 0, 2 * Math.PI);
-                                ctx.fillStyle = val === 1 ? '#444' : '#fff';
-                                ctx.fill();
-                            }
+                            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val, undefined, shInv);
                         }
                     }
                 }

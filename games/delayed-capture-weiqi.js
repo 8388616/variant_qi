@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 // Keep this rule block identical to delayed-capture-weiqi-room.js.
 const delayedCaptureRules = (() => {
     const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -97,8 +97,8 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -488,6 +488,7 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
@@ -495,8 +496,6 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
             this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
-        this.historyBoardSet = new Set([this.boardToString(this.openingBoard),
-            ...this.historyBoards.map(board => this.boardToString(board))]);
         this.passCounter = 0;
         for (let i = this.moveCoords.length - 1; i >= 0 && this.moveCoords[i].type === 'pass'; i--) this.passCounter++;
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -523,7 +522,7 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -592,8 +591,8 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -635,7 +634,7 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
         this.openingBoard = this.copyBoard(this.board);
-        this.historyBoardSet = new Set([this.boardToString(this.board)]);
+        this.historyBoardSet = new WeiqiSuperkoHistory(this, this.boardToString(this.board));
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(DelayedCaptureWeiqiRoom.parseMove);

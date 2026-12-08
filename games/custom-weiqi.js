@@ -12,7 +12,7 @@
  *   任何附加物都不会因磁力移动；棋子（落子与移动）都不能停在附加物格上。
  * 客户端 public/room-plugins/custom-weiqi-room.js 内有一份等价规则实现（试下/乐观落子用）。
  */
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact } = require('../common');
 // 非方格棋盘的几何：六角/花形的顶点图与邻居表直接复用非四角围棋的生成器（同一份棋盘数据）
 const { generateHexBoardData, generateFloretPentBoardData } = require('./non-rectangular-weiqi.js');
 
@@ -1277,9 +1277,8 @@ class CustomWeiqiRules {
         return enemies.some((color) => this.isLibertySurroundedByOpponent(board, lr, lc, color));
     }
 
-    /** 归属（限定步数内更近者得，更远算公共）；洞/桥/雷/中立子都不可作为 BFS 落脚点 */
+    /** 按图上最短距离归属；洞/桥/雷/中立子都不可作为 BFS 落脚点 */
     assignTerritory(liveBoard) {
-        const territory = this.newGrid(0);
         const stepNeighbors = (row, col) => {
             const out = [];
             const seen = new Set();
@@ -1295,38 +1294,8 @@ class CustomWeiqiRules {
             }
             return out;
         };
-        for (let r = 0; r < this.rows; r++) {
-            for (let c = 0; c < this.cols; c++) {
-                if (liveBoard[r][c] !== 0) continue;
-                const maxDist = (r <= 1 || r >= this.rows - 2 || c <= 1 || c >= this.cols - 2) ? 5 : 4;
-                let blackMin = Infinity;
-                let whiteMin = Infinity;
-                const dist = this.newGrid(Infinity);
-                dist[r][c] = 0;
-                const queue = [[r, c]];
-                let front = 0;
-                while (front < queue.length) {
-                    const [cr, cc] = queue[front++];
-                    const d = dist[cr][cc];
-                    if (d > maxDist) continue;
-                    if (liveBoard[cr][cc] === 1 && d < blackMin) blackMin = d;
-                    if (liveBoard[cr][cc] === 2 && d < whiteMin) whiteMin = d;
-                    for (const [nr, nc] of stepNeighbors(cr, cc)) {
-                        if (dist[nr][nc] !== Infinity) continue;
-                        dist[nr][nc] = d + 1;
-                        queue.push([nr, nc]);
-                    }
-                }
-                if (blackMin <= maxDist && whiteMin <= maxDist) {
-                    if (blackMin < whiteMin) territory[r][c] = 1;
-                    else if (whiteMin < blackMin) territory[r][c] = 2;
-                    else territory[r][c] = 3;
-                } else if (blackMin <= maxDist) territory[r][c] = 1;
-                else if (whiteMin <= maxDist) territory[r][c] = 2;
-                else territory[r][c] = 3;
-            }
-        }
-        return territory;
+        return gridGraphWeiqiRules.assignTerritoryWithRange(liveBoard, this.rows, this.cols,
+            stepNeighbors, (r, c) => this.inBounds(r, c));
     }
 
     computeScore(liveBoard, territory) {
@@ -1454,8 +1423,8 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -2076,14 +2045,7 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move', 'mineHit'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -2092,6 +2054,7 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             if (this.config.symmetry) {
                 this.symmetryAxis = this.historySymmetryAxis.length
                     ? this.historySymmetryAxis.pop()
@@ -2130,7 +2093,7 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -2170,7 +2133,7 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this._resetSymmetryAxis();
         this.broadcast({ type: 'customRulesChanged', ...this.getState() });
         this._broadcastShapeGeometry();
@@ -2272,8 +2235,8 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
+        this.historyBoardSet.seed(this.boardToString(this.board));
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -2390,7 +2353,7 @@ class CustomWeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.historyBoards = [];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.boardToString(this.board));
+        this.historyBoardSet.seed(this.boardToString(this.board));
 
         this._broadcastShapeGeometry();
         const replayError = this._replayRecordMoves(data, requesterWs);

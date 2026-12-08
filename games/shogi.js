@@ -6,7 +6,7 @@ const {
 } = require('../common');
 
 /**
- * 模拟日本将棋规则（内联）。
+ * 日本将棋规则（内联）。
  * 9×9 格内落子；红先；红王黑玉；颜色区分双方。
  * 棋子：王玉飛角金銀桂香步；升变龍馬全圭杏个。
  * 座位：black=红方(先手)，white=黑方(后手)
@@ -53,11 +53,11 @@ const R = (function () {
         b[0][0] = 'rl'; b[0][1] = 'rn'; b[0][2] = 'rs'; b[0][3] = 'rg'; b[0][4] = 'rk';
         b[0][5] = 'rg'; b[0][6] = 'rs'; b[0][7] = 'rn'; b[0][8] = 'rl';
         // 角在各自左手、飞在各自右手 → 双方对角
-        b[1][7] = 'rb'; b[1][1] = 'rr';
+        b[1][1] = 'rb'; b[1][7] = 'rr';
         for (let c = 0; c < 9; c++) b[2][c] = 'rp';
         // 黑（后手）在上
         for (let c = 0; c < 9; c++) b[6][c] = 'bp';
-        b[7][1] = 'bb'; b[7][7] = 'br';
+        b[7][7] = 'bb'; b[7][1] = 'br';
         b[8][0] = 'bl'; b[8][1] = 'bn'; b[8][2] = 'bs'; b[8][3] = 'bg'; b[8][4] = 'bk';
         b[8][5] = 'bg'; b[8][6] = 'bs'; b[8][7] = 'bn'; b[8][8] = 'bl';
         return b;
@@ -424,7 +424,7 @@ const R = (function () {
     };
 })();
 
-class SimulatedShogiRoom extends QiTwoPlayerRoomBase {
+class ShogiRoom extends QiTwoPlayerRoomBase {
     constructor(room) {
         super(room);
         this.resetToEmpty();
@@ -541,8 +541,8 @@ class SimulatedShogiRoom extends QiTwoPlayerRoomBase {
         return {
             format: 'muzei',
             version: 2,
-            gameType: '模拟日本将棋',
-            gameId: 'simulated-shogi',
+            gameType: '日本将棋',
+            gameId: 'shogi',
             boardRows: R.BOARD_H,
             boardCols: R.BOARD_W,
             moves: this.moveHistory.map((m) => {
@@ -678,8 +678,8 @@ class SimulatedShogiRoom extends QiTwoPlayerRoomBase {
     }
 
     importRecord(data, requesterWs) {
-        if (!data || data.gameId !== 'simulated-shogi') {
-            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要模拟日本将棋棋谱）。' }));
+        if (!data || data.gameId !== 'shogi') {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要日本将棋棋谱）。' }));
             return;
         }
         this.resetToEmpty();
@@ -872,7 +872,7 @@ class SimulatedShogiRoom extends QiTwoPlayerRoomBase {
 
 module.exports = {
     initRoom(room) {
-        room.gameLogic = new SimulatedShogiRoom(room);
+        room.gameLogic = new ShogiRoom(room);
         qiBoardSeatOverlay.install(room.gameLogic);
         room.maxPlayers = 2;
     },

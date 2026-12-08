@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const { qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact  } = require('../common');
+const { WeiqiSuperkoHistory, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact  } = require('../common');
 
 // ======================== 双人四色围棋 ========================
 // 两人对弈四色围棋：黑蓝方执黑(1)/蓝(4)，白红方执白(2)/红(3)。
@@ -177,7 +177,7 @@ class DuoQuadricolourRoom extends QiTwoPlayerRoomBase
         /** 行动方玩家：1=黑蓝方(black 槽) 2=白红方(white 槽)，由 turnColor 推导 */
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -216,6 +216,8 @@ class DuoQuadricolourRoom extends QiTwoPlayerRoomBase
         this.turnColor = nextColor(this.turnColor);
         this.currentPlayer = sideOfColor(this.turnColor);
     }
+
+    superkoPhaseAt(ply) { return ply % 4; }
 
     _stopClockTicker() {
         if (this._clockInterval) {
@@ -617,14 +619,7 @@ class DuoQuadricolourRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -633,6 +628,7 @@ class DuoQuadricolourRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
             if (this.actionColors.length > 0)
                 this.actionColors.pop();
         }
@@ -743,7 +739,7 @@ class DuoQuadricolourRoom extends QiTwoPlayerRoomBase
         this.actionColors = [];
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -809,6 +805,11 @@ class DuoQuadricolourRoom extends QiTwoPlayerRoomBase
                     return;
                 }
                 const newBoardStr = this.boardToString(newBoard);
+                if (this.historyBoardSet.has(newBoardStr)) {
+                    this.resetToEmpty();
+                    requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱回放失败：着法违反禁全同。' }));
+                    return;
+                }
                 this.historyBoards.push(this.copyBoard(newBoard));
                 this.historyBoardSet.add(newBoardStr);
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));

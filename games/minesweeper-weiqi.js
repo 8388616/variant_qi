@@ -1,4 +1,4 @@
-const { qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, qiBoardSeatOverlay } = require('../common');
+const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, qiBoardSeatOverlay } = require('../common');
 const MINE = -3;
 class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
 {
@@ -12,7 +12,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
         this.snapshotHolesAfterGen = null;
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -416,6 +416,8 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     /** 编辑棋盘后种「这一手局面」用的 key（同一套定义，别退回纯盘面串） */
+    superKoOpeningKey() { return this.superKoKey(this.openingBoard, false); }
+
     superKoSeedKey() { return this.superKoKey(this.board, this.holesGenerated); }
 
     /** 某个历史快照当时的「雷已生成」标志：盘上有雷 ⇒ 已生成；否则看当时的实着数（生成发生在第 2 手实着之后） */
@@ -430,12 +432,9 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
 
     replaceLastHistorySnapshot() {
         if (this.historyBoards.length === 0) return;
-        const last = this.historyBoards[this.historyBoards.length - 1];
-        // 被替换的这条是「生成雷之前」记下的（本函数只在生成那一刻调用）→ 用当时的状态删
-        this.historyBoardSet.delete(this.superKoKey(last, false));
         const next = this.copyBoard(this.board);
         this.historyBoards[this.historyBoards.length - 1] = next;
-        this.historyBoardSet.add(this.superKoKey(next, this.holesGenerated));
+        this.historyBoardSet.add(this.superKoKey(next, this.holesGenerated), this.moveCoords.length);
     }
 
     handleMessage(ws, msg) {
@@ -478,6 +477,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
                     this.historyBoards.push(this.copyBoard(this.board));
                     this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                     this.moveHistory.push(slot);
+                    this.historyBoardSet.add(this.superKoKey(this.board, this.holesGenerated));
                     this.moveCoords.push({ type: 'mineHit', player: slot, row, col });
                     this.currentPlayer = 3 - this.currentPlayer;
                     this.passCounter = 0;
@@ -697,7 +697,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
                 this.minesRevealedPublicly = false;
                 this.historyBoards = [this.copyBoard(this.board)];
                 this.historyBoardSet.clear();
-                this.historyBoardSet.add(this.superKoSeedKey());
+                this.historyBoardSet.seed(this.superKoSeedKey());
                 this.moveHistory = [];
                 this.moveCoords = [];
                 this.historyMarkers = [];
@@ -749,15 +749,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
         if (steps === 0 || steps > this.historyBoards.length) return;
 
         for (let i = 0; i < steps; i++) {
-            const poppedCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-            if (this.historyBoards.length > 0) {
-                const poppedBoard = this.historyBoards.pop();
-                // 只有落子（type 'move'）进过集合：踩雷手只推了快照没记 key，拿它去 delete 会误删上一次落子的记录
-                if (poppedCoord && poppedCoord.type === 'move') {
-                    const stoneMovesUpTo = this.moveCoords.filter((m) => m.type === 'move').length;   // 含这一手
-                    this.historyBoardSet.delete(this.superKoKey(poppedBoard, this.holesGeneratedAtSnapshot(poppedBoard, stoneMovesUpTo)));
-                }
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -766,6 +758,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
                 this.moveHistory.pop();
             if (this.moveCoords.length > 0)
                 this.moveCoords.pop();
+            this.historyBoardSet.rewind(this.moveCoords.length);
 
             this.currentPlayer = 3 - this.currentPlayer;
         }
@@ -902,7 +895,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
         this.snapshotHolesAfterGen = null;
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
+        this.historyBoardSet = new WeiqiSuperkoHistory(this);
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -1023,7 +1016,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
 
         this.historyBoards = [this.copyBoard(this.board)];
         this.historyBoardSet.clear();
-        this.historyBoardSet.add(this.superKoSeedKey());
+        this.historyBoardSet.seed(this.superKoSeedKey());
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(MinesweeperWeiqiRoom.parseMove);
@@ -1072,6 +1065,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
                 this.historyBoards.push(this.copyBoard(this.board));
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                 this.moveHistory.push(slot);
+                this.historyBoardSet.add(this.superKoSeedKey());
                 this.moveCoords.push({ type: 'mineHit', player: slot, row, col });
                 this.currentPlayer = 3 - this.currentPlayer;
                 this.passCounter = 0;
@@ -1087,7 +1081,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
                 if (this.board[row][col] === MINE) {
                     this.board[row][col] = 0;
                     this.holes = this.holes.filter(h => !(h.r === row && h.c === col));
-                    const afterStr = this.boardToString(this.board);
+                    const afterStr = this.superKoKey(this.board, this.holesGenerated);
                     this.historyBoards.push(this.copyBoard(this.board));
                     this.historyBoardSet.add(afterStr);
                     this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
@@ -1100,6 +1094,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
                     this.historyBoards.push(this.copyBoard(this.board));
                     this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                     this.moveHistory.push(slot);
+                    this.historyBoardSet.add(this.superKoSeedKey());
                     this.moveCoords.push({ type: 'mineHit', player: slot, row, col });
                     this.currentPlayer = 3 - this.currentPlayer;
                     this.passCounter = 0;

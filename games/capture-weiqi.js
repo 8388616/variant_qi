@@ -3,7 +3,7 @@
  *   规则同围棋，唯一的区别在提子：
  *     提到对方任意一子（含多子）→ 落子方立即获胜
  *     自杀多颗棋子（整块被提，除刚落下的子外还带走别的己方子）→ 对方立即获胜
- *     禁全同优先：自杀单颗子时盘面不变，这种着手被禁全同挡住（无法落子），不判负
+ *     单子自杀禁止落子，保留对局
  *   双方都没提过子时，和围棋一样走数点（双方虚着 → 申请终局 → 双方确认）
  *   本文件是围棋实现的副本，只有落子入口（playCaptureMove）与棋谱回放不同
  */
@@ -29,7 +29,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -203,7 +202,7 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
      *   提掉对方任意一子（含多子）→ 落子方立即获胜
      *   自杀多颗（己方整块被提，除刚落下的那一子外还带走别的己方子）→ 对方立即获胜
      *   没提子也没自杀 → 照常换手，双方都没提过子时就和围棋一样数点
-     * 禁全同优先：自杀单颗子不会改变盘面（落下的子随即被提），这种着手按禁全同**禁止落子**，不判负
+     * 自杀单颗子不会改变盘面，因此禁止落子，不判负
      */
     playCaptureMove(ws, msg, slot) {
         if (this.gameOver) return;
@@ -216,15 +215,12 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         const prevBoard = this.board;
         const newBoard = this.tryPlaceStone(this.board, row, col, playerVal);
         if (!newBoard) return;
-        const newBoardStr = this.boardToString(newBoard);
-        // 禁全同优先：自杀单颗子时盘面不会有任何变化（落下的子随即被提），按禁全同禁止落子，不判负
-        if (newBoardStr === this.boardToString(this.board) || this.historyBoardSet.has(newBoardStr)) {
-            ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
+        if (this.isSingleStoneSuicide(prevBoard, newBoard)) {
+            ws.send(JSON.stringify({ type: 'error', message: '不允许单子自杀。' }));
             return;
         }
         if (this._drainClockBeforeMove(slot) === false) return;
         this.historyBoards.push(this.copyBoard(newBoard));
-        this.historyBoardSet.add(newBoardStr);
         this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
         this.moveHistory.push(slot);
         this.moveCoords.push({ type: 'move', player: slot, row, col });
@@ -240,10 +236,13 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
     /**
      * 落子后的终局判定（人类着法与电脑着法共用，勿只写在 playCaptureMove 里）：
      *   提掉对方棋子 → 落子方立即胜；落下的那一子连同己方别的子一起被提（自杀多颗）→ 落子方立即负。
-     *   只提掉刚落下那一子（棋盘没变）按禁全同禁止落子、不判负 —— 人类那条路在提交前就挡下了，
-     *   电脑那条路由调用方先落子，这里只能不判终局（等于空走一手）。
+     *   单子自杀在提交落子之前禁止。
      * 返回 true 表示这一手已经结束对局（调用方不要再换手）。
      */
+    isSingleStoneSuicide(prevBoard, newBoard) {
+        return this.boardToString(prevBoard) === this.boardToString(newBoard);
+    }
+
     resolveMoveOutcome(prevBoard, newBoard, row, col, playerVal, moveSlot) {
         const enemyVal = 3 - playerVal;
         const captured = this.countStones(prevBoard, enemyVal) - this.countStones(newBoard, enemyVal);
@@ -475,14 +474,7 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
 
         for (let i = 0; i < steps; i++)
         {
-            if (this.historyBoards.length > 0) {
-                // 只有进过集合的手才该删（虚着/踩雷等手同样推了历史快照、盘面与上一手相同，
-                // 拿它的快照去 delete 会误删上一次落子的记录 → 禁全同随后失效）
-                const skPopped = this.historyBoards.pop();
-                const skCoord = this.moveCoords.length > 0 ? this.moveCoords[this.moveCoords.length - 1] : null;
-                if (skCoord && ['move'].includes(skCoord.type))
-                    this.historyBoardSet.delete(this.boardToString(skPopped));
-            }
+            if (this.historyBoards.length > 0) this.historyBoards.pop();
             if (this.historyMarkers.length > 0)
                 this.lastMoveMarkers = this.historyMarkers.pop() || [];
             else
@@ -521,7 +513,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet.clear();
         this.moveHistory = [];
         this.historyMarkers = [];
         this.lastMoveMarkers = [];
@@ -590,7 +581,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.currentPlayer = 1;
         this.historyBoards = [];
-        this.historyBoardSet = new Set();
         this.moveHistory = [];
         this.moveCoords = [];
         this.historyMarkers = [];
@@ -657,17 +647,13 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
                 }
                 const captured = enemyBefore - this.countStones(newBoard, 3 - playerVal);
                 const selfCaptured = newBoard[row][col] !== playerVal;
-                const newBoardStr = this.boardToString(newBoard);
-                // 与实战一致：自杀单颗子（盘面不变）属于禁全同，棋谱里也不该出现
-                if (selfCaptured && captured === 0
-                    && (newBoardStr === this.boardToString(this.board) || this.historyBoardSet.has(newBoardStr))) {
+                if (selfCaptured && captured === 0 && this.isSingleStoneSuicide(this.board, newBoard)) {
                     this.resetToEmpty();
-                    requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手禁全同` }));
+                    requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手单子自杀` }));
                     this.broadcast({ type: 'roomReset', ...this.getState() });
                     return;
                 }
                 this.historyBoards.push(this.copyBoard(newBoard));
-                this.historyBoardSet.add(newBoardStr);
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                 this.moveHistory.push(slot);
                 this.moveCoords.push({ type: 'move', player: slot, row, col });
