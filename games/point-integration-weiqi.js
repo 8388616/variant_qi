@@ -2,9 +2,8 @@ const crypto = require('crypto');
 
 const { WeiqiSuperkoHistory, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
 
-/** 白方初始点数 = 6.5 × 结束手数（19 路 360 手 → 2340；9 路 80 手 → 520）：
- *  等于围棋里「贴目」的位置，本棋种没有贴点，改成白棋先拿一笔（手数变了数额跟着变）。 */
-const WHITE_INITIAL_POINTS_PER_MOVE = 6.5;
+// 每手对应 3 点贴点，开局直接从黑方扣除并加给白方。
+const KOMI_PER_MOVE = 3;
 
 /** 点数文案：整数不带小数点，平分产生的 .5 保留一位（如 123.5） */
 function formatPoints(v) {
@@ -93,8 +92,8 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         this.scoreProposalData = null;
         this.moveCoords = [];
         this.recordResultText = null;
-        /** 累计点数（含白方初始点数）；对局中的每一手都把该局面的点数加进来 */
-        this.pointTotals = { player1: 0, player2: WHITE_INITIAL_POINTS_PER_MOVE * this.moveCap() };
+        /** 累计点数含开局贴点；每手再加上当时局面的点数。 */
+        this.pointTotals = this.basePointTotals();
         /** 每一手（含虚着）结算后的累计点数快照，与 historyBoards 一一对应：悔棋/导入靠它回溯 */
         this.pointTotalsHistory = [];
         /** @type {{ black: number|null, white: number|null }} */
@@ -257,9 +256,9 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         return this.pointTotalsHistory.length >= this.moveCap();
     }
 
-    /** 初始（未落子）的累计点数：白方 = 6.5 × 结束手数 */
     basePointTotals() {
-        return { player1: 0, player2: WHITE_INITIAL_POINTS_PER_MOVE * this.moveCap() };
+        const startingPoints = KOMI_PER_MOVE * this.moveCap();
+        return { player1: -startingPoints, player2: startingPoints };
     }
 
     /**
@@ -318,7 +317,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
             : this.copyBoard(this.board);
         return {
             boardSize: this.boardSize,
-            komi: 0,                       // 本棋种没有贴点（白方的 2300 点是初始点数，随 pointTotals 下发）
+            komi: KOMI_PER_MOVE,
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -584,7 +583,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: '点数积分围棋',
             gameId: 'point-integration-weiqi',
             boardSize: this.boardSize,
-            komi: 0,                       // 无贴点（白方初始点数是规则的一部分，不进棋谱）
+            komi: KOMI_PER_MOVE,
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

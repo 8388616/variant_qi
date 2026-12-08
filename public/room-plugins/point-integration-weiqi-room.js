@@ -2,10 +2,10 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['point-integration-weiqi'] = {
     shell: {
         "title": "点数积分围棋",
-        "rulesHtml": "基本规则同围棋。每手落子后按「最近的棋子」把整盘每个点归属给一方（同距平分），"
-            + "双方各自累计；下满「路数² 以内最大的偶数」手或连续两虚即终局，按累计总点数比大小。"
-            + "白方开局另有 2340 点，没有贴点。<br />",
-        "defaultKomiText": "无贴点",
+        "rulesHtml": "基本规则同围棋。<br /><br />"
+		+ "每手棋落子后进行数点，双方各自累计点数；下满「路数²内最大的偶数」手时终局，按累计点数判定胜负。<br /><br />"
+		+ "两虚提前终局时，剩馀的手数按照最终局面累计点数。<br /><br />",
+        "defaultKomiText": "黑贴白3点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -47,11 +47,15 @@ window.RoomPlugins['point-integration-weiqi'] = {
 
         (function () {
 // ======================== 配置 ========================
+        const initialBoardSize = config.defaultBoardSize ?? 19;
+        const initialKomi = 3;
+        const initialMoveCap = 2 * Math.floor(initialBoardSize ** 2 / 2);
+        const initialPoints = initialKomi * initialMoveCap;
         const ps = {
-            BOARD_SIZE: 19,
-            KOMI: 0,                 // 本棋种没有贴点（白方初始点数随 pointTotals 下发）
-            /** 双方累计点数（服务端 pointTotals，按座位下发）；首次同步前先按公式放个占位值 */
-            pointTotals: { player1: 0, player2: whiteInitialPoints(19) },
+            BOARD_SIZE: initialBoardSize,
+            KOMI: initialKomi,
+            /** 首次同步后以服务器下发的累计点数为准。 */
+            pointTotals: { player1: -initialPoints, player2: initialPoints },
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,
@@ -128,8 +132,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
         const scoreConfirmNo = document.getElementById('scoreConfirmNo');
         const boardMarkSelect = document.getElementById('boardMarkSelect');
 
-        // 本棋种没有贴点：贴点条不显示（自己藏，不动公共 room.js）
-        if (komiInfo) komiInfo.hidden = true;
         // 累计点数分两行显示：保留换行（默认 white-space 会把 \n 折成空格）；
         // 面板定高在第一次重绘时按实际行高算（见 fixScoreAreaHeight）
         if (scoreBoard) scoreBoard.style.whiteSpace = 'pre-line';
@@ -243,6 +245,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             minLib,
             maxWeakLiberties: 2,
             ...scoringHooks,
+            estimateKomi: 0, // 形势判断只显示当前局面点数，贴点已经计入累计积分。
             assignTerritoryWithRange: (liveBoard) => assignTerritoryNearestUnlimited(liveBoard, ps.BOARD_SIZE),
             gameType,
             roomId,
@@ -383,11 +386,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
         /** 点数文案：整数不带小数点，同距平分产生的 .5 保留一位 */
         function formatPointValue(v) {
             return String(Number(Number(v).toFixed(2)));
-        }
-
-        /** 白方初始点数 = 6.5 × 结束手数（与服务端同一公式：19 路 360 手 → 2340、9 路 80 手 → 520） */
-        function whiteInitialPoints(boardSize) {
-            return 6.5 * (2 * Math.floor(boardSize * boardSize / 2));
         }
 
         /**

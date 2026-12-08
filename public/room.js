@@ -5513,6 +5513,7 @@
      *   setReplayStep?: (step: number) => void,
      *   removeDeadAndDying?: (srcBoard: number[][]) => number[][],
      *   assignTerritoryWithRange?: (liveBoard: number[][]) => number[][],
+     *   estimateKomi?: number,   // 形势判断专用贴点；缺省走 ps.KOMI
      *   komiInfoText?: string | ((ps: any) => string),   // 自定义贴点条全文（含「无贴点/无禁手/无贴目」类）；缺省走 totalScorePoints
      *   totalPoints?: (ps: any) => number,               // 物理总点数接口（格点/顶点/面积点数，限时默认等用）；缺省 N²
      *   totalScorePoints?: (ps: any) => number,          // 计分总点数接口（和棋线 yyy 用；带权棋种=权重和）；缺省 = totalPoints
@@ -5973,9 +5974,11 @@
             return computeScore(liveBoard, territory);
         }
 
+        const estimateKomi = () => opts.estimateKomi ?? ps.KOMI;
+
         function computeLead() {
             const { blackTotal, whiteTotal } = computeScoreFromBoard(ps.board);
-            return blackTotal - whiteTotal - 2 * ps.KOMI;
+            return blackTotal - whiteTotal - 2 * estimateKomi();
         }
 
         function isUserBoardMarkVisibleAt(r, c) {
@@ -6215,7 +6218,7 @@
                 return;
             }
             const r = C().computeWeiqiEstimateCaches(
-                ps.board, removeDeadAndDying, assignTerritoryWithRange, computeScore, ps.KOMI
+                ps.board, removeDeadAndDying, assignTerritoryWithRange, computeScore, estimateKomi()
             );
             ps.cachedLiveBoard = r.cachedLiveBoard;
             ps.cachedTerritory = r.cachedTerritory;
