@@ -6,7 +6,7 @@ window.RoomPlugins['global-liberty-weiqi'] = {
             + "<strong>空点到一组棋子的距离</strong>：空点到这组棋的最小曼哈顿距离。<br /><br />"
             + "<strong>一组棋的气数</strong>：0.25 * 棋盘上所有空点到这组棋子的距离的倒数和<br /><br />"
             + "气数少于2的组会被提掉。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -50,7 +50,7 @@ window.RoomPlugins['global-liberty-weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

@@ -309,7 +309,7 @@ class UkrainianWeiqiRoom extends QiTwoPlayerRoomBase {
 
     /** 形势判断 / 数点：只用最近归属档（公共口径）；不判死子、不叠 Benson */
     computeLead() {
-        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, 3.25), squareWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, 3.5), squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -326,7 +326,7 @@ class UkrainianWeiqiRoom extends QiTwoPlayerRoomBase {
         return {
             boardSize: this.boardSize,
             board: this.board,
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             numberOfHands: 1 + this.historyBoards.length,
             currentPlayer: this.currentPlayer,
             lastMoveMarkers: this.lastMoveMarkers,
@@ -764,7 +764,7 @@ class UkrainianWeiqiRoom extends QiTwoPlayerRoomBase {
             gameType: '乌克兰围棋',
             gameId: 'ukrainian-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

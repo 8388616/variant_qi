@@ -90,7 +90,7 @@ function defaultCustomConfig() {
  * 棋盘形状：square 四角（默认，现有方格棋盘）、triangle 三角、snub 扭棱四角、cairo 开罗五角、
  * floret 花形五角、hexagon 六角。后五种沿用相应棋类的棋盘几何（三角取非四角围棋「六角形三角」子棋类的几何）。
  * 路数范围/默认值：四角 7～99 默认 19；三角 3～11 默认 9；扭棱四角/开罗五角/花形五角 3～9 默认 7；六角 4～11 默认 9。
- * 贴目：四角按普通围棋口径（≤8 路 4.25，其余 3.25），其余形状一律 3.25。
+ * 贴目：四角按普通围棋口径（≤8 路 4.5，其余 3.5），其余形状一律 3.5。
  * 磁性只在 square / triangle 生效；桥只在 square / triangle 生成（其它形状勾了也不生成、不提示）。
  */
 const BOARD_SHAPES = ['square', 'triangle', 'snub', 'cairo', 'floret', 'hexagon'];
@@ -1303,11 +1303,11 @@ class CustomWeiqiRules {
         return gridGraphWeiqiRules.computeScore(liveBoard, territory, this.rows, this.cols, (r, c) => this.inBounds(r, c));
     }
 
-    /** 贴目：四角按普通围棋口径（≤8 路 4.25，其余 3.25）；其它形状一律 3.25 */
+    /** 贴目：四角按普通围棋口径（≤8 路 4.5，其余 3.5）；其它形状一律 3.5 */
     komi() {
         if (this.importedKomi != null) return this.importedKomi;   // 导入棋谱采纳记录贴目
-        if (this.shape && this.shape !== 'square') return 3.25;
-        return this.boardSize <= 8 ? 4.25 : 3.25;
+        if (this.shape && this.shape !== 'square') return 3.5;
+        return this.boardSize <= 8 ? 4.5 : 3.5;
     }
 
     // ---------------- 附加物生成 ----------------

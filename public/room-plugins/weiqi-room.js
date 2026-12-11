@@ -2,8 +2,13 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['weiqi'] = {
     shell: {
         "title": "围棋",
-        "rulesHtml": "基本规则同围棋。<br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "rulesHtml": "基本规则同围棋。<br /><br />"
+			+ "<strong>禁全同</strong>：采用<strong>ssk</strong>，即禁止<strong>情景</strong>（局面+行棋方）重复出现（无法在会造成情景重复出现的点上落子）。对各种劫类没有额外的规则限制。允许虚着，且虚着不受禁全同的限制。<br /><br />"
+			+ "<strong>自杀</strong>：不限制自杀。<br /><br />"
+			+ "<strong>终局</strong>：原则上采用两虚终局。出于简化对局的考虑，允许在对数点结果有异议时继续对局。<br /><br />"
+			+ "<strong>胜负判断</strong>：采用<strong>数点法</strong>。每个点归属于最近可达的棋子所属的一方（此时称该方占领了这个点），其中最近可达指沿棋盘格线移动，可以经过最短的距离到达，相邻的点的距离为1。若有多方的最近可达棋子，则这些方平分该点。比较各方占领的点数，较多的一方获胜。<br /><br />"
+			+ "无另外说明时，本网站的变体围棋默认采用上述规则。<br /><br />",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -47,7 +52,7 @@ window.RoomPlugins['weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

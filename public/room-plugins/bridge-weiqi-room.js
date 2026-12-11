@@ -3,7 +3,7 @@ window.RoomPlugins['bridge-weiqi'] = {
     shell: {
         "title": "桥围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />开局时棋盘随机生成若干桥（数量约为总点数的8.3%）。桥上不能落子，也不会被提。<br /><br />桥会把左右和上下两侧分别连接。<br />",
-        "defaultKomiText": "黑贴白3.75点",
+        "defaultKomiText": "黑贴白4.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -46,11 +46,8 @@ window.RoomPlugins['bridge-weiqi'] = {
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
-        /** 桥围棋贴目（按路数，与服务端 komiForSizeBridge 一致）：7 路 4.75、8/9 路 4.25，其余 3.75 */
         function komiForSizeBridge(boardSize) {
-            if (boardSize === 7) return 4.75;
-            if (boardSize === 8 || boardSize === 9) return 4.25;
-            return 3.75;
+            return 4.5;
         }
 
 const ps = {

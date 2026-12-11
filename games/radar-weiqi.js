@@ -276,7 +276,7 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
 
     /** 形势判断 / 数点：只用最近归属档（公共口径）；不判死子、不叠 Benson */
     computeLead() {
-        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, 4.25), squareWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, 4.5), squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -559,7 +559,7 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
                 plainWeiqiStartHand: this.plainWeiqiStartHand,
                 moves: (this.gameOver ? this.moveCoords : this.filterMoveCoordsForSlot(slot)).map(m => ({ ...m }))
             } : null,
-            komi: qiEffectiveKomi(this, 4.25),
+            komi: qiEffectiveKomi(this, 4.5),
             slots: {
                 player1: !!this.room.getPlayerBySlot('player1'),
                 player2: !!this.room.getPlayerBySlot('player2')
@@ -1021,7 +1021,7 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
             gameType: '雷达围棋',
             gameId: 'radar-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, 4.25),
+            komi: qiEffectiveKomi(this, 4.5),
             players: { player1: null, player2: null },
             initialPosition: encodeInitialPositionCompact(this.openingBoard, this.boardSize),
             plainWeiqiStartHand: this.plainWeiqiStartHand,

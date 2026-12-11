@@ -1,11 +1,8 @@
 const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
 const BRIDGE = -2;
 
-/** 桥围棋贴目（按路数）：7 路 4.75、8/9 路 4.25，其余（含默认 19 路）3.75 */
 function komiForSizeBridge(boardSize) {
-    if (boardSize === 7) return 4.75;
-    if (boardSize === 8 || boardSize === 9) return 4.25;
-    return 3.75;
+	return 4.5;
 }
 
 class BridgeWeiqiRoom extends QiTwoPlayerRoomBase

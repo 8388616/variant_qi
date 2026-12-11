@@ -197,7 +197,7 @@ class NeighboursRoom extends QiTwoPlayerRoomBase {
         this.matchStarted = true;
         this.tcClock = qiMatchTimeControl.createClock(this.tcSettings, Date.now());
         if (this.tcClock && this.tcClock.timed) {
-            qiMatchTimeControl.setActiveSlot(this.tcClock, this.currentPlayer === BLACK_VAL ? 'player2' : 'player1', Date.now());
+            qiMatchTimeControl.setActiveSlot(this.tcClock, this.expectedSlot(), Date.now());
             this._startClockTicker();
             this._broadcastClock();
         } else {
@@ -210,14 +210,18 @@ class NeighboursRoom extends QiTwoPlayerRoomBase {
         });
         this.broadcast({ type: 'gameState', ...this.getState() });
     }
+    expectedSlot() {
+        return this.currentPlayer === BLACK_VAL ? 'player2' : 'player1';
+    }
+
     _timeAllowsPlay(slot) {
         if (this.gameOver || !this.matchStarted || this.tcNego || this.tcSettings === null) return false;
-        return slot === (this.currentPlayer === BLACK_VAL ? 'player2' : 'player1');
+        return slot === this.expectedSlot();
     }
 
     _drainClockBeforeMove(slot) {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return true;
-        if (slot !== (this.currentPlayer === BLACK_VAL ? 'player2' : 'player1')) return true;
+        if (slot !== this.expectedSlot()) return true;
         const { lostSlot } = qiMatchTimeControl.drain(this.tcClock, Date.now());
         if (lostSlot) {
             this._stopClockTicker();
@@ -232,7 +236,7 @@ class NeighboursRoom extends QiTwoPlayerRoomBase {
 
     _syncClockAfterTurnChange() {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return;
-        qiMatchTimeControl.setActiveSlot(this.tcClock, this.currentPlayer === BLACK_VAL ? 'player2' : 'player1', Date.now());
+        qiMatchTimeControl.setActiveSlot(this.tcClock, this.expectedSlot(), Date.now());
         this._broadcastClock();
     }
 
@@ -525,7 +529,7 @@ class NeighboursRoom extends QiTwoPlayerRoomBase {
                 fromRow = entry.fromRow; fromCol = entry.fromCol;
                 toRow = entry.toRow; toCol = entry.toCol;
             }
-            const expect = this.currentPlayer === BLACK_VAL ? 'player2' : 'player1';
+            const expect = this.expectedSlot();
             if (player !== expect) {
                 this.resetToInitial();
                 requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手行棋方不符。` }));

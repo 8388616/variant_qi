@@ -3,7 +3,7 @@ window.RoomPlugins['skip-adjacency-weiqi'] = {
     shell: {
         "title": "隔邻围棋",
         "rulesHtml": "基本规则同围棋，但每手棋不能下在前一手的相邻位置。：<br /><br /><strong>不邻前手</strong>：不能下在前一手的上下左右四格。<br /><br /><strong>不邻己方前手</strong>：不能下在己方前一手的上下左右四格。<br /><br /><strong>不近前手</strong>：不能下在前一手的上下左右及四个斜角。<br /><br /><strong>不近己方前手</strong>：不能下在己方前一手的上下左右及四个斜角。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -57,9 +57,9 @@ window.RoomPlugins['skip-adjacency-weiqi'] = {
         };
         function subMeta() { return SUB_META[SUB] || SUB_META[DEFAULT_SUB_GAME]; }
 
-        /** 普通围棋贴目：路数 ≤ 8 → 4.25，其余 3.25（四种子棋类相同，与后端 _komi 一致） */
+        /** 普通围棋贴目：路数 ≤ 8 → 4.5，其余 3.5（四种子棋类相同，与后端 _komi 一致） */
         function komiForSize(boardSize) {
-            return boardSize <= 8 ? 4.25 : 3.25;
+            return boardSize <= 8 ? 4.5 : 3.5;
         }
 
         const ps = {
@@ -530,21 +530,9 @@ syncState,
             }
         });
         const _baseHandleMessage = _weiqiBindings.handleMessage;
-        const updateVsComputerBtn = _weiqiBindings.updateVsComputerBtn;
         const handleMessage = (msg) => {
-            if (msg && msg.type === 'subGameChanged') {
-                // 子棋类变更广播（带完整 state）：全量同步
-                syncState(msg);
-                // 切换子棋类后「对电脑对战」可用性立即更新（服务端已按新子棋类重查 katagos/{子棋类id}/）
-                if (Object.prototype.hasOwnProperty.call(msg, 'katagoAvailable'))
-                    ps.katagoAvailable = !!msg.katagoAvailable;
-                if (Object.prototype.hasOwnProperty.call(msg, 'computerSlot'))
-                    ps.computerSlot = msg.computerSlot || null;
-                if (typeof updateVsComputerBtn === 'function') updateVsComputerBtn();
-                drawBoard();
-                return;
-            }
             _baseHandleMessage(msg);
+            if (msg && msg.type === 'subGameChanged') drawBoard();
         };
         const updateRecordButtons = _weiqiBindings.updateRecordButtons;
         const updateRadioStyles = _weiqiBindings.updateRadioStyles;

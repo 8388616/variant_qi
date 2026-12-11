@@ -59,17 +59,17 @@ window.RoomPlugins['magnetism-weiqi'] = {
                 case 8: return 2.0;
                 case 9: return 3.5;
                 case 10: return 2.25;
-                case 11: return 2.75;
+                case 11: return 3.0;
                 case 12: return 2.25;
                 default:
                     if (boardSize % 2 === 0) return 1.75;
                     return 2.25;
             }
         }
-        /** 客户端显示贴目（沿用各子棋类原口径）：弱磁性按尺寸查表；中/强磁性固定 3.25 */
+        /** 客户端显示贴目（沿用各子棋类原口径）：弱磁性按尺寸查表；中/强磁性固定 3.5 */
         function komiForMagnetism(magnetism, boardSize) {
             if (magnetism === 'weak') return magnetismKomiForSize(boardSize);
-            return 3.25;
+            return 3.5;
         }
 
         const ps = {

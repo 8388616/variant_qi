@@ -56,13 +56,7 @@ function identities(room) {
       continue;
     }
     const client = room.getPlayerBySlot(slot);
-    const user =
-      (client && client.auth && client.auth.user) ||
-      (client &&
-        client.localPlay &&
-        client.localPlay.client &&
-        client.localPlay.client.auth &&
-        client.localPlay.client.auth.user);
+    const user = client?.auth?.user || client?.localPlay?.user;
     if (client)
       out[slot] = {
         id: user ? user.id : null,
@@ -231,6 +225,10 @@ function inspect(room, event = {}) {
   const match = room._match;
   if (!match || match.data.status !== "in_progress") return;
   const data = match.data;
+  if (room.localPlay) {
+    data.is_local = true;
+    data.is_friendly = true;
+  }
   data.total_moves = Math.max(0, Number.isFinite(moves) ? moves : 0);
   let clock = logic.tcClock;
   if (clock && clock.timed) {

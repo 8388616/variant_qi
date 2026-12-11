@@ -90,7 +90,7 @@ window.RoomPlugins['delayed-capture-weiqi'] = {
     shell: {
         "title": "缓提围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />棋子没有气时先标记，下一手结束时才提掉；即使已经重新有气也提。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -143,7 +143,7 @@ window.RoomPlugins['delayed-capture-weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

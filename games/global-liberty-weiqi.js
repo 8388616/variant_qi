@@ -252,7 +252,7 @@ class GlobalLibertyWeiqiRoom extends QiTwoPlayerRoomBase
      * 所有棋子都算活棋：严格按「曼哈顿距离最近的棋子」归属（同距离平分、超过阈值算共有），不判死子、不叠 Benson。
      */
     computeLead() {
-        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25), squareWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5), squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -287,7 +287,7 @@ class GlobalLibertyWeiqiRoom extends QiTwoPlayerRoomBase
             : this.copyBoard(this.board);
         return {
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5),
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -549,7 +549,7 @@ class GlobalLibertyWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: '全气围棋',
             gameId: 'global-liberty-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

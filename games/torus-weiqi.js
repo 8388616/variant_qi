@@ -626,7 +626,7 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length == 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+            this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -693,6 +693,7 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         if (subGameId === this.subGameId) return false;
         qiProtocol.prepareRoomSettingsChange(this);
         this.subGameId = subGameId;
+        this.openingBoard = this.copyBoard(this.board);
         this.broadcast({ type: 'subGameChanged', ...this.getState() });
         return true;
     }

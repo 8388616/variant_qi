@@ -24,7 +24,7 @@ const accounts = require('./qi-accounts');
 const matchRecords = require('./qi-match-records');
 
 const RESERVED_SEAT_MESSAGE = '该座位为原账号保留，请使用原账号登入后继续对局。';
-const RESERVED_MATCH_MESSAGE = '当前对局有为原账号保留的座位，请等待原玩家回来。';
+const RESERVED_MATCH_MESSAGE = '当前对局尚未结束。';
 const RESERVED_MATCH_MUTATIONS = new Set([
     'requestNewGame', 'newGameResponse', 'resetRoom', 'importRecord', 'setCustomRules',
     'undoResponse', 'drawResponse', 'endResponse', 'scoreResponse'
@@ -340,6 +340,20 @@ class BaseGameRoom
         const owner = this.reservedSeats.get(slot);
         const id = client.auth?.user?.id;
         return owner === undefined || !this.isMatchInProgress() || (id != null && String(id) === owner);
+    }
+
+    getReservedSeatFor(client) {
+        const id = client.auth?.user?.id;
+        if (id == null || !this.hasSeatReservations()) return null;
+
+        const owner = String(id);
+        const soloSeat = this.getSoloSeat();
+        if (soloSeat) return this.reservedSeats.get(soloSeat) === owner && !this.getHumanCount() ? soloSeat : null;
+
+        for (const [slot, reservedId] of this.reservedSeats) {
+            if (reservedId === owner && !this.getPlayerBySlot(slot)) return slot;
+        }
+        return null;
     }
 
     releaseSeatReservation(slot) {
@@ -988,6 +1002,16 @@ wss.on('connection', (ws, req) => {
                 return;
             }
             if (!accounts.bindSocket(ws, auth)) return;
+            if (room.observers.has(ws)) {
+                room.purgeDeadClients();
+                const reservedSeat = room.getReservedSeatFor(ws);
+                if (reservedSeat) {
+                    if (room.getSoloMode()) localPlay.resume(room, ws);
+                    else qiProtocol.takeSeat(room.gameLogic, ws, { color: reservedSeat });
+                    room.syncSwitchState();
+                }
+            }
+            room.tryStartSharedAccountLocalPlay(ws);
             room.sendSeatAvailability(ws);
             matchRecords.refreshIdentity(room, ws);
             room.broadcast({ type: 'playerIdentities', playerIdentities: matchRecords.identities(room) });
@@ -1086,30 +1110,30 @@ wss.on('connection', (ws, req) => {
                 }
             }
             room.registerChatJoin(ws);
-            let slot = null;
-            if (!room.getSoloMode() && room.gameLogic && room.gameLogic.assignSlot)
-                slot = room.gameLogic.assignSlot(ws, msg.requestedSlot);
-            if (slot && room.setPlayerSlot(ws, slot)) {
-                const joinState = room.gameLogic.getStateForClient
-                    ? room.gameLogic.getStateForClient(ws)
-                    : (room.gameLogic.getState ? room.gameLogic.getState() : {});
+            const logic = room.gameLogic;
+            const sendJoined = (slot, state = logic.getStateForClient ? logic.getStateForClient(ws) : logic.getState?.()) => {
                 ws.send(JSON.stringify({
                     type: 'joined',
-                    role: 'player',
-                    slot,
-                    state: { ...joinState, seatAvailability: room.getSeatAvailability(ws) }
+                    role: slot ? 'player' : 'observer',
+                    ...(slot ? { slot } : {}),
+                    state: { ...state, seatAvailability: room.getSeatAvailability(ws) }
                 }));
-                room.broadcast({ type: 'slotOccupied', slot }, ws);
-            } else {
+            };
+            const reservedSeat = room.getReservedSeatFor(ws);
+            if (room.getSoloMode()) {
                 room.addObserver(ws);
-                const obsState = room.gameLogic.getStateForClient
-                    ? room.gameLogic.getStateForClient(ws)
-                    : (room.gameLogic.getState ? room.gameLogic.getState() : {});
-                ws.send(JSON.stringify({
-                    type: 'joined',
-                    role: 'observer',
-                    state: { ...obsState, seatAvailability: room.getSeatAvailability(ws) }
-                }));
+                if (!reservedSeat || !localPlay.resume(room, ws, sendJoined)) sendJoined(null);
+            } else {
+                // 局中保留座位以服务器核验的账号为准。
+                const slot = reservedSeat || (!room.hasSeatReservations() && logic.assignSlot?.(ws, msg.requestedSlot));
+                if (slot && room.setPlayerSlot(ws, slot)) {
+                    if (reservedSeat) logic.afterColorAssigned?.(ws, slot);
+                    sendJoined(slot);
+                    if (!room.tryStartSharedAccountLocalPlay(ws)) room.broadcast({ type: 'slotOccupied', slot }, ws);
+                } else {
+                    room.addObserver(ws);
+                    sendJoined(null);
+                }
             }
             // 房间有人了，取消销毁定时器
             room.clearDestroyTimer();

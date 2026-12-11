@@ -3,7 +3,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
     shell: {
         "title": "数独围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />落子必须保证数独有解，否则无效，视为虚着。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeValues": [9, 16],
         "defaultBoardSize": 9,
         "minLib": 1,
@@ -454,7 +454,7 @@ window.RoomPlugins['sudoku-weiqi'] = {
 
         const ps = {
             BOARD_SIZE: 9,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

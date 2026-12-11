@@ -274,7 +274,7 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
 
     /** 形势判断 / 数点：只用最近归属档（公共口径）；不判死子、不叠 Benson（雷存在独立标记层，不进盘面） */
     computeLead() {
-        const { lead } = computeNearestWeiqiLead(this.board, this.boardSize <= 8 ? 4.25 : 3.25, squareWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeNearestWeiqiLead(this.board, this.boardSize <= 8 ? 4.5 : 3.5, squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -364,7 +364,7 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
 
     _beginReburyFor(owners) {
         if (!owners || !owners.length || this.gameOver) return;
-        const uniq = [...new Set(owners)].filter(s => s === 'black' || s === 'white');
+        const uniq = [...new Set(owners)].filter(slot => slot === 'player1' || slot === 'player2');
         if (!uniq.length) return;
         this.phase = 'burying';
         this.isInitialBury = false;
@@ -387,6 +387,14 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
             this._broadcastClock();
         }
         this.broadcast({ type: 'broadcast', action: 'buryPhase', ...this.getState() });
+    }
+
+    expectedSlot() {
+        if (this.phase === 'burying') {
+            if (!this.buryDone.player1) return 'player1';
+            if (!this.buryDone.player2) return 'player2';
+        }
+        return this.currentPlayer === 1 ? 'player1' : 'player2';
     }
 
     _bothBuryReady() {
@@ -446,7 +454,7 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
     _afterActionComplete(actingSlot) {
         if (this.phase !== 'playing' || this.gameOver) return;
         const toRebury = [];
-        for (const owner of ['black', 'white']) {
+        for (const owner of ['player1', 'player2']) {
             if ((this.pendingRebury[owner] | 0) <= 0) continue;
             const opp = this._opponent(owner);
             if (actingSlot !== opp) continue;
@@ -499,7 +507,7 @@ class BuryMineWeiqiRoom extends WeiqiRoom {
         const playerVal = this.currentPlayer === 1 ? 1 : 2;
         const mineBefore = this.mineStateSnapshot();      // 清雷之前的雷区（悔棋要回到这里）
         this._clearMinesAt(row, col);
-        for (const owner of owners) this._noteMineCleared(owner, slot);
+        for (const owner of owners) this._noteMineCleared(owner === 'black' ? 'player1' : 'player2', slot);
 
         this.historyBoards.push(this.copyBoard(this.board));
         this.historySuperKoEntries.push({ mine: mineBefore });
@@ -881,6 +889,13 @@ module.exports = {
         room.gameLogic = new BuryMineWeiqiRoom(room);
         room.maxPlayers = 2;
         if (typeof qiBoardSeatOverlay !== 'undefined' && qiBoardSeatOverlay) qiBoardSeatOverlay.install(room.gameLogic);
+        const logic = room.gameLogic;
+        const finalize = logic._finalizeTimeControl.bind(logic);
+        logic._finalizeTimeControl = function (proposal) {
+            finalize(proposal);
+            this._beginBuryPhase({ initial: true });
+            this.broadcast({ type: 'gameState', ...this.getState() });
+        };
         if (typeof qiProtocol.installStandardEditBoard === 'function') {
             qiProtocol.installStandardEditBoard(room.gameLogic);
         }

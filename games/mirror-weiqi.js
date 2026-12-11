@@ -113,10 +113,10 @@ const mirrorRules = (() => {
 })();
 const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, computeBensonWeiqiLead, squareWeiqiScoringOps, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
 
-/** 镜子围棋贴目（按路数）：7 路 4.75，其余（含默认 19 路）4.25 */
+/** 镜子围棋贴目（按路数）：7 路 4.75，其余（含默认 19 路）4.5 */
 function komiForSizeMirror(boardSize) {
     if (boardSize === 7) return 4.75;
-    return 4.25;
+    return 4.5;
 }
 
 class MirrorWeiqiRoom extends QiTwoPlayerRoomBase

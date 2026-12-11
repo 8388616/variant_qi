@@ -351,7 +351,7 @@ if (QiTwoPlayerRoomBase) {
         this.matchStarted = true;
         this.tcClock = qiMatchTimeControl.createClock(this.tcSettings, Date.now());
         if (this.tcClock && this.tcClock.timed) {
-            const active = this.currentPlayer === 2 ? 'player1' : 'player2';
+            const active = this.expectedSlot();
             qiMatchTimeControl.setActiveSlot(this.tcClock, active, Date.now());
             this._startClockTicker();
             this._broadcastClock();
@@ -361,10 +361,14 @@ if (QiTwoPlayerRoomBase) {
         this.broadcast({ type: 'timeControlAgreed', settings: this.tcSettings, clock: this.tcClock ? qiMatchTimeControl.snapshotForClient(this.tcClock) : null });
         this.broadcast({ type: 'gameState', ...this.getState() });
     }
+    expectedSlot() {
+        return this.currentPlayer === 2 ? 'player1' : 'player2';
+    }
+
     _timeAllowsPlay(slot) {
         if (!slot || this.gameOver) return false;
         if (!this.matchStarted) return false;
-        const expected = this.currentPlayer === 2 ? 'player1' : 'player2';
+        const expected = this.expectedSlot();
         if (slot !== expected) return false;
         if (!this.tcClock || !this.tcClock.timed) return true;
         if (this.tcClock.paused) return false;
@@ -389,7 +393,7 @@ if (QiTwoPlayerRoomBase) {
 
     _syncClockAfterTurnChange() {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return;
-        const next = this.currentPlayer === 2 ? 'player1' : 'player2';
+        const next = this.expectedSlot();
         qiMatchTimeControl.setActiveSlot(this.tcClock, next, Date.now());
         this._broadcastClock();
     }
@@ -563,7 +567,7 @@ if (QiTwoPlayerRoomBase) {
             let s = raw[i];
             if (typeof s !== 'string' || !/^[BW]/i.test(s)) { damaged = true; continue; }
             const slot = s[0].toUpperCase() === 'B' ? 'player2' : 'player1';
-            const expect = this.currentPlayer === 2 ? 'player1' : 'player2';
+            const expect = this.expectedSlot();
             if (slot !== expect && !damaged) {
                 this.resetToEmpty();
                 requesterWs.send(
@@ -788,9 +792,7 @@ if (QiTwoPlayerRoomBase) {
 
     handleRequestUndo(ws, slot) {
         if (!slot || this.gameOver) return;
-        const isMyTurn =
-            (slot === 'player1' && this.currentPlayer === 2) ||
-            (slot === 'player2' && this.currentPlayer === 1);
+        const isMyTurn = slot === this.expectedSlot();
         const steps = isMyTurn ? 2 : 1;
         if (this.historySnapshots.length < steps) {
             ws.send(JSON.stringify({ type: 'error', message: '无法悔棋。' }));
@@ -809,7 +811,7 @@ if (QiTwoPlayerRoomBase) {
                     : this.emptySnapshot();
             this.restoreSnapshot(sn);
             if (this.tcClock && this.tcClock.timed && !this.gameOver) {
-                const active = this.currentPlayer === 2 ? 'player1' : 'player2';
+                const active = this.expectedSlot();
                 qiMatchTimeControl.setActiveSlot(this.tcClock, active, Date.now());
                 this._broadcastClock();
             }
@@ -838,7 +840,7 @@ if (QiTwoPlayerRoomBase) {
                         : this.emptySnapshot();
                 this.restoreSnapshot(sn);
                 if (this.tcClock && this.tcClock.timed && !this.gameOver) {
-                    const active = this.currentPlayer === 2 ? 'player1' : 'player2';
+                    const active = this.expectedSlot();
                     qiMatchTimeControl.setActiveSlot(this.tcClock, active, Date.now());
                     this._broadcastClock();
                 }

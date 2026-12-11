@@ -41,7 +41,7 @@ return {
     shell: {
         "title": "镜子围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />开局随机布置镜子，数量约为棋盘总点数的8.3%。镜子提供气，也可以落子；被棋子覆盖后永久消失。<br /><br />镜子的斜边是镜子的方向。落子时，会经过上下左右四个方向面向落子的点的镜子反射，在反射点同时落子；如果在反射途中又遇到其它镜子，则继续反射。若遇到背对的镜子，则穿过。<br /><br />若反射点已经有棋子，则不再落子；若反射点有镜子，则落子同时清除镜子。<br /><br />",
-        "defaultKomiText": "黑贴白4.25点",
+        "defaultKomiText": "黑贴白4.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 31,
         "defaultBoardSize": 19,
@@ -203,10 +203,10 @@ return {
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
-        /** 镜子围棋贴目（按路数，与服务端 komiForSizeMirror 一致）：7 路 4.75，其余（含默认 19 路）4.25 */
+        /** 镜子围棋贴目（按路数，与服务端 komiForSizeMirror 一致）：7 路 4.75，其余（含默认 19 路）4.5 */
         function komiForSizeMirror(boardSize) {
             if (boardSize === 7) return 4.75;
-            return 4.25;
+            return 4.5;
         }
 
 		const ps = {

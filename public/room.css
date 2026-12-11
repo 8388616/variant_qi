@@ -96,21 +96,9 @@ body.qi-room .color-status {
     white-space: nowrap;
 }
 
-body.qi-room .game-switch-trigger {
-    font-family: var(--qi-room-font);
-    cursor: pointer;
-    min-height: 34px;
-}
-
-body.qi-room .game-switch-trigger::after {
-    content: '▾';
-    margin-left: 10px;
-    color: var(--qi-room-accent-strong);
-}
-
 body.qi-room .game-switch-trigger:hover,
 body.qi-room .game-switch-trigger[aria-expanded="true"] {
-    background: #fff6e6;
+    background-color: #fff6e6;
     border-color: var(--qi-room-accent);
 }
 
@@ -249,6 +237,7 @@ body.qi-room .custom-rules-btn:disabled {
 }
 
 body.qi-room .board-size-select,
+body.qi-room .game-switch-trigger,
 body.qi-room .edit-tool-select {
     min-height: 34px;
     padding: 0 12px;
@@ -263,8 +252,20 @@ body.qi-room .edit-tool-select {
 }
 
 /* 路数/形状等普通下拉框用正文字体；只有编辑工具下拉框的选项是棋子字符，需要棋子字体渲染 */
-body.qi-room .board-size-select {
+body.qi-room .board-size-select,
+body.qi-room .game-switch-trigger {
     font-family: var(--qi-room-font);
+}
+
+@media (width > 700px) {
+    body.qi-room :is(.game-switch-trigger, #subGameSelect) {
+        appearance: none;
+        padding-right: 30px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23423024' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 11px center;
+        background-size: 12px;
+    }
 }
 
 body.qi-room .edit-tool-select {
@@ -3373,7 +3374,6 @@ body.qi-room .replay-perspective-label input {
         background: transparent;
     }
 
-    body.qi-room .room-top-panel #gameTitleInfo::after { display: none; }
     body.qi-room .room-top-panel #gameTitleInfo:focus-visible { outline-offset: -2px; }
 
     body.qi-room .room-top-panel #colorStatus {
@@ -3426,6 +3426,15 @@ body.qi-room .replay-perspective-label input {
     body.qi-room .room-top-panel #colorStatus[data-mobile-side="blue"] { --qi-status-stone: #1a5fa8; }
     body.qi-room .room-top-panel #colorStatus[data-mobile-side="green"] { --qi-status-stone: #1c7353; }
     body.qi-room .room-top-panel #colorStatus[data-mobile-side="white"]::before { border: 1px solid #888; }
+
+    body.qi-room .room-top-panel #colorStatus:is([data-mobile-side="sente"], [data-mobile-side="gote"])::before {
+        background: none;
+        font-size: 14px;
+        line-height: 14px;
+        text-align: center;
+    }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="sente"]::before { content: "▲"; }
+    body.qi-room .room-top-panel #colorStatus[data-mobile-side="gote"]::before { content: "△"; }
 
     body.qi-room .room-top-panel .room-mobile-label { display: none; }
     body.qi-room .room-top-panel .room-mobile-icon { display: block; flex-shrink: 0; }

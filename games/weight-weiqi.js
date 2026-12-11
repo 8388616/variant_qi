@@ -686,7 +686,7 @@ class WeightWeiqiRoom extends QiTwoPlayerRoomBase {
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length === 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+            this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards[this.historyBoards.length - 1]);
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -755,6 +755,7 @@ class WeightWeiqiRoom extends QiTwoPlayerRoomBase {
         this.subGameId = subGameId;
         this.komi = this.komiFor();
         this.weights = this.generateWeights();
+        this.openingBoard = this.copyBoard(this.board);
         this.broadcast({ type: 'subGameChanged', subGameId, weights: this.weights.map(row => row.slice()), ...this.getState() });
         return true;
     }

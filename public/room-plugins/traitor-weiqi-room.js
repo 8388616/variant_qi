@@ -3,7 +3,7 @@ window.RoomPlugins['traitor-weiqi'] = {
     shell: {
         "title": "内奸围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />双方各有若干次派遣内奸的机会。点击内奸按钮后，对手下一次落子会变成己方棋子。<br /><br />落子前无法知道自己的这一手是否是内奸。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -47,7 +47,7 @@ window.RoomPlugins['traitor-weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

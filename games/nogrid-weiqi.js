@@ -2,7 +2,7 @@ const COORD_SCALE = 1000000;
 const BOARD_SIZE_PX = 600;
 const PADDING = 25;
 const INNER_SIZE = BOARD_SIZE_PX - 2 * PADDING;
-const KOMI = 3.25;
+const KOMI = 3.5;
 const LIBERTY_ANGLE_STEP = Math.PI / 36;
 const LIBERTY_OFFSETS = [];
 for (let angle = 0; angle < 2 * Math.PI; angle += LIBERTY_ANGLE_STEP)

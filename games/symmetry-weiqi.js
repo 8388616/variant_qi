@@ -665,7 +665,7 @@ class SymmetryWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: '对称围棋',
             gameId: 'symmetry-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 4),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

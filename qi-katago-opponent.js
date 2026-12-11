@@ -94,11 +94,11 @@ function readKomi(self) {
  * 站点的贴目数值发给引擎时要 **×2**：
  * 站点里 1 点 = 1 子，而 1 子 = 2 目（站点计分本身就是 `黑点数 − 白点数 − 2×komi`，
  * 见 common.js 的 computeNearestWeiqiLead / computeBensonWeiqiLead），KataGo 的 komi 单位是**目**
- * —— 站点 2.75 点（= 2.75 子）= 5.5 目，不 ×2 的话引擎只按一半贴目判断形势。
+ * —— 站点 3.0 点（= 3.0 子）= 5.5 目，不 ×2 的话引擎只按一半贴目判断形势。
  * **不 ×2 还会让引擎直接崩**：引擎（KataGo 核心 invariants，nninputs.cpp 的
  * whiteScoreMeanSqOfScoreGridded）要求终局分数是 0.5 的整数倍，站点贴目都是 0.25 的倍数，
  * 原样下发会得到 .25/.75 的分数 → 触发 `testAssert` → Global::fatalError → quick_exit(1)
- * （2026-10-01 吃子围棋 9 路 komi 2.75 的「KataGo 已退出 code=1」就是这条）。×2 后都是半整数。
+ * （2026-10-01 吃子围棋 9 路 komi 3.0 的「KataGo 已退出 code=1」就是这条）。×2 后都是半整数。
  *
  * **这是唯一一处换算**：自己构造 setup opts 的棋种（选点围棋的 _buildSetupOpts）也必须用它，
  * 别在棋种里写死 ×2 后的数字。站点贴目从 getState().komi 读（选点围棋也是 2.25 点）。
@@ -608,7 +608,7 @@ function compoundOrientToEngine(shapeIdx, rot, flip) {
 /**
  * 引擎中途死掉（崩溃/被杀）时把**能复现的现场**打进日志：路数、贴目（站点值→引擎值）、
  * 着法表与盘面。引擎是定制版、崩溃通常是「某个局面 + 某个贴目」触发（2026-10-01 capture-weiqi
- * 的 2.75 贴目就是），没有这一份现场就只能猜。
+ * 的 3.0 贴目就是），没有这一份现场就只能猜。
  */
 function logEngineCrashPosition(self, err) {
     try {

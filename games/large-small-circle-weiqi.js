@@ -45,7 +45,7 @@ const SEAT_KIND = [KIND_BIG, KIND_BIG, KIND_SMALL, KIND_SMALL, KIND_SMALL, KIND_
 const SIZE_MIN = 4;
 const SIZE_MAX = 11;
 const DEFAULT_LANES = 9;
-const KOMI = 3.25;
+const KOMI = 3.5;
 const RECORD_GAME_ID = 'large-small-circle-weiqi';
 const RECORD_GAME_TYPE = '大小圆围棋';
 

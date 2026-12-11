@@ -21,7 +21,8 @@
         var l = document.createElement('link');
         l.rel = 'preload';
         l.as = 'script';
-        l.href = '/qi/room-plugins/' + game + '-room.js';
+        var version = game === 'non-rectangular-weiqi' ? '?v=2' : '';
+        l.href = '/qi/room-plugins/' + game + '-room.js' + version;
         document.head.appendChild(l);
     })();
     </script>
@@ -33,7 +34,7 @@
             <!-- 子棋类下拉：选项由各棋种插件自己重建（非四角围棋 / 权重围棋 / 隔邻围棋 …） -->
             <select id="subGameSelect" class="board-size-select" style="display: none;"></select>
             <select id="boardSizeSelect" class="board-size-select" style="display: none;"></select>
-            <div class="komi-info" id="komiInfo">黑贴白3.25点</div>
+            <div class="komi-info" id="komiInfo">黑贴白3.5点</div>
             <div class="side-select" id="sideSelect" hidden>
                 <label id="labelBlack"><input type="radio" name="color" value="black" id="radioBlack"> ⚫ 黑方</label>
                 <label id="labelWhite"><input type="radio" name="color" value="white" id="radioWhite"> ⚪ 白方</label>
@@ -97,6 +98,7 @@
             <label>棋子的样式 <select id="roomGeneralStoneShapeSelect" class="board-size-select">
                 <option value="round">圆形</option>
                 <option value="square">方形</option>
+                <option value="triangle">三角形</option>
                 <option value="four-lobed">四瓣形</option>
                 <option value="petal-ring">瓣环组合</option>
             </select></label>
@@ -106,6 +108,7 @@
                 <option value="">跟随通用</option>
                 <option value="round">圆形</option>
                 <option value="square">方形</option>
+                <option value="triangle">三角形</option>
                 <option value="four-lobed">四瓣形</option>
                 <option value="petal-ring">瓣环组合</option>
             </select></label>
@@ -357,7 +360,7 @@
     <script src="/qi/game-catalog.js"></script>
     <script src="/qi/room-game-switcher.js"></script>
     <script src="/qi/auth-client.js"></script>
-    <script src="/qi/room.js"></script>
+    <script src="/qi/room.js?v=2"></script>
     <script src="/qi/room-share.js"></script>
 </body>
 </html>

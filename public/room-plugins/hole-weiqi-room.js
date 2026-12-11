@@ -3,7 +3,7 @@ window.RoomPlugins['hole-weiqi'] = {
     shell: {
         "title": "洞围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />开局时在棋盘上随机洞（数量约为棋盘总点数的8.3%），洞内不能落子且不提供气。<br /><br /><br /><br /><i>老家的旧棋盘破了几个窟窿！</i><br /><br />",
-        "defaultKomiText": "黑贴白4.25点",
+        "defaultKomiText": "黑贴白4.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 31,
         "defaultBoardSize": 19,
@@ -46,10 +46,8 @@ window.RoomPlugins['hole-weiqi'] = {
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
-        /** 洞围棋贴目（按路数，与服务端 komiForSizeHole 一致）：7 路 4.75，其余（含默认 19 路）4.25 */
         function komiForSizeHole(boardSize) {
-            if (boardSize === 7) return 4.75;
-            return 4.25;
+            return 4.5;
         }
 
 		const ps = {

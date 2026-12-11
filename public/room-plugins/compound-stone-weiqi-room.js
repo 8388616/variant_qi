@@ -1,7 +1,7 @@
 window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['compound-stone-weiqi'] = {
     shell: {
-        title: '复合子围棋', recordDownloadPrefix: '复合子围棋', defaultKomiText: '黑贴白3.25点',
+        title: '复合子围棋', recordDownloadPrefix: '复合子围棋', defaultKomiText: '黑贴白3.5点',
         boardSizeMin: 7, boardSizeMax: 21, defaultBoardSize: 19, minLib: 1,
         standardWeiqiMatchTime: true, useBenson: true,
         rulesHtml: '基本规则同围棋。可以下普通单子，也可以使用背包内数量有限的复合子。<br /><br />点击复合子选中，再点一次取消；单击右键旋转、长按右键翻折，滚轮切换形状，也可使用旋转和翻折按钮。<br /><br />棋子不允许重叠或超出棋盘。<br /><br />双方连续两手虚着进入数点。',
@@ -120,7 +120,7 @@ window.RoomPlugins['compound-stone-weiqi'] = {
         const C=QiSquareWeiqiCanvas, R=QiWeiqiSquarePageRuntime;
         const copy=Rules.clone, canvas=document.getElementById('goBoard'), painter=canvas.getContext('2d');
         const mouse=window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-        const ps={BOARD_SIZE:19,KOMI:3.25,...{PADDING:C.computePaddingAndCell(19).padding,CELL_SIZE:C.computePaddingAndCell(19).cellSize},
+        const ps={BOARD_SIZE:19,KOMI:3.5,...{PADDING:C.computePaddingAndCell(19).padding,CELL_SIZE:C.computePaddingAndCell(19).cellSize},
             board:C.initBoardArray(19),currentPlayer:1,numberOfHands:1,mySlot:null,gameOver:false,winner:null,
             slots:{player1:false,player2:false},lastMoveMarkers:[],waitingScoreConfirm:false,iRejected:false,
             ws:null,isMyTurn:false,reconnectTimer:null,showEstimateActive:false,cachedLiveBoard:null,cachedTerritory:null,

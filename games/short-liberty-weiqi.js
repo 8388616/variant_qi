@@ -27,7 +27,7 @@ function komiForSizeBi(boardSize) {
     return 3.5;
 }
 
-/** 三气围棋贴目（按路数）；其余奇数路数默认 2.75 */
+/** 三气围棋贴目（按路数）；其余奇数路数默认 3.0 */
 function komiForSizeTri(boardSize) {
     switch (boardSize) {
         case 3:
@@ -46,7 +46,7 @@ function komiForSizeTri(boardSize) {
         default:
             if (boardSize % 2 == 0)
                 return 2.25;
-            return 2.75;
+            return 3.0;
     }
 }
 
@@ -238,11 +238,11 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
         return squareWeiqiRules.computeScore(liveBoard, territory, this.boardSize);
     }
 
-    /** 贴目（服务端数子口径）：二气/三气按尺寸查表（各自不同），四气固定 3.25 */
+    /** 贴目（服务端数子口径）：二气/三气按尺寸查表（各自不同），四气固定 3.5 */
     _komi() {
         if (this.importedKomi != null) return this.importedKomi;   // 导入棋谱采纳记录贴目
         if (this.liberty === 'tri') return komiForSizeTri(this.boardSize);
-        if (this.liberty === 'quad') return 3.25;
+        if (this.liberty === 'quad') return 3.5;
         return komiForSizeBi(this.boardSize);
     }
 

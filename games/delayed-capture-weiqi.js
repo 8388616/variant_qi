@@ -255,7 +255,7 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
 
     /** 形势判断 / 数点：用 Benson 档（公共口径；子类要改口径就覆写这个方法） */
     computeLead() {
-        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25);
+        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5);
         const { lead } = computeBensonWeiqiLead(delayedCaptureRules.settledBoard(this.board), KOMI, squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
@@ -291,7 +291,7 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
             : this.copyBoard(this.board);
         return {
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5),
             board: this.board,
             pendingCaptures: delayedCaptureRules.pending(this.board),
             initialBoard,
@@ -566,7 +566,7 @@ class DelayedCaptureWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: '缓提围棋',
             gameId: 'delayed-capture-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

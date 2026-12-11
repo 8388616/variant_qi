@@ -11,10 +11,10 @@ const crypto = require('crypto');
 
 function komiForSize(boardSize) {
     if (boardSize === 7) return 2.5;
-    if (boardSize === 8) return 2.75;
-    if (boardSize === 9) return 2.75;
-    if (boardSize === 10) return 2.75;
-    if (boardSize === 11) return 2.75;
+    if (boardSize === 8) return 3.0;
+    if (boardSize === 9) return 3.0;
+    if (boardSize === 10) return 3.0;
+    if (boardSize === 11) return 3.0;
     if (boardSize === 12) return 3.0;
     return 3.5;
 }
@@ -177,7 +177,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
     /** 形势判断 / 数点：只用最近归属档（公共口径）；不判死子、不叠 Benson */
     computeLead() {
         // 贴目用本棋种自己的 komiForSize（与 getState 下发、房间显示的贴目同一份；
-        // 原来这里写死 3.5/2.5，跟本棋种的贴目表对不上 → 形势判断/数点会与显示的贴目差 0.5~2 点）
         const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, komiForSize(this.boardSize)), squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));

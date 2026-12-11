@@ -412,6 +412,7 @@ window.RoomPlugins['schulte-grid'] = {
 
             // ======================== 响应式 ========================
             window.addEventListener('resize', () => { if (S.phase === 'playing' || S.layout) redraw(); });
+            window.addEventListener('qiStoneAppearanceChanged', redraw);
 
             // ======================== WebSocket / 房间名单 ========================
             function connectWebSocket() {

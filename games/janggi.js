@@ -561,24 +561,23 @@ class JanggiRoom extends QiTwoPlayerRoomBase {
         this.lastFrom = null;
         this.lastTo = null;
         if (this.tcClock && this.tcClock.timed) {
-            qiMatchTimeControl.setActiveSlot(this.tcClock, this._activeClockSlot(), Date.now());
+            qiMatchTimeControl.setActiveSlot(this.tcClock, this.expectedSlot(), Date.now());
             if (typeof this._broadcastClock === 'function') this._broadcastClock();
         }
     }
-    _activeClockSlot() {
+    expectedSlot() {
         if (this.openingSetup) return this.openingSetup;
         return R.slotFromSide(this.sideToMove);
     }
 
     _timeAllowsPlay(slot) {
         if (this.gameOver || !this.matchStarted || this.tcNego || this.tcSettings === null) return false;
-        if (this.openingSetup) return slot === this.openingSetup;
-        return slot === R.slotFromSide(this.sideToMove);
+        return slot === this.expectedSlot();
     }
 
     _drainClockBeforeMove(slot) {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return true;
-        if (slot !== this._activeClockSlot()) return true;
+        if (slot !== this.expectedSlot()) return true;
         const { lostSlot, winnerSlot } = qiMatchTimeControl.drain(this.tcClock, Date.now());
         if (lostSlot) {
             this._stopClockTicker();
@@ -593,7 +592,7 @@ class JanggiRoom extends QiTwoPlayerRoomBase {
 
     _syncClockAfterTurnChange() {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return;
-        qiMatchTimeControl.setActiveSlot(this.tcClock, this._activeClockSlot(), Date.now());
+        qiMatchTimeControl.setActiveSlot(this.tcClock, this.expectedSlot(), Date.now());
         this._broadcastClock();
     }
 

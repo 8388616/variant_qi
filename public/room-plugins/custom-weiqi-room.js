@@ -6,7 +6,7 @@ window.RoomPlugins['custom-weiqi'] = {
     shell: {
         "title": "自定义围棋",
         "rulesHtml": "基本规则同围棋，可点击「自定义规则」按钮修改规则。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 99,
         "defaultBoardSize": 19,
@@ -354,6 +354,10 @@ window.RoomPlugins['custom-weiqi'] = {
             if (n) cellSize = sum / n;   // 格宽取真实平均边长（棋子半径/对称符号按它算）
             const center = { x: 0, y: 0 };
             for (const p of pos) { center.x += p.x / pos.length; center.y += p.y / pos.length; }
+            if (shape === 'hexagon') {
+                const directions = QiSquareWeiqiCanvas.honeycombTrianglesPointDown(pos, geom.neighbors);
+                pos.forEach((point, index) => { point.trianglePointsDown = directions[index]; });
+            }
             return { geom, canvasSize: canvasSize, pos, cellSize, center, frame, cornerRadius };
         }
 
@@ -390,10 +394,6 @@ window.RoomPlugins['custom-weiqi'] = {
             if (!v) return null;
             const i = v.geom.indexOf(row, col);
             return i < 0 ? null : v.pos[i];
-        }
-
-        function shapeDrawStone(g, x, y, radius, colorVal) {
-            QiSquareWeiqiCanvas.draw.stone(g, x, y, radius, colorVal);
         }
 
         /**
@@ -489,7 +489,7 @@ window.RoomPlugins['custom-weiqi'] = {
                     const fr = fake(pt);
                     if (val === HOLE) RT.drawHoleAtPoint(ctx, pt.x, pt.y, cellSize, holeStyle);
                     else if (val === BRIDGE) { if (RT.drawBridge) RT.drawBridge(fr[0], fr[1], ctx, 0, cellSize, 1); }
-                    else if (val === NEUTRAL) { if (RT.drawNeutralStone) RT.drawNeutralStone(fr[0], fr[1], ctx, 0, cellSize, 1); }
+                    else if (val === NEUTRAL) d.stone(ctx, pt.x, pt.y, cellSize * 0.44, NEUTRAL, undefined, 1, pt.trianglePointsDown);
                     else if (val === MINE) { if (RT.drawMine) RT.drawMine(fr[0], fr[1], ctx, 0, cellSize, 1); }
                 }
             }
@@ -501,7 +501,7 @@ window.RoomPlugins['custom-weiqi'] = {
                     if (val !== 1 && val !== 2) continue;
                     const pt = shapePointAt(r, c);
                     if (!pt) continue;
-                    shapeDrawStone(ctx, pt.x, pt.y, stoneRadius, val);
+                    d.stone(ctx, pt.x, pt.y, stoneRadius, val, undefined, 1, pt.trianglePointsDown);
                 }
             }
             // 4.5) 显示序号
@@ -593,7 +593,8 @@ window.RoomPlugins['custom-weiqi'] = {
                         // 与方格盘同款：0.45 半透明实心圆（无阴影、无渐变）
                         ctx.globalAlpha = 0.45;
                         ctx.beginPath();
-                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, pt.x, pt.y, stoneRadius, undefined, ps.tryPlayMode ? ps.tryPlayCurrentPlayer : (ps.mySlot === 'player1' ? 1 : 2));
+                        C.traceStoneOutline(ctx, pt.x, pt.y, stoneRadius, undefined,
+                            ps.tryPlayMode ? ps.tryPlayCurrentPlayer : (ps.mySlot === 'player1' ? 1 : 2), pt.trianglePointsDown);
                         ctx.fillStyle = ps.tryPlayMode
                             ? (ps.tryPlayCurrentPlayer === 1 ? '#222' : '#fff')
                             : (ps.mySlot === 'player1' ? '#222' : '#fff');
@@ -643,7 +644,7 @@ window.RoomPlugins['custom-weiqi'] = {
                     ctx.globalAlpha = 0.45;
                     if (toolVal === 1 || toolVal === 2) {
                         ctx.beginPath();
-                        QiSquareWeiqiCanvas.traceStoneOutline(ctx, pt.x, pt.y, stoneRadius, undefined, toolVal);
+                        C.traceStoneOutline(ctx, pt.x, pt.y, stoneRadius, undefined, toolVal, pt.trianglePointsDown);
                         ctx.fillStyle = toolVal === 1 ? '#222' : '#fff';
                         ctx.fill();
                     } else if (toolVal === HOLE) {
@@ -651,7 +652,7 @@ window.RoomPlugins['custom-weiqi'] = {
                     } else if (toolVal === BRIDGE) {
                         if (RT && RT.drawBridge) RT.drawBridge(fake[0], fake[1], ctx, 0, cellSize, 1);
                     } else if (toolVal === NEUTRAL) {
-                        if (RT && RT.drawNeutralStone) RT.drawNeutralStone(fake[0], fake[1], ctx, 0, cellSize, 1);
+                        d.stone(ctx, pt.x, pt.y, stoneRadius, NEUTRAL, undefined, 1, pt.trianglePointsDown);
                     } else if (toolVal === MINE) {
                         if (RT && RT.drawMine) RT.drawMine(fake[0], fake[1], ctx, 0, cellSize, 1);
                     }
@@ -1397,7 +1398,7 @@ window.RoomPlugins['custom-weiqi'] = {
 // ======================== 页面状态 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

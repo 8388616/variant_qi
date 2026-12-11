@@ -3,7 +3,7 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
     shell: {
         "title": "大小圆围棋",
         "rulesHtml": "基本规则同标准围棋。<br /><br />落子点分两种。<br /><strong>大圆点：</strong>既在大圆上又在小圆上的点。<br /><strong>小圆点：</strong>只在小圆上的点。<br /><br /><strong>不对称连接：</strong>大圆点只以相邻的空大圆点为气，小圆点以相邻的所有空点为气。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 4,
         "boardSizeMax": 11,
         "defaultBoardSize": 9,
@@ -49,7 +49,7 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
         const SIZE_MIN = 4;
         const SIZE_MAX = 11;
         const DEFAULT_LANES = 9;
-        const KOMI = 3.25;
+        const KOMI = 3.5;
         const RECORD_PREFIX = '大小圆围棋';
         let LANES = DEFAULT_LANES;
         /** 兼容旧调用点：本棋种只有一种棋盘 */

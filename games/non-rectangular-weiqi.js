@@ -30,7 +30,7 @@ const SUB_META = {
     'triangle-weiqi': {
         name: '三角', gameType: '三角', prefix: '三角',
         min: 7, max: 31, def: 27,
-        komi: () => 3.25, gtpSize: (lanes) => lanes
+        komi: () => 3.5, gtpSize: (lanes) => lanes
     },
     'snub-quadrangle-weiqi': {
         name: '扭棱四角', gameType: '扭棱四角', prefix: '扭棱四角',
@@ -45,7 +45,7 @@ const SUB_META = {
     'floret-pentagon-weiqi': {
         name: '花形五角', gameType: '花形五角', prefix: '花形五角',
         min: 3, max: 9, def: 7,
-        komi: () => 3.25, gtpSize: (lanes) => lanes
+        komi: () => 3.5, gtpSize: (lanes) => lanes
     },
     'hexagon-weiqi': {
         name: '六角', gameType: '六角', prefix: '六角',
@@ -55,12 +55,12 @@ const SUB_META = {
     'rhom-triangle-weiqi': {
         name: '菱形三角', gameType: '菱形三角', prefix: '菱形三角',
         min: 5, max: 21, def: 13,
-        komi: (lanes) => (lanes <= 8 ? 4.25 : 3.25), gtpSize: (lanes) => lanes
+        komi: (lanes) => (lanes <= 8 ? 4.5 : 3.5), gtpSize: (lanes) => lanes
     },
     'hexagon-triangle-weiqi': {
         name: '六角形三角', gameType: '六角形三角', prefix: '六角形三角',
         min: 3, max: 15, def: 6,
-        komi: () => 3.25, gtpSize: (lanes) => 2 * lanes - 1
+        komi: () => 3.5, gtpSize: (lanes) => 2 * lanes - 1
     }
 };
 

@@ -203,7 +203,7 @@ function maybeDriftAfterPly(opts) {
 }
 
 function komiForSize(boardSize) {
-    return boardSize <= 8 ? 4.25 : 3.25;
+    return boardSize <= 8 ? 4.5 : 3.5;
 }
 
 class DriftWeiqiRoom extends QiTwoPlayerRoomBase {

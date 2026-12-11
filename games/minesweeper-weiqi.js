@@ -331,7 +331,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
         const liveBoard = this.removeDeadAndDying(this.board);
         const territory = this.assignTerritoryWithRange(liveBoard);
         const { blackTotal, whiteTotal } = this.computeScore(liveBoard, territory);
-        const KOMI = qiEffectiveKomi(this, 3.25);
+        const KOMI = qiEffectiveKomi(this, 3.5);
         return blackTotal - whiteTotal - 2 * KOMI;
     }
 
@@ -368,7 +368,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             boardSize: this.boardSize,
             board: this.getClientBoard(),
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             minesweeperHints: this.computeMinesweeperHints(this.board),
             holesGenerated: this.holesGenerated,
             remainingMines: this.holesGenerated ? this.countRemainingMines() : null,
@@ -873,7 +873,7 @@ class MinesweeperWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: '扫雷围棋',
             gameId: 'minesweeper-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             players: { player1: null, player2: null },
             initialPosition,
             moves: this.moveCoords.map(encodeMove),

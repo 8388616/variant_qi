@@ -8,6 +8,7 @@ class LocalPlay {
     constructor(room, client) {
         this.room = room;
         this.client = client;
+        this.lastUser = null;
         this.token = crypto.randomBytes(32).toString('hex');
         this.active = true;
         this.queue = [];
@@ -24,9 +25,15 @@ class LocalPlay {
         }
     }
 
+    get user() {
+        return this.client ? this.client.auth?.user : this.lastUser;
+    }
+
     turnSlot() {
         const logic = this.room.gameLogic;
         if (!logic.matchStarted && logic.tcNego && logic.tcNego.waitingSlot) return logic.tcNego.waitingSlot;
+        const expectedSlot = logic.expectedSlot?.();
+        if (expectedSlot === 'player1' || expectedSlot === 'player2') return expectedSlot;
         if (logic.currentPlayer === 1 || logic.currentPlayer === 'player1') return 'player1';
         if (logic.currentPlayer === 2 || logic.currentPlayer === 'player2') return 'player2';
         const state = logic.getState();
@@ -100,7 +107,7 @@ class LocalPlay {
         logic.hostWs = this.seats.player1;
         if (logic.slotJoinedAt) logic.slotJoinedAt = { player1: Date.now(), player2: Date.now() };
         // 保留原有对局设置窗口、让子和特殊开局逻辑，当前页面替双方确认设置。
-        if (typeof logic.afterColorAssigned === 'function') {
+        if (!logic.matchStarted && typeof logic.afterColorAssigned === 'function') {
             for (const slot of ['player1', 'player2']) logic.afterColorAssigned(this.seats[slot], slot);
         }
         if (!logic.tcNego && !logic.matchStarted && typeof logic._finalizeTimeControl === 'function') {
@@ -117,7 +124,7 @@ class LocalPlay {
         room.syncSoloSeatState();
     }
 
-    resume(client) {
+    resume(client, sendJoined) {
         if (!this.active || this.client && this.client.readyState === 1
             || !this.room.canClaimSeat(client, 'local')) return false;
         this.client = client;
@@ -126,9 +133,10 @@ class LocalPlay {
         this.lastSlot = null;
         this.room.releaseSeatReservation('local');
         this.room.clearDestroyTimer();
+        if (sendJoined) sendJoined(this.turnSlot(), this.state());
         this.send({ type: 'localGameStarted', token: this.token });
         this.syncColor();
-        this.send({ type: 'gameState', ...this.state() });
+        if (!sendJoined) this.send({ type: 'gameState', ...this.state() });
         const logic = this.room.gameLogic;
         if (logic.tcNego && !logic.matchStarted && typeof logic._qiResendNegotiationUi === 'function')
             logic._qiResendNegotiationUi(this.room.getPlayerBySlot(this.turnSlot()));
@@ -138,6 +146,7 @@ class LocalPlay {
 
     disconnect(client) {
         if (this.client === client) {
+            this.lastUser = client.auth?.user || null;
             this.room.reserveSeat(client);
             this.client = null;
         }
@@ -218,6 +227,7 @@ class LocalPlay {
 }
 
 function install(room) {
+    room.tryStartSharedAccountLocalPlay = client => tryStartSharedAccountLocalPlay(room, client);
     const logic = room.gameLogic;
     // 对外只有一个真实座位；内部的两个棋手继续用于棋种原有的规则校验。
     for (const name of ['getState', 'getInitialState', 'getStateForClient']) {
@@ -237,28 +247,77 @@ function install(room) {
     }
 }
 
-function resume(room, client) {
-    if (!room.observers.has(client)) return;
+function resume(room, client, sendJoined) {
+    if (!room.observers.has(client)) return false;
     if (!room.getSoloMode() || room.getHumanCount()) {
         client.send(JSON.stringify({ type: 'soloSeatState', ...room.soloSeatState() }));
-        return;
+        return false;
     }
-    if (room.localPlay) {
-        room.localPlay.resume(client);
-        return;
-    }
+    if (room.localPlay) return room.localPlay.resume(client, sendJoined);
     const logic = room.gameLogic;
     const slot = room.getSoloSeat();
-    if (!room.setPlayerSlot(client, slot)) return;
+    if (!room.setPlayerSlot(client, slot)) return false;
     logic.hostWs = client;
     if (logic.slotJoinedAt) logic.slotJoinedAt[slot] = Date.now();
+    const state = logic.getStateForClient ? logic.getStateForClient(client) : logic.getState();
+    if (sendJoined) sendJoined(slot, state);
     client.send(JSON.stringify({ type: 'colorAssigned', color: slot, isHost: true, finalized: true, localPlay: false }));
-    client.send(JSON.stringify({ type: 'gameState', ...(logic.getStateForClient ? logic.getStateForClient(client) : logic.getState()) }));
+    if (!sendJoined) client.send(JSON.stringify({ type: 'gameState', ...state }));
     room.broadcast({ type: 'slotOccupied', slot }, client);
     room.clearDestroyTimer();
     room.syncSoloSeatState();
     room.syncSwitchState();
     if (typeof logic.resumeComputerGame === 'function') logic.resumeComputerGame(client);
+    return true;
+}
+
+function tryStartSharedAccountLocalPlay(room, client) {
+    const logic = room.gameLogic;
+    if (!logic.boardSeatOverlay || room.maxPlayers !== 2 || room.getSoloMode() || logic.gameOver) return false;
+    const id = client.auth?.user?.id;
+    const slot = room.players.get(client);
+    if (id == null || (slot !== 'player1' && slot !== 'player2')) return false;
+    const otherSlot = slot === 'player1' ? 'player2' : 'player1';
+    const other = room.getPlayerBySlot(otherSlot);
+    const otherId = other?.auth?.user?.id;
+    if (other?.readyState !== 1 || otherId == null || String(id) !== String(otherId)) return false;
+
+    const session = new LocalPlay(room, client);
+    const { tcNego, hostWs, slotJoinedAt, friendlyMatch } = logic;
+    room.addObserver(other);
+    room.players.delete(client);
+    if (!logic.matchStarted && tcNego) {
+        logic.tcNego = null;
+        session.send({ type: 'timeControlReset' });
+    }
+    try {
+        session.start();
+    } catch (error) {
+        session.stop();
+        room.setPlayerSlot(client, slot);
+        room.setPlayerSlot(other, otherSlot);
+        Object.assign(logic, { tcNego, hostWs, slotJoinedAt, friendlyMatch });
+        console.error('同账号转入本地对弈失败', error);
+        return false;
+    }
+
+    // 中途登入才识别为同一账号时，已发出的请求也要指向本地棋手。
+    const seats = new Map([[client, session.seats[slot]], [other, session.seats[otherSlot]]]);
+    for (const key of ['pendingUndo', 'pendingDraw', 'pendingNewGame', 'pendingEnd', 'pendingScore', '_qiNewGameRequest']) {
+        const pending = logic[key];
+        if (!pending) continue;
+        if (seats.has(pending)) logic[key] = seats.get(pending);
+        else {
+            for (const role of ['requester', 'opponent']) {
+                if (seats.has(pending[role])) pending[role] = seats.get(pending[role]);
+            }
+            if (pending.agreed instanceof Set) {
+                pending.agreed = new Set([...pending.agreed].map(seat => seats.get(seat) || seat));
+            }
+        }
+    }
+    other.send(JSON.stringify({ type: 'localGameTransferred' }));
+    return true;
 }
 
 function start(room, client) {

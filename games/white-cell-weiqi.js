@@ -225,7 +225,7 @@ class WhiteCellWeiqiRoom extends QiTwoPlayerRoomBase
 
     /** 形势判断 / 数点：用 Benson 档（公共口径；子类要改口径就覆写这个方法） */
     computeLead() {
-        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25);
+        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5);
         const { lead } = computeBensonWeiqiLead(this.board, KOMI, squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
@@ -262,7 +262,7 @@ class WhiteCellWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             boardSize: this.boardSize,
             ...this.openingPattern,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5),
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -509,7 +509,7 @@ class WhiteCellWeiqiRoom extends QiTwoPlayerRoomBase
             ...(this.openingPattern.cellGroups
                 ? { cellGroups: this.cellGroups.slice() }
                 : { initialBlackCells: this.openingPattern.initialBlackCells.slice() }),
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.25 : 3.25),
+            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 3.5),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

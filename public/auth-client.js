@@ -4,6 +4,8 @@
   let user = null;
   let currentSubGameId = window.__qiRoomRoute?.gameType || null;
   const roomSlots = { player1: null, player2: null };
+  let soloMode = null;
+  let soloOccupied = false;
   let roomMatchStarted = false;
   const login = document.getElementById("lobbyLoginBtn") || document.getElementById("roomLoginBtn");
   const isRoom = !!window.__qiRoomRoute && !window.__qiTsumego;
@@ -260,7 +262,8 @@
         // 只处理执方标签的文字，用户名本身可能也包含“(已退出)”。
         const labelNodes = [...title.childNodes].filter(node => node.nodeType === Node.TEXT_NODE);
         const labelHasLeft = labelNodes.some(node => node.textContent.includes('(已退出)'));
-        const hasLeft = roomSlots[slot] === null ? labelHasLeft || !!leftStatus : roomMatchStarted && !roomSlots[slot];
+        const hasLeft = soloMode === "local" ? roomMatchStarted && !soloOccupied
+          : roomSlots[slot] === null ? labelHasLeft || !!leftStatus : roomMatchStarted && !roomSlots[slot];
         for (const node of labelNodes) {
           if (node.textContent.includes('(已退出)')) node.textContent = node.textContent.replace('(已退出)', '');
         }
@@ -322,6 +325,8 @@
           currentSubGameId = subGameId;
           window.dispatchEvent(new CustomEvent("qiRoomSubGameChanged", { detail: subGameId }));
         }
+        if (state.soloMode !== undefined) soloMode = state.soloMode;
+        if (state.soloOccupied !== undefined) soloOccupied = !!state.soloOccupied;
         if (state.slots) {
           for (const slot of ['player1', 'player2'])
             if (state.slots[slot] !== undefined) roomSlots[slot] = !!state.slots[slot];
@@ -334,10 +339,9 @@
           this._qiJoined = true;
           if (this._qiAuthRefreshPending) void refreshSocket(this);
         }
-        if (msg.playerIdentities) {
-          window.__qiPlayerIdentities = msg.playerIdentities;
-          queueMicrotask(updateTitles);
-        }
+        const identities = msg.playerIdentities || state.playerIdentities;
+        if (identities) window.__qiPlayerIdentities = identities;
+        if (identities || state.soloOccupied !== undefined) queueMicrotask(updateTitles);
         if (msg.type === "accountAuthenticated" || msg.type === "playerIdentities") e.stopImmediatePropagation();
       });
     }

@@ -46,10 +46,10 @@ window.RoomPlugins['capture-weiqi'] = {
         (function () {
 		function komiForSize(boardSize) {
 			if (boardSize === 7) return 2.5;
-			if (boardSize === 8) return 2.75;
-			if (boardSize === 9) return 2.75;
-			if (boardSize === 10) return 2.75;
-			if (boardSize === 11) return 2.75;
+			if (boardSize === 8) return 3.0;
+			if (boardSize === 9) return 3.0;
+			if (boardSize === 10) return 3.0;
+			if (boardSize === 11) return 3.0;
 			if (boardSize === 12) return 3.0;
 			return 3.5;
 		}

@@ -2845,7 +2845,13 @@
                     break;
                 case 'subGameChanged':
                     // 子棋类切换（非四角/不邻前手/权重/超级24 等）：以服务端状态校正客户端的乐观切换，
-                    // 顺带刷新「与电脑对战」可用性（引擎目录随子棋类变，客户端本来会一直用旧的可用性）
+                    // 切换子棋类会重置棋局，旧棋谱、试下和编辑盘面的快照必须一并清掉。
+                    ctx.exitReplayMode();
+                    if (S.tryPlayMode && typeof ctx.exitTryPlay === 'function') ctx.exitTryPlay();
+                    S.showEstimateActive = false;
+                    if (typeof ctx.setShowEstimateActive === 'function') ctx.setShowEstimateActive(false);
+                    ctx.clearEstimate();
+                    clearLocalEditCachesForNewGame();
                     syncStateWithMatch(msg);
                     mtCtl?.refreshFriendlyMatch();
                     break;
@@ -3446,7 +3452,7 @@
         const ring = outline === 'ring';
         const offset = ring ? radius * 0.375 : 0;
         const size = ring || outline === 'four-lobed' ? Math.min(markLen, radius * FOUR_LOBED_VALLEY) : markLen;
-        return { x: x + offset, y: y + offset, size };
+        return { x: x + offset, y: y + offset, size: outline === 'triangle' ? Math.min(size, radius * 0.44) : size };
     }
 
     function stoneShadeStrength(shape = currentStoneShape) {
@@ -3491,8 +3497,35 @@
         return 'rgb(' + midpoint.join(',') + ')';
     }
 
-    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape, color = 1) {
+    function honeycombTrianglesPointDown(points, neighbors) {
+        return points.map((point, index) => {
+            // The tip points away from the vertical edge. At the rim, the two slants can determine the direction alone.
+            let slantGoesDown = false;
+            for (const other of neighbors[index]) {
+                const { x, y } = points[other];
+                if (Math.abs(x - point.x) < 1e-6) return y < point.y;
+                slantGoesDown = y > point.y;
+            }
+            return slantGoesDown;
+        });
+    }
+
+    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape, color = 1, trianglePointsDown = false) {
         const outline = resolveStoneShape(shape, color);
+        if (outline === 'triangle') {
+            const height = radius * 1.08;
+            const halfWidth = height * Math.sqrt(3) / 2;
+            const direction = trianglePointsDown ? -1 : 1;
+            const tip = y - height * direction;
+            const base = y + height * 0.5 * direction;
+            const corner = radius * 0.12;
+            ctx.moveTo(x, base);
+            ctx.arcTo(x - halfWidth, base, x, tip, corner);
+            ctx.arcTo(x, tip, x + halfWidth, base, corner);
+            ctx.arcTo(x + halfWidth, base, x, base, corner);
+            ctx.closePath();
+            return;
+        }
         if (outline === 'square') {
             const half = radius * 0.9;
             const corner = half * 0.28;
@@ -3543,7 +3576,7 @@
             satinAtlas.onload = () => global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
             satinAtlas.src = '/qi/assets/board/satin-board-pieces.webp?v=4';
         }
-        return satinAtlas?.naturalWidth ? satinAtlas : null;
+        return satinAtlas?.complete && satinAtlas.naturalWidth ? satinAtlas : null;
     }
 
     function paintSatinTile(ctx, image, sourceX, sourceY, tile, x, y, size, shadowScale, flipX, flipY) {
@@ -3653,9 +3686,9 @@
         ctx.drawImage(artwork.deck, 0, 0);
         ctx.globalCompositeOperation = 'source-atop';
         const bevel = ctx.createLinearGradient(edge, 0, inset, 0);
-        bevel.addColorStop(0, 'rgba(40,58,73,0.42)');
-        bevel.addColorStop(0.43, 'rgba(63,82,99,0.15)');
-        bevel.addColorStop(1, 'rgba(63,82,99,0)');
+        bevel.addColorStop(0, 'rgba(31,59,84,0.42)');
+        bevel.addColorStop(0.43, 'rgba(52,84,112,0.15)');
+        bevel.addColorStop(1, 'rgba(52,84,112,0)');
         ctx.fillStyle = bevel;
         ctx.fillRect(Math.min(edge, inset), 71, 13, 56);
 
@@ -3673,14 +3706,25 @@
     }
 
     function drawSatinBridge(ctx, x, y, size, { top, bottom, left, right }) {
-        if (!top && !bottom && !left && !right) return drawSatinSprite(ctx, 2, 3, x, y, size);
         const atlas = getSatinAtlas();
         if (!atlas) return false;
         if (!bridgeArtwork) {
             const source = bridgeCanvasContext();
             const tile = atlas.naturalWidth / satinAtlasColumns;
             source.drawImage(atlas, 2 * tile, 3 * tile, tile, tile, 0, 0, bridgeArtSize, bridgeArtSize);
-            bridgeArtwork = { source, original: source.canvas, ends: new Map(), tiles: new Map() };
+            // Tint only the shared bridge tile, keeping the shading and transparency of the atlas.
+            const pixels = source.getImageData(0, 0, bridgeArtSize, bridgeArtSize);
+            const data = pixels.data;
+            const saturation = 1.65;
+            for (let i = 0; i < data.length; i += 4) {
+                if (!data[i + 3]) continue;
+                const luma = data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+                data[i] = luma + (data[i] - luma) * saturation;
+                data[i + 1] = luma + (data[i + 1] - luma) * saturation;
+                data[i + 2] = luma + (data[i + 2] - luma) * saturation;
+            }
+            source.putImageData(pixels, 0, 0);
+            bridgeArtwork = { source, original: source.canvas, ends: new Map(), tiles: new Map([['', source.canvas]]) };
         }
         const artwork = bridgeArtwork;
         const key = (top ? 'T' : bottom ? 'B' : '') + (left ? 'L' : right ? 'R' : '');
@@ -3714,13 +3758,13 @@
     };
 
     // 当前路径是棋子的轮廓。共用柔和的左上高光和贴近棋盘的投影。
-    function paintSatinPath(ctx, x, y, radius, palette, shadowScale = 1, lightOffset = 0.38) {
+    function paintSatinPath(ctx, x, y, radius, palette, shadowScale = 1, lightOffset = 0.38, sheen = false) {
         ctx.save();
         if (shadowScale > 0) {
-            ctx.shadowBlur = radius * 0.27 * shadowScale;
-            ctx.shadowColor = 'rgba(50,30,19,0.36)';
+            ctx.shadowBlur = radius * (sheen ? 0.32 : 0.27) * shadowScale;
+            ctx.shadowColor = sheen ? 'rgba(50,30,19,0.39)' : 'rgba(50,30,19,0.36)';
             ctx.shadowOffsetX = radius * 0.018 * shadowScale;
-            ctx.shadowOffsetY = radius * 0.083 * shadowScale;
+            ctx.shadowOffsetY = radius * (sheen ? 0.105 : 0.083) * shadowScale;
         } else {
             ctx.shadowColor = 'transparent';
         }
@@ -3732,10 +3776,36 @@
         tone.addColorStop(1, palette[3]);
         ctx.fillStyle = tone;
         ctx.fill();
+        if (sheen && ctx.globalAlpha === 1) {
+            ctx.shadowColor = 'transparent';
+            ctx.save();
+            ctx.clip();
+            const edgeLight = ctx.createLinearGradient(x - radius * 0.6, y - radius * 0.75,
+                x + radius * 0.64, y + radius * 0.59);
+            edgeLight.addColorStop(0, 'rgba(255,255,255,0.24)');
+            edgeLight.addColorStop(0.36, 'rgba(255,255,255,0.09)');
+            edgeLight.addColorStop(0.55, 'rgba(59,57,56,0.04)');
+            edgeLight.addColorStop(1, palette === stonePalettes[2] ? 'rgba(59,57,56,0.38)' : 'rgba(59,57,56,0.58)');
+            ctx.strokeStyle = edgeLight;
+            ctx.globalAlpha = 0.17;
+            // Layer the bevel inward to give the edge a rounded highlight and shadow.
+            for (const width of [0.58, 0.47, 0.37, 0.28, 0.2, 0.12, 0.06]) {
+                ctx.lineWidth = radius * width;
+                ctx.stroke();
+            }
+            ctx.restore();
+            const lightX = x - radius * 0.26, lightY = y - radius * 0.3;
+            const highlight = ctx.createRadialGradient(lightX, lightY, 0, lightX, lightY, radius * 0.56);
+            highlight.addColorStop(0, 'rgba(255,252,247,0.14)');
+            highlight.addColorStop(0.4, 'rgba(255,252,247,0.055)');
+            highlight.addColorStop(1, 'rgba(255,252,247,0)');
+            ctx.fillStyle = highlight;
+            ctx.fill();
+        }
         if (shadowScale > 0 && ctx.globalAlpha === 1) {
             ctx.shadowColor = 'transparent';
             const bevel = ctx.createLinearGradient(x - radius, y - radius, x + radius, y + radius);
-            bevel.addColorStop(0, 'rgba(255,247,233,0.24)');
+            bevel.addColorStop(0, sheen ? 'rgba(255,247,233,0.14)' : 'rgba(255,247,233,0.24)');
             bevel.addColorStop(0.55, 'rgba(255,247,233,0.025)');
             bevel.addColorStop(1, 'rgba(25,20,16,0.21)');
             ctx.strokeStyle = bevel;
@@ -3746,7 +3816,7 @@
     }
 
     function drawNeutralGrooves(ctx, x, y, radius, outline) {
-        const length = radius * (outline === 'four-lobed' ? 0.89 : 1.02);
+        const length = radius * (outline === 'triangle' ? 0.66 : outline === 'four-lobed' ? 0.89 : 1.02);
         const width = radius * 0.106;
         ctx.save();
         ctx.translate(x, y);
@@ -3771,7 +3841,7 @@
         ctx.restore();
     }
 
-    function drawSatinStone(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1) {
+    function drawSatinStone(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1, trianglePointsDown = false) {
         const palette = stonePalettes[color];
         if (!palette) return;
         const outline = resolveStoneShape(shape, color);
@@ -3782,8 +3852,8 @@
         if (outline === 'ring' && color === 2 && drawSatinSprite(ctx, 0, 3, x, y, size, shadowScale)) return;
 
         ctx.beginPath();
-        traceStoneOutline(ctx, x, y, radius, shape, color);
-        paintSatinPath(ctx, x, y, radius, palette, shadowScale, outline === 'ring' ? 0.54 : 0.38);
+        traceStoneOutline(ctx, x, y, radius, shape, color, trianglePointsDown);
+        paintSatinPath(ctx, x, y, radius, palette, shadowScale, outline === 'ring' ? 0.54 : 0.38, outline === 'triangle');
         if (color === 10000 && outline !== 'ring') drawNeutralGrooves(ctx, x, y, radius, outline);
     }
 
@@ -5330,6 +5400,8 @@
         DEFAULT_CANVAS_SIZE,
         GRID_LINE_COLOR,
         setStoneShape,
+        getStoneShape: () => currentStoneShape,
+        honeycombTrianglesPointDown,
         traceStoneOutline,
         paintSatinPath,
         drawSatinSprite,
@@ -6850,6 +6922,10 @@
                 ps.matchStartedOnce = false;
             }
 
+            const sameDim = b => Array.isArray(b?.[0]) && Array.isArray(ps.board?.[0])
+                && b.length === ps.board.length && b[0].length === ps.board[0].length;
+            const undoBoard = state.action === 'undoAccept' && Array.isArray(state.moveCoords) && sameDim(state.board)
+                ? state.board : null;
             const importingReplay = !opts.enterReplayMode && state.type === 'importSuccess' && state.replayData
                 && Array.isArray(state.replayData.moves) && state.replayData.moves.length > 0;
             if (!ps.replayMode && !importingReplay) {
@@ -6858,9 +6934,7 @@
                 const moves = state.moveCoords || [];
                 if (!moves.length) {
                     // 尺寸变化后旧尺寸开局盘不可用（重放序列维度不匹配会越界），只接受同尺寸候选
-                    const sameDim = (b) => b && Array.isArray(b) && Array.isArray(b[0])
-                        && b.length === ps.board.length && b[0].length === ps.board[0].length;
-                    const opening = pickRichestOpening(
+                    const opening = undoBoard || pickRichestOpening(
                         sameDim(ps._editCommitSnapshot) ? ps._editCommitSnapshot : null,
                         sameDim(ps.liveOpeningBoard) ? ps.liveOpeningBoard : null,
                         sameDim(state.initialBoard) ? state.initialBoard : null,
@@ -6878,6 +6952,15 @@
                     rebuildLiveReplayBoard(moves);
                 }
                 const newTotal = Math.max(0, ps.liveReplayBoards.length - 1);
+                if (undoBoard && newTotal === moves.length) {
+                    // 悔棋以服务器回退后的盘面为准，防止缓存的编辑盘或旧棋子留在末手。
+                    if (newTotal > 0) {
+                        ps.liveReplayBoards[newTotal] = deepCopyBoard(undoBoard);
+                        ps.liveReplayMarkers[newTotal] = (state.lastMoveMarkers || []).map(marker => ({ ...marker }));
+                    }
+                    ps._editCommitSnapshot = null;
+                    ps._editCommitPending = false;
+                }
                 if (newTotal === 0) {
                     ps.liveViewStep = 0;
                     ps.liveFollowLatest = true;
@@ -8590,8 +8673,8 @@ function bensonCoreGraph(opts) {
         ctx.restore();
     }
 
-    const bridgeUnderPalette = ['#839db3', '#637e97', '#4d6479', '#3e5367'];
-    const bridgeDeckPalette = ['#a9becd', '#8da6bb', '#6b839a', '#465f75'];
+    const bridgeUnderPalette = ['#75a0c4', '#5481aa', '#406689', '#325576'];
+    const bridgeDeckPalette = ['#9ec0d9', '#7fa8cb', '#5e85ab', '#386186'];
 
     function drawBridge(row, col, ctx, padding, cellSize, boardSize) {
         const x = padding + col * cellSize;
@@ -9484,7 +9567,7 @@ function bensonCoreGraph(opts) {
 /* 偏好按账号同步；访客的样式存在当前浏览器。 */
 (function () {
     const guestKey = 'qiRoomPreferences';
-    const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring']);
+    const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring', 'triangle']);
     const holeStyles = new Set(['block', 'hole', 'void']);
     const whiteCellMarkers = new Set(['hatch', 'corners', 'dots']);
     const storageKey = id => id === null ? guestKey : guestKey + ':' + id;
@@ -9946,13 +10029,13 @@ function bensonCoreGraph(opts) {
 
     function bindMobileColorStatus(status) {
         if (!status) return;
-        const sides = { 黑: 'black', 白: 'white', 红: 'red', 蓝: 'blue', 绿: 'green' };
+        const sides = { 黑: 'black', 白: 'white', 红: 'red', 蓝: 'blue', 绿: 'green', 先手: 'sente', 后手: 'gote' };
         const update = () => {
             const label = status.textContent.trim();
             const role = label.includes('重连') ? 'reconnecting'
                 : label.startsWith('本地对战') ? 'local'
                 : /^(观战|未选择阵营)$/.test(label) ? 'spectator' : 'player';
-            const side = role === 'player' && sides[label.match(/[黑白红蓝绿]/)?.[0]];
+            const side = role === 'player' && sides[label.match(/先手|后手|[黑白红蓝绿]/)?.[0]];
             status.title = label;
             status.dataset.mobileRole = role;
             if (side) status.dataset.mobileSide = side;
@@ -10109,7 +10192,10 @@ function bensonCoreGraph(opts) {
             const whiteTitle = document.getElementById('goTimerWhiteTitle');
             const sideDot = (color) =>
                 `<span class="qi-side-dot qi-side-dot--${color}" aria-hidden="true"></span>`;
-            if (features.dyeingBags) {
+            if (features.shogi) {
+                if (blackTitle) blackTitle.textContent = '▲ 先手';
+                if (whiteTitle) whiteTitle.textContent = '△ 后手';
+            } else if (features.dyeingBags) {
                 if (blackTitle) blackTitle.innerHTML = sideDot('red') + '红方';
                 if (whiteTitle) whiteTitle.innerHTML = sideDot('green') + '绿方';
             } else if (features.chess || features.makruk) {
@@ -10211,7 +10297,8 @@ function bensonCoreGraph(opts) {
         // 须在插件 mount（创建 WebSocket）之前挂钩，否则自建 WS 的棋种收不到聊天广播
         if (!window.__qiTsumego) RoomChat.installWebSocketHook();
 
-		await loadScript('/qi/room-plugins/' + room.gameType + '-room.js');
+        const pluginVersion = room.gameType === 'non-rectangular-weiqi' ? '?v=2' : '';
+        await loadScript('/qi/room-plugins/' + room.gameType + '-room.js' + pluginVersion);
 
         const plugin = window.RoomPlugins && window.RoomPlugins[room.gameType];
         if (!plugin || typeof plugin.mount !== 'function') {

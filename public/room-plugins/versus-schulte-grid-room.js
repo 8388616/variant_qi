@@ -531,6 +531,7 @@ window.RoomPlugins['versus-schulte-grid'] = {
 
             // ======================== 初始化 ========================
             window.addEventListener('resize', () => redraw());
+            window.addEventListener('qiStoneAppearanceChanged', redraw);
             redraw();
             renderMask();
             updateInfoPanel();

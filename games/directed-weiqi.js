@@ -494,7 +494,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     computeLead() {
-        const komi = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.0 : 3.0);
+        const komi = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 4.0);
         const liveBoard = this.topology.removeDeadAndDying(this.board);
         const territory = this.topology.assignTerritoryWithRange(liveBoard);
         const { blackTotal, whiteTotal } = this.topology.computeScore(liveBoard, territory);
@@ -780,6 +780,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         if (this.subGameId === subGameId) return false;
         this.subGameId = subGameId;
         qiProtocol.prepareRoomSettingsChange(this);
+        this.openingBoard = this.copyBoard(this.board);
         this.broadcast({ type: 'subGameChanged', ...this.getState() });
         return true;
     }

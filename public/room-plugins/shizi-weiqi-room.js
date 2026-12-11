@@ -3,7 +3,7 @@ window.RoomPlugins['shizi-weiqi'] = {
     shell: {
         "title": "十子围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />某一方在横、竖或斜线上连成十子时立即获胜；否则数点判定胜负。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 99,
         "defaultBoardSize": 19,
@@ -47,7 +47,7 @@ window.RoomPlugins['shizi-weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

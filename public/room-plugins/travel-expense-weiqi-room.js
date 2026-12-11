@@ -3,7 +3,7 @@ window.RoomPlugins['travel-expense-weiqi'] = {
     shell: {
         "title": "路费围棋",
         "rulesHtml": "基本规则同围棋。<br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -47,7 +47,7 @@ window.RoomPlugins['travel-expense-weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

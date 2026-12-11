@@ -716,30 +716,30 @@ function qiSeatOfResultText(self, resultText) {
         for (const sep of SEPARATORS) at = Math.max(at, s.lastIndexOf(sep));
         return at;
     };
-    const colorIn = (s, fromEnd) => {
-        const hits = s.match(/[黑白红绿蓝]/g);
+    const sideIn = (s, fromEnd) => {
+        const hits = s.match(/先手|后手|[黑白红绿蓝]/g);
         if (!hits || hits.length === 0) return null;
         return fromEnd ? hits[hits.length - 1] : hits[0];
     };
-    const seatOfColor = (color) => {
-        if (!color) return null;
-        if (qiSideLabelOfSlot(self, 'player1').includes(color)) return 'player1';
-        if (qiSideLabelOfSlot(self, 'player2').includes(color)) return 'player2';
+    const seatOfSide = (side) => {
+        if (!side) return null;
+        if (qiSideLabelOfSlot(self, 'player1').includes(side)) return 'player1';
+        if (qiSideLabelOfSlot(self, 'player2').includes(side)) return 'player2';
         return null;
     };
     /** 「胜」「判负」之前那一段的（最后一个分隔符之后的）颜色 */
-    const colorBefore = (idx) => {
+    const sideBefore = (idx) => {
         const head = text.slice(0, idx);
         const cut = lastSeparator(head);
         const segment = cut >= 0 ? head.slice(cut + 1) : head;
-        return colorIn(segment, false) || colorIn(head, true);
+        return sideIn(segment, false) || sideIn(head, true);
     };
     if (text.includes('和')) return 'draw';
     const winIdx = text.lastIndexOf('胜');
-    if (winIdx >= 0) return seatOfColor(colorBefore(winIdx));
+    if (winIdx >= 0) return seatOfSide(sideBefore(winIdx));
     const loseIdx = text.lastIndexOf('判负');
     if (loseIdx >= 0) {
-        const loser = seatOfColor(colorBefore(loseIdx));
+        const loser = seatOfSide(sideBefore(loseIdx));
         if (loser === 'player1') return 'player2';
         if (loser === 'player2') return 'player1';
     }
@@ -946,7 +946,8 @@ const qiProtocol = {
         if (slot) return;
         const newSlot = self.assignSlot(ws, msg.color);
         if (newSlot) {
-            room.setPlayerSlot(ws, newSlot);
+            if (room.setPlayerSlot(ws, newSlot) === false) return;
+            if (room.tryStartSharedAccountLocalPlay?.(ws)) return;
             if (typeof self.afterColorAssigned === 'function') self.afterColorAssigned(ws, newSlot);
             const isHost = !!(self.hostWs && self.hostWs === ws);
             ws.send(JSON.stringify({ type: 'colorAssigned', color: newSlot, isHost }));
@@ -3165,13 +3166,15 @@ const qiBoardSeatOverlay = {
             const now = Date.now();
             this.tcClock = qiMatchTimeControl.createClock(this.tcSettings, now);
             if (this.tcClock.timed) {
-                // 起始扣时方 = 先手方所在座位：棋种导出 slotFromSide 时按执方换算，
-                // 否则退回 sideToMove='red' / currentPlayer 记法（player1 座先手）。
+                // Prefer the game-specific acting seat before mapping the side to move.
                 // 注意：本仓库所有 sideToMove 用 'white' 的棋种（国际象棋系/跳棋系）都是**白先、player1 执白**，
                 // 所以 'white' 要落到 player1；反过来 'black' 才是 player2。
                 let activeSlot = 'player1';
                 const sideToMove = this.sideToMove != null ? this.sideToMove : null;
-                if (typeof this.slotFromSide === 'function' && sideToMove != null) {
+                const expected = this.expectedSlot?.();
+                if (expected === 'player1' || expected === 'player2') {
+                    activeSlot = expected;
+                } else if (typeof this.slotFromSide === 'function' && sideToMove != null) {
                     const mapped = this.slotFromSide(sideToMove);
                     if (mapped === 'player1' || mapped === 'player2') activeSlot = mapped;
                 } else if (sideToMove === 'black') {

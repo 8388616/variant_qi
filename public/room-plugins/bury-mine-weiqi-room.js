@@ -3,7 +3,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
     shell: {
         "title": "埋雷围棋",
         "rulesHtml": "基本规则同标准围棋。<br /><br />开局前双方同时埋雷，每人最多埋 ⌈总点数/91⌉ 颗雷（9路1颗、19路4颗）。己方的雷仅自己可见（半透明）。也可以少埋，之后配额永久减少。<br /><br />踩到任意一方的雷时，该手等效于虚着并清除该雷，并提示「踩雷。」。雷被踩后，在对方再走完一手后，雷的主人可重新埋雷。<br /><br />终局时公开全部雷的位置。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -38,7 +38,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
             const C = QiSquareWeiqiCanvas, R = () => QiWeiqiSquarePageRuntime;
             const MINE = -3;
             var ps = {
-                BOARD_SIZE: 19, KOMI: 3.25, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1, mySlot: null, gameOver: false, winner: null,
+                BOARD_SIZE: 19, KOMI: 3.5, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1, mySlot: null, gameOver: false, winner: null,
                 lastMoveMarkers: [], showEstimateActive: false, cachedLiveBoard: null, cachedTerritory: null, waitingScoreConfirm: false, iRejected: false,
                 ws: null, isMyTurn: false, slots: { player1: false, player2: false }, reconnectTimer: null,
                 replayMode: false, replayBoards: [], replayMarkers: [], replayStepPlayers: [], replayStep: 0, replayTotalSteps: 0,

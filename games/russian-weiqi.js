@@ -335,7 +335,7 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
 
     /** 形势判断 / 数点：只用最近归属档（公共口径）；不判死子、不叠 Benson */
     computeLead() {
-        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, 3.25), squareWeiqiScoringOps(this.boardSize, {
+        const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, 3.5), squareWeiqiScoringOps(this.boardSize, {
             copyBoard: (b) => this.copyBoard(b)
         }));
         return lead;
@@ -345,7 +345,7 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
         return {
             boardSize: this.boardSize,
             board: this.board,
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             numberOfHands: 1 + this.historyBoards.length,
             currentPlayer: this.currentPlayer,
             lastMoveMarkers: this.lastMoveMarkers,
@@ -356,7 +356,7 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
             nextShapeIndex: this.nextShapeIndex,
             nextShapeSnapshots: [...this.nextShapeSnapshots],
             moveCoords: this.moveCoords,
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             slots: {
                 player1: !!this.room.getPlayerBySlot('player1'),
                 player2: !!this.room.getPlayerBySlot('player2')
@@ -761,7 +761,7 @@ class RussianWeiqiRoom extends QiTwoPlayerRoomBase {
             gameType: '俄罗斯围棋',
             gameId: 'russian-weiqi',
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, 3.25),
+            komi: qiEffectiveKomi(this, 3.5),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

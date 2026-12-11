@@ -377,7 +377,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
      * 但气 / 死子 / 归属全部按**断线后的邻接**算；归属里的「距离扩张」是图上 BFS 距离（不穿断线）。
      */
     computeLead() {
-        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3);
+        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 4.0);
         const nb = this._nb();
         const isPoint = (r, c) => this._isValidPoint(r, c);
         const bensonOf = (bd) => gridGraphWeiqiRules.bensonAlive(bd, this.boardSize, this.boardSize, nb, isPoint);

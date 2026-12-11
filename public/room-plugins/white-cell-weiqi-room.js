@@ -3,7 +3,7 @@ window.RoomPlugins['white-cell-weiqi'] = {
     shell: {
         "title": "白格围棋",
         "rulesHtml": "基本规则同围棋，棋子下在格内。<br /><br />所有格随机分三组，每次有一组是黑格，其余两组是白格，每手棋轮换。<br /><br />棋子只能下在白格内。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -51,7 +51,7 @@ window.RoomPlugins['white-cell-weiqi'] = {
         let openingKey = '';
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

@@ -3,7 +3,7 @@ window.RoomPlugins['short-liberty-weiqi'] = {
     shell: {
         "title": "短气围棋",
         "rulesHtml": "基本规则同围棋，但是每块气必须有n口气或以上才能留在棋盘上，否则就要被提掉。<br /><br /><strong>二气</strong>：n=2。<br /><strong>三气</strong>：n=3。<br /><strong>四气</strong>：n=4。<br />",
-        "defaultKomiText": "黑贴白2.75点",
+        "defaultKomiText": "黑贴白3.0点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -61,7 +61,7 @@ window.RoomPlugins['short-liberty-weiqi'] = {
             return 3.5;
         }
 
-        /** 三气围棋贴目（按路数）；其余奇数路数默认 2.75 */
+        /** 三气围棋贴目（按路数）；其余奇数路数默认 3.0 */
         function komiForSizeTri(boardSize) {
             switch (boardSize) {
                 case 3:
@@ -80,14 +80,14 @@ window.RoomPlugins['short-liberty-weiqi'] = {
                 default:
                     if (boardSize % 2 == 0)
                         return 2.25;
-                    return 2.75;
+                    return 3.0;
             }
         }
 
-        /** 客户端显示贴目（与后端 _komi 一致）：二气/三气按尺寸查表（各自不同），四气固定 3.25 */
+        /** 客户端显示贴目（与后端 _komi 一致）：二气/三气按尺寸查表（各自不同），四气固定 3.5 */
         function komiForLiberty(liberty, boardSize) {
             if (liberty === 'tri') return komiForSizeTri(boardSize);
-            if (liberty === 'quad') return 3.25;
+            if (liberty === 'quad') return 3.5;
             return komiForSizeBi(boardSize);
         }
 

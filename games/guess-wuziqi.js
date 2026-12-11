@@ -37,7 +37,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
         }
     }
 
-    _activeSlotByPhase() {
+    expectedSlot() {
         if (this.phase === 'guess') return this.currentPlayer === 'player1' ? 'player2' : 'player1';
         return this.currentPlayer;
     }
@@ -49,7 +49,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
 
     _syncClockForPhase(nowMs = Date.now()) {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return;
-        qiMatchTimeControl.setActiveSlot(this.tcClock, this._activeSlotByPhase(), nowMs);
+        qiMatchTimeControl.setActiveSlot(this.tcClock, this.expectedSlot(), nowMs);
         this._broadcastClock();
     }
 
@@ -75,7 +75,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
 
     _drainClockForAction(slot) {
         if (!this.tcClock || !this.tcClock.timed || this.gameOver) return true;
-        const expected = this._activeSlotByPhase();
+        const expected = this.expectedSlot();
         if (slot !== expected) return true;
         const { lostSlot, winnerSlot } = qiMatchTimeControl.drain(this.tcClock, Date.now());
         if (!lostSlot) return true;
@@ -666,7 +666,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
                 if (this.gameOver) return;
                 if (!this.matchStarted || this.tcNego || this.tcSettings === null) return;
                 if (this.phase !== 'select') return;
-                if (!slot || slot !== this.currentPlayer) return;
+                if (!slot || slot !== this.expectedSlot()) return;
                 if (!this._drainClockForAction(slot)) return;
                 const { row, col } = msg;
                 if (row < 0 || row >= this.BOARD_SIZE || col < 0 || col >= this.BOARD_SIZE) return;
@@ -708,7 +708,7 @@ class GuessWuziqiRoom extends QiTwoPlayerRoomBase {
                 if (this.gameOver) return;
                 if (!this.matchStarted || this.tcNego || this.tcSettings === null) return;
                 if (this.phase !== 'guess') return;
-                if (!slot || slot === this.currentPlayer) return;
+                if (!slot || slot !== this.expectedSlot()) return;
                 if (!this._drainClockForAction(slot)) return;
 
                 const { row: guessRow, col: guessCol } = msg;

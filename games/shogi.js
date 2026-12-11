@@ -2,14 +2,15 @@ const {
     QiTwoPlayerRoomBase,
     qiProtocol,
     qiMatchTimeControl,
+    qiWinnerResultText,
     qiBoardSeatOverlay
 } = require('../common');
 
 /**
  * 日本将棋规则（内联）。
- * 9×9 格内落子；红先；红王黑玉；颜色区分双方。
+ * 9×9 格内走子，棋尖的朝向区分双方。
  * 棋子：王玉飛角金銀桂香步；升变龍馬全圭杏个。
- * 座位：black=红方(先手)，white=黑方(后手)
+ * 座位：player1 为先手，player2 为后手。
  */
 const R = (function () {
     'use strict';
@@ -49,13 +50,13 @@ const R = (function () {
 
     function createInitialBoard() {
         const b = emptyBoard();
-        // 红（先手）在下(纵坐标小的一侧)
+        // 先手在下（纵坐标小的一侧）
         b[0][0] = 'rl'; b[0][1] = 'rn'; b[0][2] = 'rs'; b[0][3] = 'rg'; b[0][4] = 'rk';
         b[0][5] = 'rg'; b[0][6] = 'rs'; b[0][7] = 'rn'; b[0][8] = 'rl';
         // 角在各自左手、飞在各自右手 → 双方对角
         b[1][1] = 'rb'; b[1][7] = 'rr';
         for (let c = 0; c < 9; c++) b[2][c] = 'rp';
-        // 黑（后手）在上
+        // 后手在上
         for (let c = 0; c < 9; c++) b[6][c] = 'bp';
         b[7][7] = 'bb'; b[7][1] = 'br';
         b[8][0] = 'bl'; b[8][1] = 'bn'; b[8][2] = 'bs'; b[8][3] = 'bg'; b[8][4] = 'bk';
@@ -452,7 +453,7 @@ class ShogiRoom extends QiTwoPlayerRoomBase {
                 this._stopClockTicker();
                 this.gameOver = true;
                 this.winner = winnerSlot;
-                this.recordResultText = lostSlot === 'player1' ? '红方超时，黑胜' : '黑方超时，红胜';
+                this.recordResultText = lostSlot === 'player1' ? '先手超时，后手胜' : '后手超时，先手胜';
                 this.broadcast({ type: 'broadcast', action: 'timeLoss', player: lostSlot, winner: winnerSlot, ...this.getState() });
                 return;
             }
@@ -483,7 +484,7 @@ class ShogiRoom extends QiTwoPlayerRoomBase {
             this._stopClockTicker();
             this.gameOver = true;
             this.winner = winnerSlot;
-            this.recordResultText = lostSlot === 'player1' ? '红方超时，黑胜' : '黑方超时，红胜';
+            this.recordResultText = lostSlot === 'player1' ? '先手超时，后手胜' : '后手超时，先手胜';
             this.broadcast({ type: 'broadcast', action: 'timeLoss', player: lostSlot, winner: winnerSlot, ...this.getState() });
             return false;
         }
@@ -662,12 +663,8 @@ class ShogiRoom extends QiTwoPlayerRoomBase {
     _judgeStuckSide() {
         const side = this.sideToMove;
         if (R.hasLegalMove(this.board, this.hands, side)) return false;
-        const inCheck = R.isInCheck(this.board, side);
         const winnerSlot = R.slotFromSide(R.oppositeSide(side));
-        const text = inCheck
-            ? (side === 'red' ? '黑胜' : '红胜')
-            : (side === 'black' ? '红胜' : '黑胜');
-        this._endGame(winnerSlot, text);
+        this._endGame(winnerSlot, qiWinnerResultText(this, winnerSlot));
         return true;
     }
 
@@ -731,7 +728,7 @@ class ShogiRoom extends QiTwoPlayerRoomBase {
         }
         this.importReplayNoJudge = false;
         // 导入不做任何判定：结果只按棋谱记录显示（局面与记录不一致时也以记录为准）。
-        // 本棋种 player1 执红、player2 执黑；公共层会把棋谱里的「红胜」折成 result='player1'。
+        // 公共层把「先手胜」「后手胜」换算为对应座位。
         if (data.result === 'player1' || data.result === 'player2' || data.result === 'draw') {
             this.gameOver = true;
             this.winner = data.result;
@@ -748,9 +745,9 @@ class ShogiRoom extends QiTwoPlayerRoomBase {
         });
     }
 
-    /** 聊天里显示的执方名：本棋种是「红方 / 黑方」，不是黑/白 */
+    /** 聊天和对局结果使用将棋的先后手称呼。 */
     getChatSideLabel(slot) {
-        return slot === 'player1' ? '红方' : (slot === 'player2' ? '黑方' : String(slot));
+        return slot === 'player1' ? '先手' : (slot === 'player2' ? '后手' : String(slot));
     }
 
     handleMessage(ws, msg) {
@@ -811,7 +808,7 @@ class ShogiRoom extends QiTwoPlayerRoomBase {
             }
             case 'resign':
                 if (slot && !this.gameOver) {
-                    this.recordResultText = slot === 'player1' ? '红方认输，黑胜' : '黑方认输，红胜';
+                    this.recordResultText = slot === 'player1' ? '先手认输，后手胜' : '后手认输，先手胜';
                     this._stopClockTicker();
                 }
                 qiProtocol.resign(this, ws, slot);

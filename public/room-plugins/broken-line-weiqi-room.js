@@ -3,7 +3,7 @@ window.RoomPlugins['broken-line-weiqi'] = {
     shell: {
         "title": "断线围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机切断一些相邻点之间的连线。被切断的两个点不再相连，互相不提供气<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白4点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -48,7 +48,7 @@ window.RoomPlugins['broken-line-weiqi'] = {
 // ======================== 配置 ========================
         const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 4,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

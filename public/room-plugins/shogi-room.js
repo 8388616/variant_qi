@@ -3,7 +3,7 @@ window.RoomPlugins["shogi"] = {
     shell: {
         "title": "日本将棋",
         "rulesHtml": "基本规则同日本将棋。<br /><br />錦旗駒字由 LuffyKudo 重绘。<a href='/qi/fonts/kinki-shogi-LICENSE.txt' target='_blank' rel='noopener'>CC BY-SA 4.0</a>。<br /><br />",
-        "defaultKomiText": "红先",
+        "defaultKomiText": "先手先行",
         "boardSizeMin": 9,
         "boardSizeMax": 9,
         "defaultBoardSize": 9,
@@ -66,13 +66,13 @@ function copyHands(h) {
 
 function createInitialBoard() {
     const b = emptyBoard();
-    // 红（先手）在下(纵坐标小的一侧)
+    // 先手在下（纵坐标小的一侧）
     b[0][0] = 'rl'; b[0][1] = 'rn'; b[0][2] = 'rs'; b[0][3] = 'rg'; b[0][4] = 'rk';
     b[0][5] = 'rg'; b[0][6] = 'rs'; b[0][7] = 'rn'; b[0][8] = 'rl';
     // 角在各自左手、飞在各自右手 → 双方对角
     b[1][1] = 'rb'; b[1][7] = 'rr';
     for (let c = 0; c < 9; c++) b[2][c] = 'rp';
-    // 黑（后手）在上
+    // 后手在上
     for (let c = 0; c < 9; c++) b[6][c] = 'bp';
     b[7][7] = 'bb'; b[7][1] = 'br';
     b[8][0] = 'bl'; b[8][1] = 'bn'; b[8][2] = 'bs'; b[8][3] = 'bg'; b[8][4] = 'bk';
@@ -441,8 +441,8 @@ return {
 })();
 
         const SLOT_UI = {
-            player1: { name: '红方', emoji: '🔴', continueText: '继续执红', choiceText: '执红', youText: '您执红', absentText: '红方已退出', statusText: '红方' },
-            player2: { name: '黑方', emoji: '⚫', continueText: '继续执黑', choiceText: '执黑', youText: '您执黑', absentText: '黑方已退出', statusText: '黑方' }
+            player1: { name: '先手', emoji: '▲', continueText: '继续走先手', choiceText: '▲ 先手', youText: '您是先手', absentText: '先手已退出', statusText: '▲ 先手' },
+            player2: { name: '后手', emoji: '△', continueText: '继续走后手', choiceText: '△ 后手', youText: '您是后手', absentText: '后手已退出', statusText: '△ 后手' }
         };
 
         const canvas = document.getElementById('goBoard');
@@ -612,7 +612,7 @@ return {
         }
 
         function toDisplayCoord(row, col) {
-            // 红（先手）在 row 小的一侧且显示在下:先做视角 180° 旋转,再整体 y 镜像
+            // 先手在纵坐标小的一侧且显示在下：先旋转视角，再镜像纵坐标。
             let r = row, c = col;
             if (boardFlipped()) { r = R.BOARD_H - 1 - r; c = R.BOARD_W - 1 - c; }
             return { row: R.BOARD_H - 1 - r, col: c };
@@ -897,18 +897,14 @@ return {
 
         function updateTurn() {
             if (ps.gameOver) {
-                let text = '';
-                if (ps.winner === 'draw') text = '和棋';
-                else if (ps.winner === 'player1') text = '🔴 红方胜';
-                else if (ps.winner === 'player2') text = '⚫ 黑方胜';
-                if (ps.recordResultText) text = ps.recordResultText;
+                const result = QiWeiqiSquarePageRuntime.gameResultTitleText(ps, slot => SLOT_UI[slot].name + "胜");
+                const text = result.replace(/先手|后手/g, side => SLOT_UI[side === '先手' ? 'player1' : 'player2'].statusText);
                 turnDisplay.innerText = '对局结束';
                 scoreTitle.innerText = text || '　';   // 结果放这里（与围棋一致）
                 scoreBoard.innerText = '　';
                 leadInfo.innerText = '　';
                 return;
             }
-            const bothSelected = !!(ps.slots && ps.slots.player1 && ps.slots.player2);
             const matchStarted = !!(ps.matchStarted || (ps.matchTime && ps.matchTime.settings));
             if (!matchStarted && !ps.tryPlayMode && !ps.replayMode) {
                 turnDisplay.innerText = QiWeiqiSquarePageRuntime.waitingSeatTurnText(ps.slots, ps.mySlot);
@@ -920,10 +916,10 @@ return {
             const side = ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove;
             if (!ps.tryPlayMode && !ps.replayMode) {
                 // turnDisplay 显示「刚下完这手棋」的一方与回合数（不再写 scoreBoard）
-                const moverLabel = side === 'red' ? '黑方' : '红方';
+                const moverLabel = SLOT_UI[R.slotFromSide(R.oppositeSide(side))].statusText;
                 turnDisplay.innerText = QiWeiqiSquarePageRuntime.roundTurnText(ps.moveHistory.length, moverLabel);
             } else {
-                const label = side === 'red' ? '🔴 红方行棋' : '⚫ 黑方行棋';
+                const label = SLOT_UI[R.slotFromSide(side)].statusText + '行棋';
                 turnDisplay.innerText = (ps.tryPlayMode ? '试下 · ' : '') + label + (ps.inCheck ? '（王手）' : '');
             }
             scoreTitle.innerText = '　';
@@ -990,7 +986,7 @@ return {
             } else if (state.moveCoords) {
                 ps.moveHistory = state.moveCoords.map(normalizeMoveEntry);
             }
-            if (state.recordResultText) ps.recordResultText = state.recordResultText;
+            if (state.recordResultText !== undefined) ps.recordResultText = state.recordResultText;
             if (state.showCheck) triggerCheckBanner();
             hidePromote();
             rebuildLiveSnapshots();

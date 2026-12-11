@@ -35,9 +35,9 @@ const SUB_META = {
     'no-near-own-prev-weiqi': { own: true, near: true, name: '不近己方前手围棋' }
 };
 
-/** 普通围棋贴目：路数 ≤ 8 → 4.25，其余 3.25（与 games/weiqi.js 同口径，四种子棋类相同） */
+/** 普通围棋贴目：路数 ≤ 8 → 4.5，其余 3.5（与 games/weiqi.js 同口径，四种子棋类相同） */
 function komiForSize(boardSize) {
-    return boardSize <= 8 ? 4.25 : 3.25;
+    return boardSize <= 8 ? 4.5 : 3.5;
 }
 
 class SkipAdjacencyWeiqiRoom extends QiTwoPlayerRoomBase
@@ -613,6 +613,7 @@ class SkipAdjacencyWeiqiRoom extends QiTwoPlayerRoomBase
         }
         qiProtocol.prepareRoomSettingsChange(this);
         this.subGameId = subGameId;
+        this.openingBoard = this.copyBoard(this.board);
         this.broadcast({ type: 'subGameChanged', subGameId, ...this.getState() });
         return true;
     }

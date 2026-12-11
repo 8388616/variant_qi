@@ -3,7 +3,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
     shell: {
         "title": "非四角围棋",
         "rulesHtml": "基本规则同标准围棋。<br /><br />采用非四角棋盘（三角 / 菱形三角 / 六角形三角 / 六角 / 花形五角 / 开罗五角 / 扭棱四角）。<br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 9,
         "boardSizeMax": 31,
         "defaultBoardSize": 27,
@@ -51,7 +51,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
         const SUB_META = {
             'triangle-weiqi': {
                 name: '三角', min: 7, max: 31, def: 27,
-                komi: () => 3.25,
+                komi: () => 3.5,
                 rulesHtml: '基本规则同标准围棋。<br /><br />采用三角形棋盘（尖端在上）。<br />',
                 prefix: '三角'
             },
@@ -69,7 +69,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
             },
             'floret-pentagon-weiqi': {
                 name: '花形五角', min: 3, max: 9, def: 7,
-                komi: () => 3.25,
+                komi: () => 3.5,
                 rulesHtml: '基本规则同标准围棋。<br /><br />采用花形五角棋盘。<br />',
                 prefix: '花形五角'
             },
@@ -81,13 +81,13 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
             },
             'rhom-triangle-weiqi': {
                 name: '菱形三角', min: 5, max: 21, def: 13,
-                komi: (lanes) => (lanes <= 8 ? 4.25 : 3.25),
+                komi: (lanes) => (lanes <= 8 ? 4.5 : 3.5),
                 rulesHtml: '基本规则同标准围棋。<br /><br />采用菱形（正方形格点 30° 斜置）棋盘。<br />',
                 prefix: '菱形三角'
             },
             'hexagon-triangle-weiqi': {
                 name: '六角形三角', min: 3, max: 15, def: 6,
-                komi: () => 3.25,
+                komi: () => 3.5,
                 rulesHtml: '基本规则同标准围棋。<br /><br />采用六角形棋盘（三角形格点）。<br />',
                 prefix: '六角形三角'
             }
@@ -231,6 +231,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
             const vertexMap = new Map();
             const vertices = [];
             const hexList = [];
+            const trianglesPointDown = [];
             const dx = [R, R / 2, -R / 2, -R, -R / 2, R / 2];
             const dy = [0, R * sqrt3 / 2, R * sqrt3 / 2, 0, -R * sqrt3 / 2, -R * sqrt3 / 2];
 
@@ -248,6 +249,8 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
                         if (!vertexMap.has(key)) {
                             vertexMap.set(key, vertices.length);
                             vertices.push({ x, y });
+                            // After the display transform, the top corner (j=0) points into the hexagon.
+                            trianglesPointDown.push(j % 2 === 0);
                         }
                         hexIds.push(vertexMap.get(key));
                     }
@@ -310,6 +313,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
                 transformed,
                 neighbors: neighborSets.map(set => Array.from(set)),
                 hexagons: hexList,
+                trianglesPointDown,
                 clickThreshold: cellSize * 0.4,
                 cellSize,
                 koordOf,
@@ -1353,6 +1357,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
                 build(lanes) {
                     const geo = generateHexBoard(lanes);
                     return vertexViewFromGeo(geo, lanes, {
+                        trianglesPointDown: geo.trianglesPointDown,
                         totalPoints: 6 * (lanes - 1) * (lanes - 1),
                         twoStepPlacing: lanes > 9,
                         seatOverlayShape: 'hexagon',
@@ -1937,7 +1942,13 @@ const scoreTitle = document.getElementById('scoreTitle');
             VIEW.drawSkeleton(ctx, VIEW);
 
             const stoneRadius = VIEW.stoneRadius;
-            const markSize = VIEW.markLen(stoneRadius);
+            const stoneShape = QiSquareWeiqiCanvas.getStoneShape?.();
+            const hexTriangle = VIEW.trianglesPointDown && stoneShape === 'triangle';
+            const pieceRadius = hexTriangle ? VIEW.cellSize * 0.684 : stoneRadius;
+            const markerRadius = hexTriangle ? stoneRadius * 2 : stoneRadius;
+            const markSize = hexTriangle
+                ? Math.min(VIEW.markLen(markerRadius), pieceRadius * 0.52)
+                : VIEW.markLen(markerRadius);
             const lowerLastMoveMarker = showMoveNumbers || showEstimateActive;
             if (lowerLastMoveMarker) {
                 for (let { vertex, color } of lastMoveMarkers) {
@@ -1955,9 +1966,8 @@ const scoreTitle = document.getElementById('scoreTitle');
 
             for (let v = 0; v < VIEW.vertexCount; v++) {
                 if (board[v] === 0) continue;
-                const radius = stoneRadius;
                 const { x, y } = VIEW.pos[v];
-                QiSquareWeiqiCanvas.draw.stone(ctx, x, y, radius, board[v]);
+                QiSquareWeiqiCanvas.draw.stone(ctx, x, y, pieceRadius, board[v], stoneShape, 1, VIEW.trianglesPointDown?.[v]);
             }
             if (showMoveNumbers) {
                 const nums = computeStoneNumbers();
@@ -1978,7 +1988,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 for (let { vertex, color } of lastMoveMarkers) {
                     if (vertex === undefined) continue;
                     const { x, y } = VIEW.pos[vertex];
-                    QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, stoneRadius, markSize, color);
+                    QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, markerRadius, markSize, color, stoneShape);
                 }
             }
             for (const key of Object.keys(userBoardMarks)) {
@@ -2024,7 +2034,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.globalAlpha = VIEW.hoverAlpha;
                     ctx.beginPath();
                     // 悬停预览与棋子同径（三角五子棋/围棋一致）
-                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
+                    QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, pieceRadius, stoneShape,
+                        hoverColor === '#fff' ? 2 : 1, VIEW.trianglesPointDown?.[hoverVertex]);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;

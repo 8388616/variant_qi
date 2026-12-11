@@ -3,7 +3,7 @@ window.RoomPlugins['sync-weiqi'] = {
     shell: {
         "title": "同步围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />每回合双方同时落子，同时亮出。<br />• 若落子位置不同，则同时生效。<br />• 若双方落在同一空点，该点变为洞，不可落子、不提供气。<br />• 若双方落子后局面与历史中某一成功局面全同，则本回合两手均无效，双方所选点均变为洞。<br /><br />双方连续虚着时对局结束。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白0点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -46,7 +46,7 @@ window.RoomPlugins['sync-weiqi'] = {
         (function () {
 const ps = {
             BOARD_SIZE: 19,
-            KOMI: 3.25,
+            KOMI: 0,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,

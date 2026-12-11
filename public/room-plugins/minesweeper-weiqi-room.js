@@ -3,7 +3,7 @@ window.RoomPlugins['minesweeper-weiqi'] = {
     shell: {
         "title": "扫雷围棋",
         "rulesHtml": "基本规则同标准围棋。<br /><br />第2手落子后，在棋盘上随机生成若干隐藏的雷（数量约为棋盘总点数的20%，向上取整）。<br /><br />落子在雷上时，落子无效（等效于虚着），同时雷被消除。<br /><br />",
-        "defaultKomiText": "黑贴白3.25点",
+        "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -32,7 +32,7 @@ window.RoomPlugins['minesweeper-weiqi'] = {
 const C = QiSquareWeiqiCanvas, R = () => QiWeiqiSquarePageRuntime;
         const MINE = -3;
         var ps = {
-            BOARD_SIZE: 19, KOMI: 3.25, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1, mySlot: null, gameOver: false, winner: null,
+            BOARD_SIZE: 19, KOMI: 3.5, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1, mySlot: null, gameOver: false, winner: null,
             lastMoveMarkers: [], showEstimateActive: false, cachedLiveBoard: null, cachedTerritory: null, waitingScoreConfirm: false, iRejected: false,
             ws: null, isMyTurn: false, slots: { player1: false, player2: false }, reconnectTimer: null,
             replayMode: false, replayBoards: [], replayMarkers: [], replayStepPlayers: [], replayStep: 0, replayTotalSteps: 0,

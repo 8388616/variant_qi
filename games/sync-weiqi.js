@@ -189,7 +189,7 @@ class SyncWeiqiRoom extends QiTwoPlayerRoomBase {
 
     getKomi() {
         if (this.importedKomi != null) return this.importedKomi;   // 导入棋谱采纳记录贴目
-        return this.boardSize <= 8 ? 4.25 : 3.25;
+        return 0;
     }
 
     holesArrayFromBoard() {

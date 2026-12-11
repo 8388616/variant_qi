@@ -364,7 +364,7 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
             page.clearMobileMovePreview();
             if (state.boardSize && state.boardSize !== ps.BOARD_SIZE) {
                 ps.BOARD_SIZE = state.boardSize;
-                ps.KOMI = (state.komi != null && Number.isFinite(state.komi)) ? state.komi : (ps.BOARD_SIZE <= 8 ? 4 : 3);
+                ps.KOMI = (state.komi != null && Number.isFinite(state.komi)) ? state.komi : (ps.BOARD_SIZE <= 9 ? 5.0 : (ps.BOARD_SIZE <= 11 ? 4.5 : 4.0));
                 ps.board = page.initBoardArray(ps.BOARD_SIZE);
                 page.updateBoardGeometry();
                 const sel = document.getElementById('boardSizeSelect'); if (sel) sel.value = ps.BOARD_SIZE;

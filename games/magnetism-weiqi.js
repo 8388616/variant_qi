@@ -12,7 +12,7 @@ function komiForSize(boardSize) {
         case 8: return 2.0;
         case 9: return 3.5;
         case 10: return 2.25;
-        case 11: return 2.75;
+        case 11: return 3.0;
         case 12: return 2.25;
         default:
             if (boardSize % 2 === 0) return 1.75;
@@ -160,11 +160,11 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
         strong: 'strong-magnetism-weiqi'
     };
 
-    /** 贴目（服务端数子口径）：弱磁性按尺寸查表；中/强磁性 ≤8 路 4.25，其余 3.25 */
+    /** 贴目（服务端数子口径）：弱磁性按尺寸查表；中/强磁性 ≤8 路 4.5，其余 3.5 */
     _komi() {
         if (this.importedKomi != null) return this.importedKomi;   // 导入棋谱采纳记录贴目
         if (this.magnetism === 'weak') return komiForSize(this.boardSize);
-        return this.boardSize <= 8 ? 4.25 : 3.25;
+        return this.boardSize <= 8 ? 4.5 : 3.5;
     }
 
     /**

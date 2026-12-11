@@ -4,7 +4,7 @@ window.RoomPlugins["invisible-stone-weiqi"] = {
     shell: {
         "title": "隐身子围棋",
         "rulesHtml": "基本规则同围棋，但每第3的倍数手棋为隐身子，仅己方可见。<br /><br />隐身子在参与提子时显形。<br /><br />落子在对方隐身子上时无效，该隐身子显形，此手视为虚着。<br /><br />",
-        "defaultKomiText": "黑贴白4.25点",
+        "defaultKomiText": "黑贴白4.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 9,
@@ -32,7 +32,7 @@ window.RoomPlugins["invisible-stone-weiqi"] = {
         (function () {
 const ps = {
             BOARD_SIZE: 9,
-            KOMI: 4.25,
+            KOMI: 4.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,
