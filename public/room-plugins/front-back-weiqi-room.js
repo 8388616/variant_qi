@@ -100,6 +100,7 @@ let boardA = initBoard(BOARD_SIZE);
         let liveReplaySnaps = [];
         let liveInitialPosition = [];
         let replaySnaps = [];
+        let replayMoves = [];
         let tryPlaySnaps = [];
         let tryPlayMoveList = [];
 
@@ -198,15 +199,15 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         /**
-         * 与标准围棋类似：序号按全局手数（含虚着、清雷），仅落子记在交叉点上；提子后该点无子则无数。
+         * 与标准围棋类似：序号按全局手数（含虚着、清雷），仅落子记在交叉点上；提子后保留到该点再次落子。
          */
         function getMoveCoordsForNumbering() {
             if (ps.tryPlayMode && ps.replayMode) {
-                return moveCoords.slice(0, ps.tryPlayBaseReplayStep).concat(
+                return replayMoves.slice(0, ps.tryPlayBaseReplayStep).concat(
                     tryPlayMoveList.slice(0, ps.tryPlayStep).map(m => ({ ...m }))
                 );
             }
-            if (ps.replayMode) return moveCoords.slice(0, ps.replayStep);
+            if (ps.replayMode) return replayMoves.slice(0, ps.replayStep);
             const total = getLiveReplayTotal();
             if (liveReplaySnaps.length && ps.liveViewStep < total) return moveCoords.slice(0, ps.liveViewStep);
             return moveCoords;
@@ -214,17 +215,11 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function computeStoneNumbersForBoard(which) {
             const nums = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(0));
-            const boardRef = which === 'A' ? boardA : boardB;
             let ply = 0;
             for (const m of getMoveCoordsForNumbering()) {
                 ply++;
                 if (m.type === 'move' && m.board === which) {
                     nums[m.row][m.col] = ply;
-                }
-            }
-            for (let r = 0; r < BOARD_SIZE; r++) {
-                for (let c = 0; c < BOARD_SIZE; c++) {
-                    if (boardRef[r][c] === 0) nums[r][c] = 0;
                 }
             }
             return nums;
@@ -894,6 +889,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function enterReplayMode(data) {
             const moves = (data && data.moves) ? data.moves : [];
+            replayMoves = moves;
             replaySnaps = buildFrontBackReplaySnapshots(moves, BOARD_SIZE, data?.initialPosition);
             ps.replayTotalSteps = Math.max(0, replaySnaps.length - 1);
             ps.replayMode = true;
@@ -916,6 +912,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             tryPlayMoveList = [];
             ps.replayMode = false;
             replaySnaps = [];
+            replayMoves = [];
             ps.replayStep = 0;
             ps.replayTotalSteps = 0;
             rebuildLiveReplayFromMoveCoords();
@@ -946,6 +943,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             if (!ps.replayMode) {
                 // 实时局面下点「试下」：把当前实战手顺当作打谱记录，内部先切到打谱态，
                 // 退出试下时再回到实时（见 exitTryPlay，与打谱退出同路）。
+                replayMoves = moveCoords;
                 replaySnaps = buildFrontBackReplaySnapshots(moveCoords, BOARD_SIZE);
                 ps.replayTotalSteps = Math.max(0, replaySnaps.length - 1);
                 ps.replayStep = Math.min(Math.max(0, ps.liveViewStep), ps.replayTotalSteps);

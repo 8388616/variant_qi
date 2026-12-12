@@ -164,20 +164,22 @@ window.RoomPlugins['compound-stone-weiqi'] = {
                     const button=document.createElement('button');button.type='button';button.className='compound-bag-piece';
                     button.dataset.shapeId=piece.id;button.dataset.player=slot;
                     const shape=document.createElement('span');shape.className='compound-bag-shape';shape.setAttribute('aria-hidden','true');
-                    const radius=Math.max(1,...piece.offsets.flat().map(Math.abs));
-                    for(const [r,c] of piece.offsets){
-                        const stone=document.createElement('i');stone.className='compound-bag-stone';
-                        stone.style.left=(50+c*30/radius)+'%';stone.style.top=(50-r*30/radius)+'%';shape.appendChild(stone);
-                    }
                     const count=document.createElement('span');count.className='compound-bag-count';
                     button.append(shape,count);button.onclick=()=>{
                         if(button.disabled)return;
                         selected=selected===piece.id?null:piece.id;rotation=0;flipped=false;
                         refreshHover();draw();
-                    };row.appendChild(button);buttons[slot].push({button,count,index});
+                    };row.appendChild(button);buttons[slot].push({button,shape,count,index});
                 });
             }
+            drawBagShapes();
         }
+        function drawBagShapes() {
+            for(const slot of ['player1','player2'])for(const {shape,index} of buttons[slot]){
+                C.draw.compoundShape(shape,pieces[index].offsets,slot==='player1'?1:2);
+            }
+        }
+        window.addEventListener('qiStoneAppearanceChanged',drawBagShapes);
         function renderBags() {
             const stock=stockAtView(),side=sideToMove()===2?'player2':'player1';
             if(selected!==null && stock[side][pieces.findIndex(p=>p.id===selected)]<=0)selected=null;
@@ -201,7 +203,7 @@ window.RoomPlugins['compound-stone-weiqi'] = {
             const numbers=C.initBoardArray(ps.BOARD_SIZE);
             const moves=ps.tryPlayMode?trialMoves.slice(0,ps.tryPlayStep):ps.replayMode?replayMoves.slice(0,ps.replayStep):liveMoves.slice(0,ps.liveViewStep);
             moves.forEach((move,i)=>{if(move.type==='move')for(const [r,c] of Rules.coords(move,pieces)||[])
-                if(ps.board[r]?.[c]===(move.player==='player1'?1:2))numbers[r][c]=i+1;});
+                if(ps.board[r]?.[c]!=null)numbers[r][c]=i+1;});
             return numbers;
         }
         function draw() {

@@ -26,7 +26,7 @@
             { id: 'capture-weiqi', name: '吃子围棋', randomLevel: 0, path: 'capture-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '吃子即赢。' },
 			{ id: 'skip-adjacency-weiqi', name: '隔邻围棋', hasSubGames: true, randomLevel: 0, path: 'skip-adjacency-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '不能下在前一手旁边。' },
 			{ id: 'travel-expense-weiqi', name: '路费围棋', randomLevel: 0, path: 'travel-expense-weiqi', enabled: false, recommended: false, category: '围棋/占地', intro: '距离前一手越远成本越高。' },
-            { id: 'reversi-weiqi', name: '翻转围棋', randomLevel: 0, path: 'reversi-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '提子时翻转成己方棋子。' },
+            { id: 'reversi-weiqi', name: '翻转围棋', hasSubGames: true, randomLevel: 0, path: 'reversi-weiqi', enabled: true, recommended: true, category: '围棋/占地', intro: '提子时翻转成己方棋子。' },
             { id: 'torus-fill-weiqi', name: '环面填满围棋', randomLevel: 0, path: 'torus-fill-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '环面棋盘，围住即填满。' },
 			{ id: 'ukrainian-weiqi', name: '乌克兰围棋', randomLevel: 0, path: 'ukrainian-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '一次下三颗子。' },
             { id: 'russian-weiqi', name: '俄罗斯围棋', randomLevel: 4, path: 'russian-weiqi', enabled: true, recommended: false, category: '围棋/占地', intro: '棋子是俄罗斯方块的形状。' },
@@ -133,6 +133,7 @@
             { id: 'dfw', name: 'DFW', randomLevel: 0, path: 'dfw', enabled: true, recommended: false, category: '其它', intro: '测试页面，无意义。' },
 		];
     const subGameNames = {
+        'paper-and-pencil-weiqi': '纸笔围棋',
         'cylinder-weiqi': '柱面围棋', 'fully-directed-weiqi': '完全有向围棋',
         'weak-magnetism-weiqi': '弱磁性围棋', 'medium-magnetism-weiqi': '中磁性围棋', 'strong-magnetism-weiqi': '强磁性围棋',
         'biliberty-weiqi': '二气围棋', 'triliberty-weiqi': '三气围棋', 'quadriliberty-weiqi': '四气围棋',

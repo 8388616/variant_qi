@@ -201,32 +201,12 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
         }
 
         function numsChoice() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const markers = ps.tryPlayMarkers[i];
-                    if (markers?.[0] && ps.board[markers[0].row][markers[0].col] !== 0) nums[markers[0].row][markers[0].col] = i;
-                }
-            } else if (ps.replayMode) {
-                let hand = 0;
-                for (const raw of ps.replayMovesForNumbers) {
-                    if (typeof raw === 'string' && raw.length >= 2 && raw[1] === 'p') continue;
-                    if (raw?.type === 'pass') continue;
-                    const m = normalizeChoiceRecordMove(raw);
-                    if (!m || !Number.isFinite(m.row)) continue;
-                    hand++;
-                    if (ps.board[m.row][m.col] !== 0) nums[m.row][m.col] = hand;
-                }
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) {
-                    const markers = ps.liveReplayMarkers[i];
-                    if (markers?.[0] && ps.board[markers[0].row][markers[0].col] !== 0) nums[markers[0].row][markers[0].col] = i;
-                }
-            } else {
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const m = ps.moveLog[i];
-                    if (m && ps.board[m.row][m.col] !== 0) nums[m.row][m.col] = i + 1;
-                }
+            if (!ps.replayMode || ps.tryPlayMode) return C.moveNumbersForView(ps);
+            const nums = C.initBoardArray(ps.BOARD_SIZE);
+            let hand = 0;
+            for (const raw of ps.replayMovesForNumbers.slice(0, ps.replayStep)) {
+                const m = parseChoiceWeiqiReplayMove(raw);
+                if (m?.type === 'move') nums[m.row][m.col] = ++hand;
             }
             return nums;
         }

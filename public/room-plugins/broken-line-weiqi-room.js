@@ -395,30 +395,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
         }
 
         /** 手数标签：与运行时同算法（本棋种没有洞之类特殊格） */
-        function breakageComputeStoneNumbers() {
-            const isStoneVal = (v) => v === 1 || v === 2;
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            const mark = (markers, i) => {
-                if (markers && markers.length > 0) {
-                    const m = markers[0];
-                    if (isValidPoint(m.row, m.col) && isStoneVal(ps.board[m.row][m.col])) nums[m.row][m.col] = i;
-                }
-            };
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) mark(ps.tryPlayMarkers[i], i);
-            } else if (ps.replayMode) {
-                for (let i = 1; i <= ps.replayStep; i++) mark(ps.replayMarkers[i], i);
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) mark(ps.liveReplayMarkers[i], i);
-            } else {
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const m = ps.moveLog[i];
-                    if (m && m.row != null && m.col != null && isValidPoint(m.row, m.col)
-                        && isStoneVal(ps.board[m.row][m.col])) nums[m.row][m.col] = i + 1;
-                }
-            }
-            return nums;
-        }
 
         /**
          * 断线围棋的格线：**逐段画**，被切断的那一段整段不画（两个端点之间一点线都没有）。
@@ -517,7 +493,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
-                d.moveNumbersOnStones(ctx, breakageComputeStoneNumbers(), ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
+                d.moveNumbersOnStones(ctx, QiSquareWeiqiCanvas.moveNumbersForView(ps), ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
             d.hoverPreviewStone(ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                 tryPlayMode: ps.tryPlayMode,

@@ -1445,6 +1445,9 @@ body.qi-room .bottom-palette .piece-row {
 }
 
 body.qi-room .bottom-palette .piece-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     flex: 1 1 0;
     min-width: 0;
     width: auto;
@@ -1472,34 +1475,16 @@ body.qi-room .bottom-palette.observer-mode .piece-btn.active {
 }
 
 body.qi-room .bottom-palette .shape-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
     width: 94%;
     height: 94%;
-    gap: 0;
 }
 
-body.qi-room .bottom-palette .shape-grid > div {
-    width: 100% !important;
-    height: 100% !important;
-}
-
-/* 与棋盘 stonesBlackWhite 径向高光一致 */
-body.qi-room .bottom-palette .shape-grid .stone {
-    width: 96%;
-    height: 96%;
-    border: none !important;
-    border-radius: 50%;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-}
-
-body.qi-room .bottom-palette .shape-grid .stone[data-tone="black"] {
-    background: radial-gradient(circle at 32% 32%, #444 0%, #222 55%, #111 100%) !important;
-}
-
-body.qi-room .bottom-palette .shape-grid .stone[data-tone="white"] {
-    background: radial-gradient(circle at 32% 32%, #fff 0%, #eee 50%, #aaa 100%) !important;
+body.qi-room .shape-grid canvas,
+body.qi-room .compound-bag-shape canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
 }
 
 body.qi-room .bottom-palette .transform-buttons {
@@ -1968,20 +1953,8 @@ body.qi-room .russian-compound-score-tools .compound-preview-host {
 }
 
 body.qi-room .russian-compound-score-tools .compound-preview-host .shape-grid {
-    grid-template-columns: repeat(3, 22px);
-    grid-template-rows: repeat(3, 22px);
     width: 66px;
     height: 66px;
-}
-
-body.qi-room .russian-compound-score-tools .compound-preview-host .shape-grid > div {
-    width: 22px !important;
-    height: 22px !important;
-}
-
-body.qi-room .russian-compound-score-tools .compound-preview-host .shape-grid .stone {
-    width: 18px !important;
-    height: 18px !important;
 }
 
 body.qi-room .russian-compound-score-tools .transform-buttons {
@@ -2053,12 +2026,7 @@ body.qi-room .compound-bag-piece {
 body.qi-room .compound-bag-piece.active { box-shadow: 0 0 0 2px #a97b3f, 0 0 10px #b98b4f; }
 body.qi-room .compound-bag-piece:disabled { opacity: .45; cursor: default; }
 body.qi-room .compound-bag-piece:focus-visible { outline: 2px solid #a97b3f; outline-offset: 2px; }
-body.qi-room .compound-bag-shape { position: relative; display: block; width: 34px; height: 34px; }
-body.qi-room .compound-bag-stone {
-    position: absolute; width: 10px; height: 10px; border-radius: 50%; transform: translate(-50%,-50%);
-    background: radial-gradient(circle at 30% 30%,#666,#111 70%); box-shadow: 0 1px 2px #0005;
-}
-body.qi-room .qd-white-side .compound-bag-stone { background: radial-gradient(circle at 30% 30%,#fff,#eee 65%,#c4c4c4); }
+body.qi-room .compound-bag-shape { display: block; width: 34px; height: 34px; }
 body.qi-room .compound-bag-count { font-size: 13px; line-height: 18px; }
 body.qi-room .compound-stone-bags > .transform-buttons { justify-content: center; margin-top: 8px; }
 @media (max-width: 700px) and (hover: none) and (pointer: coarse) {

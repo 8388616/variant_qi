@@ -455,12 +455,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     continue;
                 }
                 curBoard = nb;
-                for (let r = 0; r < n; r++) {
-                    for (let c = 0; c < n; c++) {
-                        if (curBoard[r][c] === 0) handGrid[r][c] = 0;
-                    }
-                }
-                if (curBoard[m.row][m.col] === playerVal) handGrid[m.row][m.col] = hand;
+                handGrid[m.row][m.col] = hand;
                 history.push(deepCopyBoard(handGrid));
             }
             return history;
@@ -483,23 +478,43 @@ const scoreTitle = document.getElementById('scoreTitle');
             return nums;
         }
 
+        // 仅从服务器已公开的己方序号表补回被提的子。迷雾内以及被对手占用的点不显示。
+        const knownNumbers = new WeakMap();
+        function ownNumbersAt(history, step) {
+            let start = step;
+            while (start > 0 && !knownNumbers.has(history[start])) start--;
+            let prev = knownNumbers.get(history[start]) || history[start];
+            for (let i = start + 1; i <= step; i++) {
+                const board = ps.liveReplayBoards[i];
+                const next = deepCopyBoard(history[i]);
+                for (let r = 0; r < next.length; r++) for (let c = 0; c < next[r].length; c++) {
+                    if (board?.[r]?.[c] === 0 && !next[r][c]) next[r][c] = prev[r][c];
+                }
+                knownNumbers.set(history[i], next);
+                prev = next;
+            }
+            return prev.map((row, r) => row.map((num, c) => ps.fogMask?.[r]?.[c] ? 0 : num));
+        }
+
         function computeStoneNumbersFog() {
             const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
             if (ps.mySlot === null) return nums;
 
             if (ps.replayMode && ps.tryPlayMode)
-                return nums;
+                return ps.replayPerspective === 'both' ? C.moveNumbersForView(ps) : nums;
 
             if (!ps.replayMode) {
                 if (ps.fogCleared && ps.stoneMoveNumbersHistory && ps.stoneMoveNumbersHistory.length) {
                     const step = Math.min(ps.liveViewStep, ps.stoneMoveNumbersHistory.length - 1);
+                    if (ps.syncedMoveCoords?.length >= step) {
+                        return C.moveNumbersForView({ BOARD_SIZE: ps.BOARD_SIZE, moveLog: ps.syncedMoveCoords.slice(0, step).map(m => m.type === 'move' ? m : null) });
+                    }
                     const g = ps.stoneMoveNumbersHistory[step];
                     return g ? deepCopyBoard(g) : nums;
                 }
                 if (!ps.fogCleared && ps.ownStoneMoveNumbersHistory && ps.ownStoneMoveNumbersHistory.length) {
                     const step = Math.min(ps.liveViewStep, ps.ownStoneMoveNumbersHistory.length - 1);
-                    const g = ps.ownStoneMoveNumbersHistory[step];
-                    return g ? deepCopyBoard(g) : nums;
+                    return ownNumbersAt(ps.ownStoneMoveNumbersHistory, step);
                 }
                 return nums;
             }
@@ -621,6 +636,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 // 悔棋：手数变少 → 先截断多于的步（截断后保留的各步视图本身不受影响）
                 while (ps.liveReplayFullBoards.length - 1 > stepNo) {
                     ps.liveReplayFullBoards.pop();
+                    if (ps.ownStoneMoveNumbersHistory?.length > stepNo + 1) ps.ownStoneMoveNumbersHistory.pop();
                     ps.liveReplayBoards.pop();
                     ps.liveReplayMarkers.pop();
                     ps.liveReplayStepPlayers.pop();

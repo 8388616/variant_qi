@@ -872,6 +872,7 @@ class KatagoGtpSession {
         this.coordInverse = (opts && typeof opts.coordInverse === 'function') ? opts.coordInverse : null;
         const twist = this.gameId === 'twisted-space-weiqi';
         const symmetry = this.gameId === 'symmetry-weiqi';
+        const integration = this.gameId === 'point-integration-weiqi';
         const { boardWidth, boardHeight } = resolveBoardDimensions(this.gameId, opts);
         // Freeze and validate topology before mutating the engine. Never fall back to random numbers.
         const cellNumbers = twist ? flattenTwistCellNumbers(opts.cellNumbers, boardHeight, boardWidth) : null;
@@ -939,6 +940,13 @@ class KatagoGtpSession {
                 throw new Error('Twist-space cell-number synchronization failed: engine topology differs from room');
         }
         if (Number.isFinite(komi)) await this.command(`komi ${komi}`);
+        if (integration) {
+            const rules = JSON.parse(await this.command('kata-get-rules'));
+            if (!rules.pointIntegration || rules.ko !== 'SITUATIONAL')
+                throw new Error('当前引擎未启用点数积分围棋或情境禁全同规则');
+            if (Number(await this.command('get_komi')) !== komi)
+                throw new Error('点数积分围棋每手贴点与网站不一致，请检查 ignoreGTPAndForceKomi');
+        }
         await this.disableResignation();
 
         // 权重围棋：kata-set-weights w0 w1 … w(N-1)——引擎要求盘上无子，故须在 clear_board
@@ -976,9 +984,10 @@ class KatagoGtpSession {
         // （禁全同知识、重复局面罚分、虚着计数全丢），把整段着法一手手重放回去能一并还原。
         // 此时基准盘面是**开局盘面**（棋子由重放摆回来），行棋方也由重放自然得出，不需要 lastMove 那套翻转技巧。
         const replayHistory = Array.isArray(opts.replayHistory) ? opts.replayHistory : null;
-        if ((this.gameId === 'rus-weiqi' || symmetry) && opts.moveCount > 0
+        const historyGame = integration ? '点数积分围棋' : symmetry ? '对称围棋' : this.gameId === 'rus-weiqi' ? '罗斯围棋' : null;
+        if (historyGame && opts.moveCount > 0
             && (!replayHistory || replayHistory.length !== opts.moveCount || !Array.isArray(opts.initialBoard))) {
-            throw new Error(`${symmetry ? '对称围棋' : '罗斯围棋'}需要完整着法历史来同步引擎`);
+            throw new Error(`${historyGame}需要完整着法历史来同步引擎`);
         }
         const baseBoard = (replayHistory && replayHistory.length && Array.isArray(opts.initialBoard))
             ? opts.initialBoard
@@ -996,11 +1005,7 @@ class KatagoGtpSession {
                 }
                 replayed = true;
             } catch (err) {
-                if (this.gameId === 'rus-weiqi') {
-                    // 快照无法还原双方的上一手形状、连续虚着及禁全同历史。
-                    throw new Error(`罗斯围棋第 ${idx + 1} 手重放失败：${err.message}`, { cause: err });
-                }
-                if (symmetry) throw new Error(`对称围棋第 ${idx + 1} 手重放失败：${err.message}`, { cause: err });
+                if (historyGame) throw new Error(`${historyGame}第 ${idx + 1} 手重放失败：${err.message}`, { cause: err });
                 console.warn(`[katago:${this.gameId}] 着法重放失败（第 ${idx + 1}/${replayHistory.length} 手），`
                     + `退回整盘快照同步：${err && err.message ? err.message : err}`);
             }
@@ -1010,7 +1015,8 @@ class KatagoGtpSession {
                 this.lastSyncReplayed = true;            // 着法表 = 纯引擎着手序列（自检才敢按手数比对）
                 // 先一各二围棋：重放后引擎自己数得对（这条等于空跑），但轮到「同一个人连走两手」的
                 // 中间那一手时，重放推不出站点的手数基准，还是显式对齐一次最稳。
-                if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
+                if (integration) await this.verifyPointDiff(opts.expectedPointDiff);
+                else if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
                 if (symmetry) await this.setSymmetryAxis(opts.symmetryAxis, true);
                 return;
             }
@@ -1046,15 +1052,24 @@ class KatagoGtpSession {
         } else {
             this.lastSyncMoveNum = 0;                       // 只发了 set_position，引擎着法史为空
             this.lastSyncSiteMoveCount = siteCount;
-            if (symmetry) this.lastSyncReplayed = true;
+            if (symmetry || integration) this.lastSyncReplayed = true;
         }
 
         // 先一各二围棋（fotte-weiqi）：这一盘到目前已经下过几手要告诉引擎，它的「第一位连走两手」
         // 轮次排程才和站点一致（第 1 手黑、之后同一人连走两手；摆在盘上的开局子不算手数）。
         // 整段重放时引擎自己数得对（这条等于空跑），快照同步/中途导入时才是必需的。
         // 老引擎没有这条命令 → 探测一次就记下，之后不再发（其他棋种完全不受影响）。
-        if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
+        if (integration) await this.verifyPointDiff(opts.expectedPointDiff);
+        else if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
         if (symmetry) await this.setSymmetryAxis(opts.symmetryAxis, true);
+    }
+
+    // 专用引擎直接按当前局面补齐剩余手数，不发起搜索。仅在开局和全量同步时核对。
+    async verifyPointDiff(expected) {
+        const score = (await this.command('final_score')).trim();
+        const match = /^([BW])\+(\d+(?:\.\d+)?)$/.exec(score);
+        const diff = score === '0' ? 0 : match ? (match[1] === 'W' ? 1 : -1) * Number(match[2]) : NaN;
+        if (diff !== expected) throw new Error(`点数积分围棋同步失败：引擎终局分差 ${score}，网站白减黑 ${expected}`);
     }
 
     /**
@@ -1110,7 +1125,7 @@ class KatagoGtpSession {
         try {
             await this.command(pairs.length ? `set_position ${pairs.join(' ')}` : 'set_position');
         } catch (err) {
-            if (this.gameId === 'symmetry-weiqi' || this.gameId === 'directed-weiqi') throw err;
+            if (this.gameId === 'symmetry-weiqi' || this.gameId === 'directed-weiqi' || this.gameId === 'point-integration-weiqi') throw err;
             // 仅黑白时回退 play（无特殊格的旧引擎）
             const onlyBW = pairs.every((p, i) => i % 2 === 1 || p === 'B' || p === 'W');
             if (!onlyBW || !pairs.length) throw err;

@@ -200,26 +200,6 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
             ps.symmetryAxis = atLatest ? (ps.serverSymmetryAxis || ps.liveReplaySymmetryAxes[ps.liveViewStep] || 'diag1')
                 : ps.liveReplaySymmetryAxes[ps.liveViewStep];
         }
-        function numsSymmetry() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            const step = (i, mk, lim) => {
-                if (!mk) return;
-                for (const m of mk) {
-                    if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0) nums[m.row][m.col] = i;
-                }
-            };
-            if (ps.replayMode && ps.tryPlayMode) { for (let i = 1; i <= ps.tryPlayStep; i++) step(i, ps.tryPlayMarkers[i], 0); }
-            else if (ps.replayMode) { for (let i = 1; i <= ps.replayStep; i++) step(i, ps.replayMarkers[i], 0); }
-            else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) step(i, ps.liveReplayMarkers[i], 0);
-            } else {
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const e = ps.moveLog[i]; if (!e) continue;
-                    for (const m of e) if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0) nums[m.row][m.col] = i + 1;
-                }
-            }
-            return nums;
-        }
         /** 试下用分支下一手轴；否则用 ps.symmetryAxis（跟最新时已在 applyLiveView 换成服务端下一手轴） */
         function getCurrentSymmetryAxis() {
             if (ps.tryPlayMode && ps.replayMode) return ps.tryPlaySymmetryAxis;
@@ -341,7 +321,7 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
                 !ps.showEstimateActive && r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE
                 && !QiSquareWeiqiCanvas.isStoneCellValue(ps.board[r][c]),
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
-            if (ps.showMoveNumbers) d.moveNumbersOnStones(ctx, numsSymmetry(), ps.board, ps.BOARD_SIZE, ps.PADDING, z);
+            if (ps.showMoveNumbers) d.moveNumbersOnStones(ctx, QiSquareWeiqiCanvas.moveNumbersForView(ps), ps.board, ps.BOARD_SIZE, ps.PADDING, z);
             const hoverOpts = {
                 tryPlayMode: ps.tryPlayMode, tryPlayCurrentPlayer: ps.tryPlayCurrentPlayer, gameOver: ps.gameOver,
                 isMyTurn: ps.isMyTurn, mySlot: ps.mySlot, isHoverValid: ps.isHoverValid,

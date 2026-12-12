@@ -5,7 +5,7 @@ window.RoomPlugins['point-integration-weiqi'] = {
         "rulesHtml": "基本规则同围棋。<br /><br />"
 		+ "每手棋落子后进行数点，双方各自累计点数；下满「路数²内最大的偶数」手时终局，按累计点数判定胜负。<br /><br />"
 		+ "两虚提前终局时，剩馀的手数按照最终局面累计点数。<br /><br />",
-        "defaultKomiText": "黑贴白3点",
+        "defaultKomiText": "黑贴白1.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
@@ -48,7 +48,7 @@ window.RoomPlugins['point-integration-weiqi'] = {
         (function () {
 // ======================== 配置 ========================
         const initialBoardSize = config.defaultBoardSize ?? 19;
-        const initialKomi = 3;
+        const initialKomi = 1.5;
         const initialMoveCap = 2 * Math.floor(initialBoardSize ** 2 / 2);
         const initialPoints = initialKomi * initialMoveCap;
         const ps = {

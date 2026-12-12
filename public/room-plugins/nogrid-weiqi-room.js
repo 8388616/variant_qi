@@ -465,19 +465,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
     }
 
-    function computeStoneNumbers() {
-        const nums = new Map();
-        const key = (s) => `${s.ix},${s.iy}`;
-        let n = 0;
-        for (const m of moveCoords) {
-            if (m.type !== 'move') continue;
-            n++;
-            const st = stones.find(s => s.ix === m.ix && s.iy === m.iy);
-            if (st) nums.set(key(st), n);
-        }
-        return nums;
-    }
-
     function drawBoard() {
         ctx.clearRect(0, 0, BOARD_SIZE_PX, BOARD_SIZE_PX);
         const diameter = getDiameter();
@@ -512,7 +499,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
         }
 
-        const numMap = showMoveNumbers ? computeStoneNumbers() : null;
 
         for (let s of stones) {
             const x = ixToX(s.ix), y = iyToY(s.iy);
@@ -576,15 +562,9 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         if (showMoveNumbers) {
             ctx.font = `bold ${Math.max(10, Math.floor(radius * 0.85))}px Arial`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            for (let s of stones) {
-                const n = numMap.get(`${s.ix},${s.iy}`);
-                if (!n) continue;
-                const x = ixToX(s.ix), y = iyToY(s.iy);
-                ctx.fillStyle = s.color === 1 ? '#fff' : '#111';
-                ctx.fillText(String(n), x, y);
-            }
+            QiSquareWeiqiCanvas.draw.freeMoveNumbers(ctx, tryPlayMode ? tryPlayMarkersSeq : replayMode ? replayMarkersSeq : liveReplayMarkers,
+                tryPlayMode ? tryPlayStep : replayMode ? replayStep : liveViewStep, stones,
+                (ix, iy) => [ixToX(ix), iyToY(iy)], radius, userBoardMarks);
         }
 
         for (const key of Object.keys(userBoardMarks)) {

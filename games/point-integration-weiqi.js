@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { WeiqiSuperkoHistory, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
 
 // 每手对应 3 点贴点，开局直接从黑方扣除并加给白方。
-const KOMI_PER_MOVE = 3;
+const KOMI_PER_MOVE = 1.5;
 
 /** 点数文案：整数不带小数点，平分产生的 .5 保留一位（如 123.5） */
 function formatPoints(v) {
@@ -256,6 +256,30 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         return this.pointTotalsHistory.length >= this.moveCap();
     }
 
+    // 真人和电脑在写入新盘面后、广播前共用这一结算入口。
+    resolveMoveOutcome() {
+        if (!this.recordPositionPoints()) return false;
+        this.finishByPoints(false);
+        return true;
+    }
+
+    // 人机虚着也走本站的着法记录与换手流程。电脑没有 WebSocket，
+    // 公共双虚逻辑在单人房间会直接结束，须在此之前补齐剩余积分。
+    _resolvePass(slot) {
+        qiProtocol.weiqiPass(this, null, slot, {
+            beforeCommit: () => {
+                if (!this.computerSlot && !this._drainClockBeforeMove(slot)) return false;
+                const full = this.resolveMoveOutcome();
+                if (!full && this.passCounter === 1 &&
+                    (!this.room.getPlayerBySlot('player1') || !this.room.getPlayerBySlot('player2'))) {
+                    this.finishByPoints(true);
+                }
+                return true;
+            }
+        });
+        this._syncClockAfterTurnChange();
+    }
+
     basePointTotals() {
         const startingPoints = KOMI_PER_MOVE * this.moveCap();
         return { player1: -startingPoints, player2: startingPoints };
@@ -379,14 +403,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
                 const before = () => this._drainClockBeforeMove(moveSlot);
                 qiProtocol.weiqiMove(this, ws, msg, moveSlot, {
                     beforeCommit: before,
-                    // 落子已写进盘面、换手与广播之前：结算该局面的点数；到下满手数就终局（并压住换手）
-                    afterPlace: () => {
-                        if (this.recordPositionPoints()) {
-                            this.finishByPoints(false);
-                            return true;
-                        }
-                        return false;
-                    }
+                    afterPlace: () => this.resolveMoveOutcome()
                 });
                 this._syncClockAfterTurnChange();
                 break;
@@ -398,21 +415,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
                     qiProtocol.notifyTimeControlRequired(this, ws, passSlot);
                     return;
                 }
-                // 虚着不改盘面：在提交前（时钟扣时之后）结算即可，这样紧随的广播就带着新点数
-                const beforeP = () => {
-                    if (!this._drainClockBeforeMove(passSlot)) return false;
-                    if (this.recordPositionPoints()) {
-                        this.finishByPoints(false);
-                    }
-                    return true;
-                };
-                qiProtocol.weiqiPass(this, ws, passSlot, { beforeCommit: beforeP });
-                // 单方在场时 weiqiPass 会自己结束（不经过 startScoreCounting）→ 补一次终局结算
-                if (this.gameOver && !this.winner && !this.recordResultText) {
-                    this.finishByPoints(true);
-                    this.broadcast({ type: 'broadcast', action: 'endAgreed', ...this.getState() });
-                }
-                this._syncClockAfterTurnChange();
+                this._resolvePass(passSlot);
                 break;
             }
 
@@ -511,10 +514,8 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         this.pointTotals = this.pointTotalsHistory.length > 0
             ? { ...this.pointTotalsHistory[this.pointTotalsHistory.length - 1] }
             : this.basePointTotals();
-        if (this.historyBoards.length == 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
-        else
-            this.board = this.copyBoard(this.historyBoards.at(-1));
+        this.board = this.copyBoard(this.historyBoards.at(-1) || this.openingBoard);
+        this.passCounter = this.moveCoords.at(-1)?.type === 'pass' ? 1 : 0;
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
         this._syncClockAfterTurnChange();
     }
@@ -650,6 +651,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         this.resetToEmpty();
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
+        this.openingBoard = this.copyBoard(this.board);
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(PointIntegrationWeiqiRoom.parseMove);

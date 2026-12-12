@@ -495,23 +495,13 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 }
             }
             // 显示序号时:红/蓝棋子的序号(公共数字层被本层棋子盖住,补画;白字同黑子)
-            if (ps.showMoveNumbers && Array.isArray(ps.moveLog)) {
-                const b = ps.board || [];
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const m = ps.moveLog[i];
-                    if (!m) continue;
-                    if (m.row < 0 || m.row >= N || m.col < 0 || m.col >= N) continue;
-                    const v = b[m.row] ? b[m.row][m.col] : 0;
-                    if (v !== 3 && v !== 4) continue;
-                    const numStr = String(i + 1);
-                    const fs = Math.max(9, Math.floor(cell * (numStr.length >= 3 ? 0.34 : 0.44)));
-                    const tx = pad + m.col * cell;
-                    const ty = pad + (N - 1 - m.row) * cell;
-                    ctx.font = 'bold ' + fs + 'px Arial';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillStyle = '#fff';
-                    ctx.fillText(numStr, tx, ty + 1);
+            if (ps.showMoveNumbers) {
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps);
+                for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+                    if ((b[r][c] === 3 || b[r][c] === 4) && nums[r][c]) {
+                        QiSquareWeiqiCanvas.draw.moveNumberAt(ctx, nums[r][c], pad + c * cell,
+                            pad + (N - 1 - r) * cell, cell, '#fff');
+                    }
                 }
             }
             if (useView) ctx.restore();

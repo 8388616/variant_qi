@@ -135,31 +135,6 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
             if (v === MINE) return minesVisibleForMarks();
             return v === 0;
         }
-        function numsSweep() {
-            const n = ps.BOARD_SIZE, nums = Array(n).fill().map(() => Array(n).fill(0));
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const mk = ps.tryPlayMarkers[i];
-                    if (mk?.[0] && (ps.board[mk[0].row][mk[0].col] === 1 || ps.board[mk[0].row][mk[0].col] === 2)) nums[mk[0].row][mk[0].col] = i;
-                }
-            } else if (ps.replayMode) {
-                for (let i = 1; i <= ps.replayStep; i++) {
-                    const mk = ps.replayMarkers[i];
-                    if (mk?.[0] && (ps.board[mk[0].row][mk[0].col] === 1 || ps.board[mk[0].row][mk[0].col] === 2)) nums[mk[0].row][mk[0].col] = i;
-                }
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) {
-                    const mk = ps.liveReplayMarkers[i];
-                    if (mk?.[0] && (ps.board[mk[0].row][mk[0].col] === 1 || ps.board[mk[0].row][mk[0].col] === 2)) nums[mk[0].row][mk[0].col] = i;
-                }
-            } else {
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const m = ps.moveLog[i];
-                    if (m && (ps.board[m.row][m.col] === 1 || ps.board[m.row][m.col] === 2)) nums[m.row][m.col] = i + 1;
-                }
-            }
-            return nums;
-        }
 
         function showMineCountsOnStones() {
             if (!(ps.replayMode && !ps.tryPlayMode)) return true;
@@ -213,7 +188,7 @@ const scoreTitle = document.getElementById('scoreTitle'), scoreBoard = document.
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true,
                   cellKind: (r, c, v) => (v === MINE ? 'attachment' : QiSquareWeiqiCanvas.boardMarkCellKind(v)) });
             if (ps.showMoveNumbers) {
-                const nums = numsSweep();
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps);
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
             } else if (!ps.showEstimateActive && ps.minesweeperHints && showMineCountsOnStones())
              {

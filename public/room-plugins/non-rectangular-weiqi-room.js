@@ -1851,7 +1851,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     const markers = tryPlayMarkers[i];
                     if (markers && markers.length > 0) {
                         const m = markers[0];
-                        if (m.vertex !== undefined && board[m.vertex] !== 0)
+                        if (m.vertex !== undefined)
                             nums[m.vertex] = i;
                     }
                 }
@@ -1860,7 +1860,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     const markers = replayMarkers[i];
                     if (markers && markers.length > 0) {
                         const m = markers[0];
-                        if (m.vertex !== undefined && board[m.vertex] !== 0)
+                        if (m.vertex !== undefined)
                             nums[m.vertex] = i;
                     }
                 }
@@ -1869,14 +1869,14 @@ const scoreTitle = document.getElementById('scoreTitle');
                     const markers = liveReplayMarkers[i];
                     if (markers && markers.length > 0) {
                         const m = markers[0];
-                        if (m.vertex !== undefined && board[m.vertex] !== 0)
+                        if (m.vertex !== undefined)
                             nums[m.vertex] = i;
                     }
                 }
             } else {
                 for (let i = 0; i < moveLog.length; i++) {
                     const m = moveLog[i];
-                    if (m && m.vertex !== undefined && board[m.vertex] !== 0)
+                    if (m && m.vertex !== undefined)
                         nums[m.vertex] = i + 1;
                 }
             }
@@ -1945,10 +1945,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             const stoneShape = QiSquareWeiqiCanvas.getStoneShape?.();
             const hexTriangle = VIEW.trianglesPointDown && stoneShape === 'triangle';
             const pieceRadius = hexTriangle ? VIEW.cellSize * 0.684 : stoneRadius;
-            const markerRadius = hexTriangle ? stoneRadius * 2 : stoneRadius;
-            const markSize = hexTriangle
-                ? Math.min(VIEW.markLen(markerRadius), pieceRadius * 0.52)
-                : VIEW.markLen(markerRadius);
+            const triangleScale = hexTriangle ? 1 : undefined;
+            const markSize = VIEW.markLen(stoneRadius);
             const lowerLastMoveMarker = showMoveNumbers || showEstimateActive;
             if (lowerLastMoveMarker) {
                 for (let { vertex, color } of lastMoveMarkers) {
@@ -1967,15 +1965,17 @@ const scoreTitle = document.getElementById('scoreTitle');
             for (let v = 0; v < VIEW.vertexCount; v++) {
                 if (board[v] === 0) continue;
                 const { x, y } = VIEW.pos[v];
-                QiSquareWeiqiCanvas.draw.stone(ctx, x, y, pieceRadius, board[v], stoneShape, 1, VIEW.trianglesPointDown?.[v]);
+                QiSquareWeiqiCanvas.draw.stone(ctx, x, y, pieceRadius, board[v], stoneShape, 1,
+                    VIEW.trianglesPointDown?.[v], triangleScale);
             }
             if (showMoveNumbers) {
                 const nums = computeStoneNumbers();
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 for (let v = 0; v < VIEW.vertexCount; v++) {
-                    if (nums[v] > 0 && board[v] !== 0) {
+                    if (nums[v] > 0) {
                         const { x, y } = VIEW.pos[v];
+                        if (!board[v]) QiSquareWeiqiCanvas.draw.boardMarkGap(ctx, x, y, stoneRadius / .44);
                         const numStr = nums[v].toString();
                         const fontSize = Math.max(8, Math.floor(VIEW.numberFontPx(stoneRadius, numStr.length)));
                         ctx.font = `bold ${fontSize}px Arial`;
@@ -1988,7 +1988,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 for (let { vertex, color } of lastMoveMarkers) {
                     if (vertex === undefined) continue;
                     const { x, y } = VIEW.pos[vertex];
-                    QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, markerRadius, markSize, color, stoneShape);
+                    QiSquareWeiqiCanvas.draw.lastMoveMarkerUpper(ctx, x, y, stoneRadius, markSize, color, stoneShape, hexTriangle);
                 }
             }
             for (const key of Object.keys(userBoardMarks)) {
@@ -2035,7 +2035,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ctx.beginPath();
                     // 悬停预览与棋子同径（三角五子棋/围棋一致）
                     QiSquareWeiqiCanvas.traceStoneOutline(ctx, x, y, pieceRadius, stoneShape,
-                        hoverColor === '#fff' ? 2 : 1, VIEW.trianglesPointDown?.[hoverVertex]);
+                        hoverColor === '#fff' ? 2 : 1, VIEW.trianglesPointDown?.[hoverVertex], triangleScale);
                     ctx.fillStyle = hoverColor;
                     ctx.fill();
                     ctx.globalAlpha = 1.0;

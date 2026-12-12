@@ -263,7 +263,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             return { board: finalBoard, markers, applied, gameEnd: false };
         }
 
+        let liveTurns = [], replayTurns = [];
+
         function rebuildSyncLiveReplay(moveCoords, openingBoard) {
+            liveTurns = moveCoords || [];
             const n = ps.BOARD_SIZE;
             const opening = openingBoard || ps.liveOpeningBoard;
             let cur = opening?.length === n ? QiSquareWeiqiCanvas.deepCopyBoard(opening) : QiSquareWeiqiCanvas.initBoardArray(n);
@@ -302,6 +305,52 @@ const scoreTitle = document.getElementById('scoreTitle');
             return point && { ...point, color: ps.mySlot === 'player1' ? 1 : 2 };
         }
 
+        // 同点落子和全同产生的洞没有存活棋子标记。按回合坐标还原，初始洞不编号。
+        function drawSyncNumbersAndHoles(d, lowerMarker) {
+            const n = ps.BOARD_SIZE, cell = ps.CELL_SIZE;
+            const turns = ps.replayMode ? replayTurns : liveTurns;
+            const step = ps.replayMode ? ps.replayStep : ps.liveViewStep;
+            const nums = !ps.showMoveNumbers ? null : ps.tryPlayMode
+                ? computeStoneNumbers() : QiSquareWeiqiCanvas.initBoardArray(n);
+            const holes = [];
+            if (!ps.tryPlayMode) {
+                for (let i = nums ? 1 : step; i <= step && i > 0; i++) {
+                    const turn = turns[i - 1];
+                    if (!turn) continue;
+                    for (const point of [turn.blackPass ? null : turn.black, turn.whitePass ? null : turn.white]) {
+                        if (!point) continue;
+                        const { row, col } = point;
+                        if (nums) nums[row][col] = i;
+                        if (i === step && ps.board[row][col] === -1
+                            && !holes.some(p => p.row === row && p.col === col)) holes.push(point);
+                    }
+                }
+            }
+            const blank = R().getHoleDisplayStyle() === 'void';
+            if (nums) {
+                d.moveNumbersOnStones(ctx, nums, ps.board, n, ps.PADDING, cell,
+                    QiSquareWeiqiCanvas.stoneMarksForView(ps), ps.userBoardMarks);
+                for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+                    if (nums[r][c] && ps.board[r][c] === -1) {
+                        d.moveNumberAt(ctx, nums[r][c], ps.PADDING + c * cell,
+                            ps.PADDING + (n - 1 - r) * cell, cell, blank ? '#000' : '#fff');
+                    }
+                }
+            }
+            for (const { row, col } of holes) {
+                const x = ps.PADDING + col * cell, y = ps.PADDING + (n - 1 - row) * cell;
+                const a = lowerMarker ? .44 * cell : 0;
+                const b = lowerMarker ? .184 * cell : .352 * cell;
+                ctx.beginPath();
+                ctx.moveTo(x + a, y + a);
+                ctx.lineTo(x + a, y + b);
+                ctx.lineTo(x + b, y + a);
+                ctx.closePath();
+                ctx.fillStyle = blank ? '#713509' : '#fff4cc';
+                ctx.fill();
+            }
+        }
+
         function holeDrawBoard() {
             const d = QiSquareWeiqiCanvas.draw;
             const cs = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
@@ -328,17 +377,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
-            if (ps.showMoveNumbers && typeof computeStoneNumbers === 'function') {
-                const nums = ps.tryPlayMode ? computeStoneNumbers() : QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
-                if (!ps.tryPlayMode) {
-                    const marks = ps.replayMode ? ps.replayMarkers : ps.liveReplayMarkers;
-                    const step = ps.replayMode ? ps.replayStep : ps.liveViewStep;
-                    for (let i = 1; i <= step; i++) {
-                        for (const { row, col } of marks[i] || []) nums[row][col] = i;
-                    }
-                }
-                d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            }
+            drawSyncNumbersAndHoles(d, lowerLastMoveMarker);
             d.hoverPreviewStone(ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                 tryPlayMode: ps.tryPlayMode,
                 tryPlayCurrentPlayer: ps.tryPlayCurrentPlayer,
@@ -393,6 +432,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             drawBoard: holeDrawBoard,
             rebuildLiveReplayFromMoveCoords: rebuildSyncLiveReplay,
             enterReplayMode(data) {
+                replayTurns = data.moves || [];
                 const n = ps.BOARD_SIZE;
                 let cur = QiSquareWeiqiCanvas.initBoardArray(n);
                 if (data.initialPosition && data.initialPosition.length) {

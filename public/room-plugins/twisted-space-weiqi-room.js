@@ -338,17 +338,17 @@ if (sizeSelect) {
             if (replayMode && tryPlayMode) {
                 for (let i = 1; i <= tryPlayStep; i++) {
                     const m = tryPlayMarkers[i] && tryPlayMarkers[i][0];
-                    if (m && board[m.row][m.col] !== 0) nums[m.row][m.col] = i;
+                    if (m) nums[m.row][m.col] = i;
                 }
             } else if (replayMode) {
                 for (let i = 1; i <= replayStep; i++) {
                     const m = replayMarkers[i] && replayMarkers[i][0];
-                    if (m && board[m.row][m.col] !== 0) nums[m.row][m.col] = i;
+                    if (m) nums[m.row][m.col] = i;
                 }
             } else {
-                for (let i = 0; i < moveLog.length; i++) {
+                for (let i = 0; i < liveViewStep && i < moveLog.length; i++) {
                     const m = moveLog[i];
-                    if (m && board[m.row][m.col] !== 0) nums[m.row][m.col] = i + 1;
+                    if (m) nums[m.row][m.col] = i + 1;
                 }
             }
             return nums;
@@ -546,7 +546,7 @@ if (sizeSelect) {
                 ctx.textBaseline = 'middle';
                 for (let r = 0; r < ROWS; r++) {
                     for (let c = 0; c <= 2 * r; c++) {
-                        if (nums[r][c] > 0 && board[r][c] !== 0) {
+                        if (nums[r][c] > 0) {
                             const p = triCellCenter(r, c);
                             ctx.fillStyle = board[r][c] === 1 ? '#fff' : '#000';
                             ctx.font = `bold ${Math.max(8, Math.floor(stoneRadius * 1))}px Arial`;

@@ -518,7 +518,8 @@ window.RoomPlugins['custom-weiqi'] = {
                         if (!n) continue;
                         const pt = shapePointAt(r, c);
                         if (!pt) continue;
-                        ctx.fillStyle = (ps.board[r] && ps.board[r][c] === 1) ? '#fff' : '#222';
+                        if (!ps.board[r][c]) QiSquareWeiqiCanvas.draw.boardMarkGap(ctx, pt.x, pt.y, cellSize);
+                        ctx.fillStyle = ps.board[r][c] === 1 ? '#fff' : '#000';
                         ctx.fillText(String(n), pt.x, pt.y);
                     }
                 }
@@ -879,7 +880,6 @@ window.RoomPlugins['custom-weiqi'] = {
             removeGroup(board, row, col, color, numGrid) {
                 for (const [r, c] of this.collectGroup(board, row, col, color)) {
                     board[r][c] = 0;
-                    if (numGrid) numGrid[r][c] = 0;
                 }
             }
 

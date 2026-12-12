@@ -480,56 +480,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             return true;
         }
 
-        function computeCompoundStoneNumbers() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const markers = ps.tryPlayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const turnNum = i;
-                        for (const m of markers) {
-                            if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = turnNum;
-                        }
-                    }
-                }
-            } else if (ps.replayMode) {
-                for (let i = 1; i <= ps.replayStep; i++) {
-                    const markers = ps.replayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const turnNum = i;
-                        for (const m of markers) {
-                            if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = turnNum;
-                        }
-                    }
-                }
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) {
-                    const markers = ps.liveReplayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const turnNum = i;
-                        for (const m of markers) {
-                            if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = turnNum;
-                        }
-                    }
-                }
-            } else {
-                let handNum = 0;
-                for (const m of ps.moveLog) {
-                    if (!m) continue;
-                    handNum++;
-                    if (m.type === 'move' && m.stones) {
-                        for (const [r, c] of m.stones) {
-                            if (r < ps.BOARD_SIZE && c < ps.BOARD_SIZE && ps.board[r][c] !== 0)
-                                nums[r][c] = handNum;
-                        }
-                    }
-                }
-            }
-            return nums;
-        }
 
         function drawCompoundBoard() {
             const d = C().draw;
@@ -552,7 +502,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
-                const nums = computeCompoundStoneNumbers();
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps);
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
 
@@ -776,16 +726,12 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         function updateShapeColors() {
-            const isWhite = compoundPalettePlayerVal() === 2;
-            document.querySelectorAll('.piece-btn .stone').forEach(stone => {
-                const owner = stone.getAttribute('data-owner');
-                const selfTone = isWhite ? 'white' : 'black';
-                const oppTone = isWhite ? 'black' : 'white';
-                stone.setAttribute('data-tone', owner === 'self' ? selfTone : oppTone);
-                stone.style.background = '';
-                stone.style.border = '';
+            const player = compoundPalettePlayerVal();
+            document.querySelectorAll('#shapeSelector .shape-grid').forEach((grid, idx) => {
+                C().draw.compoundShape(grid, SHAPE_LIST[idx], player, SHAPE_STONE_OWNERS);
             });
         }
+        window.addEventListener('qiStoneAppearanceChanged', updateShapeColors);
 
         function updateShapeAvailability() {
             const buttons = document.querySelectorAll('.piece-btn');
@@ -820,30 +766,12 @@ const scoreTitle = document.getElementById('scoreTitle');
         function createShapeButtons(setLiveViewStepFn) {
             const container = document.getElementById('shapeSelector');
             container.innerHTML = '';
-            SHAPE_LIST.forEach((shape, idx) => {
+            SHAPE_LIST.forEach((_, idx) => {
                 const btn = document.createElement('div');
                 btn.className = 'piece-btn' + (idx === 0 ? ' active' : '');
                 btn.dataset.shapeIndex = idx;
                 const grid = document.createElement('div');
                 grid.className = 'shape-grid';
-                for (let r = -1; r <= 1; r++) {
-                    for (let c = -1; c <= 1; c++) {
-                        const cell = document.createElement('div');
-                        cell.style.width = '13px';
-                        cell.style.height = '13px';
-                        cell.style.display = 'flex';
-                        cell.style.alignItems = 'center';
-                        cell.style.justifyContent = 'center';
-                        const posIndex = shape.findIndex(([rr, cc]) => rr === r && cc === c);
-                        if (posIndex !== -1) {
-                            const stone = document.createElement('div');
-                            stone.className = 'stone';
-                            stone.setAttribute('data-owner', posIndex === 1 ? 'opponent' : 'self');
-                            cell.appendChild(stone);
-                        }
-                        grid.appendChild(cell);
-                    }
-                }
                 btn.appendChild(grid);
                 container.appendChild(btn);
                 btn.addEventListener('click', () => {

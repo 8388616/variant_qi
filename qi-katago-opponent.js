@@ -62,6 +62,7 @@ function syncTurnAfterComputerAction(self) {
 }
 
 function isSyncWeiqi(self) { return engineGameId(self) === 'sync-weiqi'; }
+function isPointIntegration(self) { return engineGameId(self) === 'point-integration-weiqi'; }
 
 function supportsSquareWeiqiGtp(self) {
     // 方格棋类（围棋 / 五子棋）通用判定：tryPlaceStone = 普通单子落子；
@@ -109,6 +110,8 @@ function engineKomi(self) {
     // 发过去会被当成 unknown command，极个别实现还会因此让整条同步失败。
     if (self && self.katagoNoKomi) return undefined;
     const k = readKomi(self);
+    // 点数积分引擎自行计算 2 × 每手贴点 × 总手数，GTP 直接传每手贴点。
+    if (isPointIntegration(self)) return k;
     return Number.isFinite(k) ? Math.round(k * 2 * 1000) / 1000 : k;
 }
 
@@ -238,6 +241,12 @@ function buildKatagoSetupOpts(self, board) {
         }
         // 不 return：下面仍照常备好 opts.lastMove —— 重放成功时用不到它，重放失败退回快照同步时
         // 还靠它把引擎行棋方翻正（否则退回后轮到白会被引擎拒绝）。
+    }
+    if (isPointIntegration(self)) {
+        // final_score 返回按当前局面补完余下手数的白减黑总分。已贴点，不再加贴。
+        const remaining = self.moveCap() - opts.moveCount;
+        opts.expectedPointDiff = self.pointTotals.player2 - self.pointTotals.player1 - remaining * self.computeLead();
+        return opts;
     }
     if (typeof self.getKatagoSymmetryAxis === 'function') {
         // 一手可能落两颗子并提子，对称围棋无法用「快照减掉末手」还原。
@@ -997,7 +1006,7 @@ async function verifyEngineState(self, session, gen, trigger) {
     if (!session || session.dead || typeof session.probeBoard !== 'function') return;
     if (gen !== self._qiKatagoGen || session !== self._qiKatago) return;
     const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
-    const beforeProbe = symmetry ? self.moveCoords.length : null;
+    const beforeProbe = symmetry || isPointIntegration(self) ? self.moveCoords.length : null;
     const size = Number(self.boardSize);
     const width = Number(self.katagoBoardWidth) || size;
     const height = Number(self.katagoBoardHeight) || size;
@@ -1009,7 +1018,7 @@ async function verifyEngineState(self, session, gen, trigger) {
     }
     if (!probed) return;   // 不支持的引擎/特殊格棋盘：无法比对
     if (gen !== self._qiKatagoGen || session !== self._qiKatago || self.gameOver) return;
-    if (symmetry && beforeProbe !== self.moveCoords.length) return;
+    if (beforeProbe !== null && beforeProbe !== self.moveCoords.length) return;
 
     // 站点盘面 = probed.stones 的比对：坐标系不同的棋盘（六角）要先把站点格换算成引擎格
     const coordOf = (typeof self.katagoCoordOf === 'function') ? self.katagoCoordOf.bind(self) : null;
@@ -1130,7 +1139,7 @@ async function verifyEngineState(self, session, gen, trigger) {
         await session.setupGame(buildKatagoSetupOpts(self, snap));
     } catch (err) {
         console.error('KataGo 自检后重同步失败', err && err.message ? err.message : err);
-        if (symmetry || directed) session.destroy();
+        if (symmetry || directed || isPointIntegration(self)) session.destroy();
     }
 }
 
@@ -1303,6 +1312,7 @@ function maybeScheduleKatago(self) {
             // 引擎可能已经/没有走子，局面未必与服务端一致：自检并重同步
             verifyEngineState(self, self._qiKatago, gen, '电脑思考失败').catch(() => { /* ignore */ });
         }).finally(() => {
+            if (gen === self._qiKatagoGen && self.gameOver && isPointIntegration(self)) stopKatago(self);
             if (gen === self._qiKatagoGen) self._qiKatagoBusy = false;
             // 一「回合」能连走多手的棋种（先一各二围棋：黑第 1 手之后双方各连走两手）：
             // 电脑走完一手后可能**还是**它走，这里再排一次；普通棋种走完就换人，等于空跑。
@@ -1378,7 +1388,8 @@ async function ensureKatagoEngine(self, opts) {
         }
 
         const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
-        const trackMoveCount = symmetry || isSyncWeiqi(self) || engineDirId(self) === 'directed-weiqi';
+        const primeBeforeCheck = symmetry || isPointIntegration(self);
+        const trackMoveCount = primeBeforeCheck || isSyncWeiqi(self) || engineDirId(self) === 'directed-weiqi';
         // 唤醒期间人类可能虚着，棋子位置不变，但轮次和着法历史仍须同步。
         for (let attempt = 0; attempt < 4; attempt++) {
             const snap = typeof self.copyBoard === 'function'
@@ -1389,7 +1400,7 @@ async function ensureKatagoEngine(self, opts) {
             try {
                 syncOpts = buildKatagoSetupOpts(self, snap);
                 await session.setupGame(syncOpts);
-                if (symmetry && gen === self._qiKatagoGen) await session.primeNn();
+                if (primeBeforeCheck && gen === self._qiKatagoGen) await session.primeNn();
             } catch (error) {
                 session.destroy();
                 throw error;
@@ -1406,7 +1417,7 @@ async function ensureKatagoEngine(self, opts) {
         // 开局同步后再前向一次：把该路数首次推理从「电脑第一手」挪到这里
         // （若预热已是同路数则 primeNn 内部会跳过）
         try {
-            if (!symmetry) await session.primeNn();
+            if (!primeBeforeCheck) await session.primeNn();
         } catch (err) {
             if (engineGameId(self) === 'rus-weiqi') {
                 session.destroy();
@@ -1578,9 +1589,9 @@ function handleHumanPassVsComputer(self, ws, slot) {
         self.compoundPass(slot, () => startScoreVsComputer(self, true));
         if (self.pendingScore || self.gameOver) return;
         self._syncClockAfterTurnChange();
-    } else if (typeof self.getKatagoSymmetryAxis === 'function') {
+    } else if (typeof self.getKatagoSymmetryAxis === 'function' || isPointIntegration(self)) {
         self._resolvePass(slot, () => { scoring = true; });
-        syncHumanSymmetryTurn(self, ws, self.moveCoords.at(-1), scoring);
+        syncHumanHistoryTurn(self, ws, self.moveCoords.at(-1), scoring);
         return;
     } else if (typeof self._resolvePass === 'function') {
         self._resolvePass(slot);
@@ -1633,7 +1644,8 @@ function handleHumanPassVsComputer(self, ws, slot) {
     startKatagoEngineInBackground(self, ws, { preferPrepared: true, abortMatchOnFail: true });
 }
 
-function syncHumanSymmetryTurn(self, ws, move, scoring = false) {
+function syncHumanHistoryTurn(self, ws, move, scoring = false) {
+    if (self.gameOver) { stopKatago(self); return; }
     touchKatagoActivity(self);
     const session = self._qiKatago;
     if (!session || session.dead) {
@@ -1645,14 +1657,14 @@ function syncHumanSymmetryTurn(self, ws, move, scoring = false) {
     const isCurrent = () => gen === self._qiKatagoGen && self._qiKatago === session;
     self._qiKatagoBusy = true;
     session.play(colorOfSlot(move.player), move.row ?? null, move.col ?? null,
-        { symmetryAxis: self.getKatagoSymmetryAxis(move.symmetryAxis), isCurrent })
+        { symmetryAxis: self.getKatagoSymmetryAxis?.(move.symmetryAxis), isCurrent })
         .then(async () => {
             if (!isCurrent()) return;
             if (scoring) startScoreVsComputer(self);
             else await verifyEngineState(self, session, gen, move.type === 'pass' ? '人类虚着' : '人类着法');
         }).catch((err) => {
             if (!isCurrent()) return;
-            console.error('对称围棋同步引擎着法失败', err);
+            console.error(`[katago:${engineGameId(self)}] 同步引擎着法失败`, err);
             session.destroy();
             if (scoring) startScoreVsComputer(self);
             else {
@@ -1902,7 +1914,7 @@ function install(self, gameId) {
                 if (typeof this.performUndo === 'function') this.performUndo(steps, ws);
                 if ((this.moveHistory || []).length >= beforeUndo) return;
                 if (rated) this._qiRatedUndoCount = (this._qiRatedUndoCount || 0) + 1;
-                if (typeof this.getKatagoSymmetryAxis === 'function') {
+                if (typeof this.getKatagoSymmetryAxis === 'function' || isPointIntegration(this)) {
                     const waking = this._qiKatagoWakePromise;
                     stopKatago(this);
                     const gen = this._qiKatagoGen;
@@ -1948,8 +1960,8 @@ function install(self, gameId) {
                 const handsBefore = (this.moveHistory && this.moveHistory.length) || 0;
                 if (origHM) origHM(ws, msg);
                 if (!(this.moveHistory && this.moveHistory.length > handsBefore)) return;
-                if (typeof this.getKatagoSymmetryAxis === 'function') {
-                    syncHumanSymmetryTurn(this, ws, this.moveCoords.at(-1));
+                if (typeof this.getKatagoSymmetryAxis === 'function' || isPointIntegration(this)) {
+                    syncHumanHistoryTurn(this, ws, this.moveCoords.at(-1));
                     return;
                 }
                 touchKatagoActivity(this);

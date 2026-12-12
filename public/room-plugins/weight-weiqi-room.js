@@ -189,44 +189,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (board[r][c] !== 0) return false;
                 return true;
             }
-            function computeStoneNumbers() {
-                const nums = Array(boardSize).fill().map(() => Array(boardSize).fill(0));
-                if (ps.replayMode && ps.tryPlayMode) {
-                    for (let i = 1; i <= ps.tryPlayStep; i++) {
-                        const markers = ps.tryPlayMarkers[i];
-                        if (markers && markers.length > 0) {
-                            const m = markers[0];
-                            if (m.row < boardSize && m.col < boardSize && board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = i;
-                        }
-                    }
-                } else if (ps.replayMode) {
-                    for (let i = 1; i <= ps.replayStep; i++) {
-                        const markers = ps.replayMarkers[i];
-                        if (markers && markers.length > 0) {
-                            const m = markers[0];
-                            if (m.row < boardSize && m.col < boardSize && board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = i;
-                        }
-                    }
-                } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                    for (let i = 1; i <= ps.liveViewStep; i++) {
-                        const markers = ps.liveReplayMarkers[i];
-                        if (markers && markers.length > 0) {
-                            const m = markers[0];
-                            if (m.row < boardSize && m.col < boardSize && board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = i;
-                        }
-                    }
-                } else {
-                    for (let i = 0; i < ps.moveLog.length; i++) {
-                        const m = ps.moveLog[i];
-                        if (m && m.row < boardSize && m.col < boardSize && board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i + 1;
-                    }
-                }
-                return nums;
-            }
 
             ctx.clearRect(0, 0, 600, 600);
             ctx.lineWidth = 1.5;
@@ -397,12 +359,12 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
 
             if (ps.showMoveNumbers) {
-                const nums = computeStoneNumbers();
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps);
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 for (let r = 0; r < boardSize; r++) {
                     for (let c = 0; c < boardSize; c++) {
-                        if (nums[r][c] > 0 && board[r][c] !== 0) {
+                        if (nums[r][c] > 0) {
                             const sx = PADDING + c * CELL_SIZE + CELL_SIZE / 2;
                             const sy = PADDING + (boardSize - 1 - r) * CELL_SIZE + CELL_SIZE / 2;
                             const numStr = nums[r][c].toString();

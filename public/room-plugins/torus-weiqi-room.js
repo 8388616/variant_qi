@@ -567,7 +567,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                         for (const cc of columnImages(c, n, s, D)) {
                             const x = lineX(cc, g);
                             const y = lineY(rr, g);
-                            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val, undefined, shInv);
+                            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val, undefined, shInv,
+                                false, undefined, r * n + c);
                         }
                     }
                 }
@@ -651,13 +652,14 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ctx.textBaseline = 'middle';
                 for (let r = 0; r < n; r++) {
                     for (let c = 0; c < n; c++) {
-                        if (nums[r][c] > 0 && ps.board[r][c] !== 0) {
+                        if (nums[r][c] > 0) {
                             const numStr = String(nums[r][c]);
                             const fontSize = Math.max(9, Math.floor(cell * (numStr.length >= 3 ? 0.34 : 0.44)));
                             ctx.font = `bold ${fontSize}px Arial`;
                             ctx.fillStyle = ps.board[r][c] === 1 ? '#fff' : '#000';
                             for (const rr of torusImages(r, n, s, D, ps.torusOffsetRow)) {
                                 for (const cc of columnImages(c, n, s, D)) {
+                                    if (!ps.board[r][c]) QiSquareWeiqiCanvas.draw.boardMarkGap(ctx, lineX(cc, g), lineY(rr, g), cell);
                                     ctx.fillText(numStr, lineX(cc, g), lineY(rr, g) + 1);
                                 }
                             }
@@ -690,7 +692,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                     for (const rr of torusImages(hr, n, s, D, ps.torusOffsetRow)) {
                         for (const cc of columnImages(hc, n, s, D)) {
                             ctx.beginPath();
-                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
+                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius,
+                                undefined, hoverColor === '#fff' ? 2 : 1, false, undefined, hr * n + hc);
                             ctx.fillStyle = hoverColor;
                             ctx.fill();
                         }

@@ -275,41 +275,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             return newBoard;
         }
 
-        function removeGroupWithNum(board, numGrid, row, col, color, boardSize) {
-            const queue = [[row, col]];
-            board[row][col] = 0;
-            numGrid[row][col] = 0;
-            const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-            while (queue.length) {
-                const [r, c] = queue.shift();
-                for (const [dr, dc] of dirs) {
-                    const nr = r + dr;
-                    const nc = c + dc;
-                    if (nr >= 0 && nr < boardSize && nc >= 0 && nc < boardSize && board[nr][nc] === color) {
-                        board[nr][nc] = 0;
-                        numGrid[nr][nc] = 0;
-                        queue.push([nr, nc]);
-                    }
-                }
-            }
-        }
-
-        function magneticRemoveDeadGroupsClientWithNum(board, numGrid, boardSize) {
-            let changed;
-            do {
-                changed = false;
-                for (let i = 0; i < boardSize; i++) {
-                    for (let j = 0; j < boardSize; j++) {
-                        const val = board[i][j];
-                        if (val !== 0 && !QiWeiqiSquarePageRuntime.hasLiberty(board, i, j, boardSize)) {
-                            removeGroupWithNum(board, numGrid, i, j, val, boardSize);
-                            changed = true;
-                        }
-                    }
-                }
-            } while (changed);
-        }
-
         function magneticApplyMoveWeakClientWithNum(board, numGrid, row, col, playerVal, boardSize) {
             const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
             for (const [dr, dc] of dirs) {
@@ -337,7 +302,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     board[newR][newC] = targetColor;
                     board[targetR][targetC] = 0;
                     const t = numGrid[targetR][targetC];
-                    numGrid[targetR][targetC] = numGrid[newR][newC];
+                    numGrid[targetR][targetC] = 0;
                     numGrid[newR][newC] = t;
                 }
             }
@@ -372,7 +337,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     board[newR][newC] = color;
                     board[r][c] = 0;
                     const t = numGrid[r][c];
-                    numGrid[r][c] = numGrid[newR][newC];
+                    numGrid[r][c] = 0;
                     numGrid[newR][newC] = t;
                 }
             };
@@ -415,7 +380,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             newBoard[row][col] = playerVal;
             newNum[row][col] = moveNum;
             magneticApplyMoveClientWithNum(newBoard, newNum, row, col, playerVal, boardSize);
-            magneticRemoveDeadGroupsClientWithNum(newBoard, newNum, boardSize);
+            magneticRemoveDeadGroupsClient(newBoard, boardSize);
             return { board: newBoard, numGrid: newNum };
         }
 

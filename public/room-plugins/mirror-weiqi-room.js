@@ -306,19 +306,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             return v === 1 || v === 2;
         }
 
-        function mirrorComputeStoneNumbers() {
-            const nums = Array.from({ length: ps.BOARD_SIZE }, () => Array(ps.BOARD_SIZE).fill(0));
-            const markers = ps.tryPlayMode ? ps.tryPlayMarkers
-                : ps.replayMode ? ps.replayMarkers : ps.liveReplayMarkers;
-            const step = ps.tryPlayMode ? ps.tryPlayStep
-                : ps.replayMode ? ps.replayStep : ps.liveViewStep;
-            for (let i = 1; i <= step; i++) {
-                for (const m of markers[i] || []) {
-                    if (ps.board[m.row] && isStoneVal(ps.board[m.row][m.col])) nums[m.row][m.col] = i;
-                }
-            }
-            return nums;
-        }
 
         function drawMirror(row, col, direction, preview) {
             if (!mirrorRules.DIRECTIONS.includes(direction)) return;
@@ -359,7 +346,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
-                const nums = mirrorComputeStoneNumbers();
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps, true);
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
             const hoverOptions = {

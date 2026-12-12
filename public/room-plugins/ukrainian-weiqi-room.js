@@ -371,56 +371,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             return true;
         }
 
-        function computeCompoundStoneNumbers() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const markers = ps.tryPlayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const turnNum = i;
-                        for (const m of markers) {
-                            if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = turnNum;
-                        }
-                    }
-                }
-            } else if (ps.replayMode) {
-                for (let i = 1; i <= ps.replayStep; i++) {
-                    const markers = ps.replayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const turnNum = i;
-                        for (const m of markers) {
-                            if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = turnNum;
-                        }
-                    }
-                }
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) {
-                    const markers = ps.liveReplayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const turnNum = i;
-                        for (const m of markers) {
-                            if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                                nums[m.row][m.col] = turnNum;
-                        }
-                    }
-                }
-            } else {
-                let handNum = 0;
-                for (const m of ps.moveLog) {
-                    if (!m) continue;
-                    handNum++;
-                    if (m.type === 'move' && m.stones) {
-                        for (const [r, c] of m.stones) {
-                            if (r < ps.BOARD_SIZE && c < ps.BOARD_SIZE && ps.board[r][c] !== 0)
-                                nums[r][c] = handNum;
-                        }
-                    }
-                }
-            }
-            return nums;
-        }
 
         function drawCompoundBoard() {
             const d = C().draw;
@@ -443,7 +393,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
-                const nums = computeCompoundStoneNumbers();
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps);
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
 
@@ -625,13 +575,12 @@ const BOARD_MARK_CHAR_LIST = (() => {
         }
 
         function updateShapeColors() {
-            const stones = document.querySelectorAll('.piece-btn .stone');
-            const isWhite = compoundPalettePlayerVal() === 2;
-            stones.forEach(stone => {
-                stone.style.background = isWhite ? '#ffffff' : '#222222';
-                stone.style.border = isWhite ? '1px solid #ccc' : '1px solid #444';
+            const player = compoundPalettePlayerVal();
+            document.querySelectorAll('#shapeSelector .shape-grid').forEach((grid, idx) => {
+                C().draw.compoundShape(grid, SHAPE_LIST[idx], player);
             });
         }
+        window.addEventListener('qiStoneAppearanceChanged', updateShapeColors);
 
         function updateShapeAvailability() {
             const buttons = document.querySelectorAll('.piece-btn');
@@ -672,22 +621,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 btn.dataset.shapeIndex = idx;
                 const grid = document.createElement('div');
                 grid.className = 'shape-grid';
-                for (let r = -1; r <= 1; r++) {
-                    for (let c = -1; c <= 1; c++) {
-                        const cell = document.createElement('div');
-                        cell.style.width = '32px';
-                        cell.style.height = '32px';
-                        cell.style.display = 'flex';
-                        cell.style.alignItems = 'center';
-                        cell.style.justifyContent = 'center';
-                        if (SHAPE_LIST[idx].some(([rr, cc]) => rr === r && cc === c)) {
-                            const stone = document.createElement('div');
-                            stone.className = 'stone';
-                            cell.appendChild(stone);
-                        }
-                        grid.appendChild(cell);
-                    }
-                }
                 btn.appendChild(grid);
                 container.appendChild(btn);
                 btn.addEventListener('click', () => {

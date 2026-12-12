@@ -582,7 +582,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                         for (const cc of torusImages(c, n, s, D, ps.torusOffsetCol)) {
                             const x = lineX(cc, g);
                             const y = lineY(rr, g);
-                            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val, undefined, shInv);
+                            QiSquareWeiqiCanvas.draw.stone(ctx, x, y, stoneRadius, val, undefined, shInv,
+                                false, undefined, r * n + c);
                         }
                     }
                 }
@@ -705,7 +706,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                     for (const rr of torusImages(hr, n, s, D, ps.torusOffsetRow)) {
                         for (const cc of torusImages(hc, n, s, D, ps.torusOffsetCol)) {
                             ctx.beginPath();
-                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius, undefined, hoverColor === '#fff' ? 2 : 1);
+                            QiSquareWeiqiCanvas.traceStoneOutline(ctx, lineX(cc, g), lineY(rr, g), stoneRadius,
+                                undefined, hoverColor === '#fff' ? 2 : 1, false, undefined, hr * n + hc);
                             ctx.fillStyle = hoverColor;
                             ctx.fill();
                         }

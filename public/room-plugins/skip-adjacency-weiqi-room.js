@@ -265,27 +265,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 return true;
             }, { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
-                const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-                if (ps.replayMode && ps.tryPlayMode) {
-                    for (let i = 1; i <= ps.tryPlayStep; i++) {
-                        const markers = ps.tryPlayMarkers[i];
-                        if (markers && markers[0] && ps.board[markers[0].row] && ps.board[markers[0].row][markers[0].col] !== 0)
-                            nums[markers[0].row][markers[0].col] = i;
-                    }
-                } else if (ps.replayMode) {
-                    for (let i = 1; i <= ps.replayStep; i++) {
-                        const markers = ps.replayMarkers[i];
-                        if (markers && markers[0] && ps.board[markers[0].row] && ps.board[markers[0].row][markers[0].col] !== 0)
-                            nums[markers[0].row][markers[0].col] = i;
-                    }
-                } else {
-                    const upto = ps.liveViewStep || 0;
-                    for (let i = 1; i <= upto; i++) {
-                        const markers = ps.liveReplayMarkers[i];
-                        if (markers && markers[0] && ps.board[markers[0].row] && ps.board[markers[0].row][markers[0].col] !== 0)
-                            nums[markers[0].row][markers[0].col] = i;
-                    }
-                }
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps, true);
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
             // 禁点提示：当前行棋方不能下的点（灰色小叉；形势判断/编辑盘面时不画）

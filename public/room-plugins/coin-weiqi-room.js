@@ -773,25 +773,9 @@
             }
             if (showLiberty) drawVacancies(viewStones);
             if (showMoveNumbers) {
-                const numMap = new Map();
-                let n = 0;
-                const end = replayMode && !tryPlayMode ? replayStep : liveViewStep;
-                const moves = replayMode && !tryPlayMode ? replayMoves : moveCoords;
-                for (const m of moves.slice(0, end)) {
-                    if (m.type !== 'move') continue;
-                    n++;
-                    numMap.set([coinRules.clean(m.ix, boardLength), coinRules.clean(m.iy, boardLength)].join(), n);
-                }
                 ctx.font = `bold ${Math.max(9, Math.floor(radius * 0.7))}px sans-serif`;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                for (const s of viewStones) {
-                    const num = numMap.get(`${s.ix},${s.iy}`);
-                    if (!num) continue;
-                    const [px, py] = gameToPx(s.ix, s.iy);
-                    ctx.fillStyle = s.color === 1 ? '#fff' : '#111';
-                    ctx.fillText(String(num), px, py);
-                }
+                draw.freeMoveNumbers(ctx, tryPlayMode ? tryPlayMarkersSeq : replayMode ? replayMarkersSeq : liveReplayMarkers,
+                    tryPlayMode ? tryPlayStep : replayMode ? replayStep : liveViewStep, viewStones, gameToPx, radius, userBoardMarks);
             }
             if ((tryPlayMode || (!replayMode && !editModeEnabled && isMyTurn())) && isHoverValid && hoverGx >= 0) {
                 const [px, py] = gameToPx(hoverGx, hoverGy);

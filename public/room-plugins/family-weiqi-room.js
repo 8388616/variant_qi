@@ -102,7 +102,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
         const R = () => QiWeiqiSquarePageRuntime;
         const inBounds = (r, c) => r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE;
-        const isStoneVal = (v) => v === 1 || v === 2;
 
         function resolveBridgeStep(board, row, col, dr, dc) {
             let r = row + dr, c = col + dc;
@@ -301,22 +300,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                 replayTotalSteps: replayBoards.length - 1
             };
         }
-        function familyComputeStoneNumbers() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            const applyMarker = (i, markers) => {
-                if (!markers || !markers.length) return;
-                const m = markers[0];
-                if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && isStoneVal(ps.board[m.row][m.col])) nums[m.row][m.col] = i;
-            };
-            if (ps.replayMode && ps.tryPlayMode) for (let i = 1; i <= ps.tryPlayStep; i++) applyMarker(i, ps.tryPlayMarkers[i]);
-            else if (ps.replayMode) for (let i = 1; i <= ps.replayStep; i++) applyMarker(i, ps.replayMarkers[i]);
-            else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) for (let i = 1; i <= ps.liveViewStep; i++) applyMarker(i, ps.liveReplayMarkers[i]);
-            else for (let i = 0; i < ps.moveLog.length; i++) {
-                const m = ps.moveLog[i];
-                if (m && m.row != null && m.col != null && m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && isStoneVal(ps.board[m.row][m.col])) nums[m.row][m.col] = i + 1;
-            }
-            return nums;
-        }
         function familyDrawBoard() {
             const d = QiSquareWeiqiCanvas.draw, cs = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
             d.clear(ctx, cs);
@@ -346,7 +329,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
-            if (ps.showMoveNumbers) d.moveNumbersOnStones(ctx, familyComputeStoneNumbers(), ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
+            if (ps.showMoveNumbers) d.moveNumbersOnStones(ctx, QiSquareWeiqiCanvas.moveNumbersForView(ps), ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
             const hr = ps.hoverRow, hc = ps.hoverCol;
             const hoverCell = hr >= 0 && hc >= 0 ? ps.board[hr][hc] : null;
             const hoverValidCell = hr >= 0 && hc >= 0 && (hoverCell === 0 || hoverCell === MINE);

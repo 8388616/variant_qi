@@ -1,18 +1,24 @@
 /**
  * 翻转围棋（reversi-weiqi）：规则大体与围棋相同，区别有三条——
- *   1) 提子不是移除，而是把被提的整条棋链**翻转成己方颜色**（棋盘占用不变，所以一次翻转不会引发连锁）；
+ *   1) 翻转围棋把被提的整条棋链翻成己方颜色，纸笔围棋则将其变为提供气的禁入点；
  *   2) **不允许自杀**：落子后自己这条链若仍然没气，这一手非法；
  *   3) 形势判断/数点**不用 Benson 等残子算法**：所有棋子都当活棋，空点严格按（曼哈顿）距离最近的
- *      棋子归属，同距离平分，超过围棋的阈值（边两路内 5、其余 4）算共有平分。
+ *      棋子归属，同距离平分。
  * 其余（贴目、打劫禁全同、双方虚着后数点、悔棋、棋谱导入导出、限时）都与围棋一致。
  */
 const crypto = require('crypto');
 
 const { qiApplyRecordKomi, qiEffectiveKomi, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact, computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+const GAME_ID = 'reversi-weiqi';
+const PAPER_ID = 'paper-and-pencil-weiqi';
+const SUB_GAME_NAMES = new Map([[GAME_ID, '翻转围棋'], [PAPER_ID, '纸笔围棋']]);
+const FORBIDDEN = -5;
+
 class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
         super(room);
+        this.subGameId = GAME_ID;
         this.boardSize = initialSize;
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.openingBoard = this.copyBoard(this.board);
@@ -131,15 +137,23 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
         this._broadcastClock();
     }
 
+    // 算气和数点时禁入点与空点相同。落子合法性始终在原盘上判断。
+    copyForRules(board) {
+        return this.subGameId === PAPER_ID
+            ? board.map(line => line.map(v => v === FORBIDDEN ? 0 : v))
+            : this.copyBoard(board);
+    }
+
     countGroupLiberties(board, row, col) {
-        return squareWeiqiRules.countGroupLiberties(board, row, col, this.boardSize);
+        const cells = this.subGameId === PAPER_ID ? this.copyForRules(board) : board;
+        return squareWeiqiRules.countGroupLiberties(cells, row, col, this.boardSize);
     }
 
     removeGroup(board, row, col, color) {
         squareWeiqiRules.removeGroup(board, row, col, color, this.boardSize);
     }
 
-    /** 把 (row,col) 所在的整条棋链翻成 toVal（提子 → 翻转，棋子不离开棋盘） */
+    /** 将整条棋链改为 toVal。 */
     flipGroup(board, row, col, fromVal, toVal) {
         const size = this.boardSize;
         const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -161,16 +175,14 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
         }
     }
 
-    /**
-     * 落子：无气的敌链**翻转**成己方棋子（不是提掉）；自己这条链若还是没气则这一手非法（禁止自杀）。
-     * 翻转不改变棋盘占用，敌链的气数也不受影响，所以只检查一遍、不会连锁。
-     */
+    /** 先处理无气敌链，再检查己方是否自杀。 */
     tryPlaceStone(boardBefore, row, col, playerVal) {
         const size = this.boardSize;
         if (row < 0 || row >= size || col < 0 || col >= size) return null;
         if (boardBefore[row][col] !== 0) return null;
         const enemy = 3 - playerVal;
-        const newBoard = this.copyBoard(boardBefore);
+        const paper = this.subGameId === PAPER_ID;
+        const newBoard = this.copyForRules(boardBefore);
         newBoard[row][col] = playerVal;
         const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
         const checked = new Set();
@@ -183,10 +195,16 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
             if (checked.has(key)) continue;
             checked.add(key);
             if (squareWeiqiRules.countGroupLiberties(newBoard, nr, nc, size) < 1) {
-                this.flipGroup(newBoard, nr, nc, enemy, playerVal);
+                this.flipGroup(newBoard, nr, nc, enemy, paper ? 0 : playerVal);
             }
         }
         if (squareWeiqiRules.countGroupLiberties(newBoard, row, col, size) < 1) return null;   // 禁止自杀
+        if (paper) {
+            // 原盘非空、算气盘为空的点，正好是已有禁入点和本手提掉的棋子。
+            for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+                if (boardBefore[r][c] !== 0 && newBoard[r][c] === 0) newBoard[r][c] = FORBIDDEN;
+            }
+        }
         return newBoard;
     }
 
@@ -198,11 +216,11 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
 
     /**
      * 形势判断 / 数点：只用最近归属档（公共口径）。
-     * 所有棋子都算活棋：严格按「曼哈顿距离最近的棋子」归属（同距离平分、超过阈值共有），不判死子、不叠 Benson。
+     * 所有棋子都算活棋：严格按「曼哈顿距离最近的棋子」归属（同距离平分），不判死子、不叠 Benson。
      */
     computeLead() {
         const { lead } = computeNearestWeiqiLead(this.board, qiEffectiveKomi(this, this.boardSize <= 8 ? 9.75 : 9.75), squareWeiqiScoringOps(this.boardSize, {
-            copyBoard: (b) => this.copyBoard(b)
+            copyBoard: (b) => this.copyForRules(b)
         }));
         return lead;
     }
@@ -235,6 +253,7 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
             ? this.copyBoard(this.openingBoard)
             : this.copyBoard(this.board);
         return {
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 9.75 : 9.75),
             board: this.board,
@@ -290,6 +309,10 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
 
         switch (msg.type)
         {
+            case 'setSubGame':
+                this.setSubGame(msg.subGameId, ws);
+                break;
+
             case 'setBoardSize':
                 qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
@@ -434,7 +457,7 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length == 0)
-            this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
+            this.board = this.copyBoard(this.openingBoard);
         else
             this.board = this.copyBoard(this.historyBoards.at(-1));
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
@@ -489,6 +512,23 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
         return true;
     }
 
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAME_NAMES.has(subGameId)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
+            return false;
+        }
+        if (!qiProtocol.canChangeRoomSettings(this)) {
+            this.sendState(requesterWs);
+            return false;
+        }
+        if (this.subGameId === subGameId) return false;
+        this.subGameId = subGameId;
+        qiProtocol.prepareRoomSettingsChange(this);
+        this.openingBoard = this.copyBoard(this.board);
+        this.broadcast({ type: 'subGameChanged', ...this.getState() });
+        return true;
+    }
+
     exportRecord()
     {
         let resultText = null;
@@ -501,8 +541,9 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             format: 'muzei',
             version: 1,
-            gameType: '翻转围棋',
-            gameId: 'reversi-weiqi',
+            gameType: SUB_GAME_NAMES.get(this.subGameId),
+            gameId: GAME_ID,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 9.75 : 9.75),
             players: { player1: null, player2: null },
@@ -556,7 +597,8 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     importRecord(data, requesterWs) {
-        if (!data || data.gameId !== 'reversi-weiqi') {
+        const subGameId = data?.subGameId ?? GAME_ID;
+        if (!data || data.gameId !== GAME_ID || !SUB_GAME_NAMES.has(subGameId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要翻转围棋棋谱）。' }));
             return;
         }
@@ -566,10 +608,12 @@ class ReversiWeiqiRoom extends QiTwoPlayerRoomBase
             return;
         }
 
+        this.subGameId = subGameId;
         this.boardSize = newSize;
         this.resetToEmpty();
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
+        this.openingBoard = this.copyBoard(this.board);
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(ReversiWeiqiRoom.parseMove);

@@ -3436,6 +3436,8 @@
         return [outer, inner.reverse()];
     })();
 
+    // Match the approved square-board preview, leaving a small gap between neighboring stones.
+    const normalTriangleScale = 1.3;
     let currentStoneShape = 'round';
 
     function resolveStoneShape(shape, color) {
@@ -3447,12 +3449,19 @@
         return resolveStoneShape(shape, color) === 'ring' ? radius * 0.49 : offset;
     }
 
-    function stoneMarkerPlacement(x, y, radius, markLen, color, shape = currentStoneShape) {
+    function stoneMarkerPlacement(x, y, radius, markLen, color, shape, centerTriangle) {
         const outline = resolveStoneShape(shape, color);
+        if (outline === 'triangle') {
+            // 沿用六角围棋的标记比例：棋盘格距的 0.684 × 0.52，常规棋子半径为格距的 0.44。
+            const size = radius * (0.684 * 0.52 / 0.44);
+            if (centerTriangle) return { x, y, size };
+            // 普通三角形的底边离中心较近，略向左上移，让标记完整落在棋面内。
+            return { x: x - radius * 0.14, y: y - radius * 0.16, size };
+        }
         const ring = outline === 'ring';
         const offset = ring ? radius * 0.375 : 0;
         const size = ring || outline === 'four-lobed' ? Math.min(markLen, radius * FOUR_LOBED_VALLEY) : markLen;
-        return { x: x + offset, y: y + offset, size: outline === 'triangle' ? Math.min(size, radius * 0.44) : size };
+        return { x: x + offset, y: y + offset, size };
     }
 
     function stoneShadeStrength(shape = currentStoneShape) {
@@ -3510,9 +3519,25 @@
         });
     }
 
-    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape, color = 1, trianglePointsDown = false) {
+    function traceStoneOutline(ctx, x, y, radius, shape = currentStoneShape, color = 1,
+        trianglePointsDown = false, triangleScale = normalTriangleScale, positionKey) {
         const outline = resolveStoneShape(shape, color);
+        if (outline === 'pebble') {
+            const hash = pebbleHash(x, y, radius, positionKey);
+            const tile = getPebbleTile(hash, color);
+            if (tile) {
+                ctx.save();
+                transformPebble(ctx, x, y, radius, hash, tile.canvas.width);
+                const points = pebbleContour(tile);
+                ctx.moveTo(...points[0]);
+                for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+                ctx.closePath();
+                ctx.restore();
+                return;
+            }
+        }
         if (outline === 'triangle') {
+            radius *= triangleScale;
             const height = radius * 1.08;
             const halfWidth = height * Math.sqrt(3) / 2;
             const direction = trianglePointsDown ? -1 : 1;
@@ -3758,13 +3783,13 @@
     };
 
     // 当前路径是棋子的轮廓。共用柔和的左上高光和贴近棋盘的投影。
-    function paintSatinPath(ctx, x, y, radius, palette, shadowScale = 1, lightOffset = 0.38, sheen = false) {
+    function paintSatinPath(ctx, x, y, radius, palette, shadowScale = 1, lightOffset = 0.38) {
         ctx.save();
         if (shadowScale > 0) {
-            ctx.shadowBlur = radius * (sheen ? 0.32 : 0.27) * shadowScale;
-            ctx.shadowColor = sheen ? 'rgba(50,30,19,0.39)' : 'rgba(50,30,19,0.36)';
+            ctx.shadowBlur = radius * 0.27 * shadowScale;
+            ctx.shadowColor = 'rgba(50,30,19,0.36)';
             ctx.shadowOffsetX = radius * 0.018 * shadowScale;
-            ctx.shadowOffsetY = radius * (sheen ? 0.105 : 0.083) * shadowScale;
+            ctx.shadowOffsetY = radius * 0.083 * shadowScale;
         } else {
             ctx.shadowColor = 'transparent';
         }
@@ -3776,36 +3801,10 @@
         tone.addColorStop(1, palette[3]);
         ctx.fillStyle = tone;
         ctx.fill();
-        if (sheen && ctx.globalAlpha === 1) {
-            ctx.shadowColor = 'transparent';
-            ctx.save();
-            ctx.clip();
-            const edgeLight = ctx.createLinearGradient(x - radius * 0.6, y - radius * 0.75,
-                x + radius * 0.64, y + radius * 0.59);
-            edgeLight.addColorStop(0, 'rgba(255,255,255,0.24)');
-            edgeLight.addColorStop(0.36, 'rgba(255,255,255,0.09)');
-            edgeLight.addColorStop(0.55, 'rgba(59,57,56,0.04)');
-            edgeLight.addColorStop(1, palette === stonePalettes[2] ? 'rgba(59,57,56,0.38)' : 'rgba(59,57,56,0.58)');
-            ctx.strokeStyle = edgeLight;
-            ctx.globalAlpha = 0.17;
-            // Layer the bevel inward to give the edge a rounded highlight and shadow.
-            for (const width of [0.58, 0.47, 0.37, 0.28, 0.2, 0.12, 0.06]) {
-                ctx.lineWidth = radius * width;
-                ctx.stroke();
-            }
-            ctx.restore();
-            const lightX = x - radius * 0.26, lightY = y - radius * 0.3;
-            const highlight = ctx.createRadialGradient(lightX, lightY, 0, lightX, lightY, radius * 0.56);
-            highlight.addColorStop(0, 'rgba(255,252,247,0.14)');
-            highlight.addColorStop(0.4, 'rgba(255,252,247,0.055)');
-            highlight.addColorStop(1, 'rgba(255,252,247,0)');
-            ctx.fillStyle = highlight;
-            ctx.fill();
-        }
         if (shadowScale > 0 && ctx.globalAlpha === 1) {
             ctx.shadowColor = 'transparent';
             const bevel = ctx.createLinearGradient(x - radius, y - radius, x + radius, y + radius);
-            bevel.addColorStop(0, sheen ? 'rgba(255,247,233,0.14)' : 'rgba(255,247,233,0.24)');
+            bevel.addColorStop(0, 'rgba(255,247,233,0.24)');
             bevel.addColorStop(0.55, 'rgba(255,247,233,0.025)');
             bevel.addColorStop(1, 'rgba(25,20,16,0.21)');
             ctx.strokeStyle = bevel;
@@ -3841,10 +3840,285 @@
         ctx.restore();
     }
 
-    function drawSatinStone(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1, trianglePointsDown = false) {
+    const satinTriangleSize = 128;
+    const satinTriangleTiles = new Map();
+
+    // Smooth luminance samples from the approved stones, from top to bottom and across each row.
+    const blackTriangleLight = [
+        [97, 97, 95, 95, 95, 95, 90, 90, 90, 87, 87, 87, 87, 83, 83],
+        [102, 100, 100, 97, 96, 93, 91, 90, 88, 86, 86, 86, 83, 81, 79],
+        [109, 107, 104, 104, 100, 96, 92, 89, 86, 82, 79, 78, 74, 71, 70],
+        [109, 109, 109, 107, 103, 100, 95, 91, 85, 83, 79, 76, 73, 72, 70],
+        [107, 108, 108, 108, 103, 98, 92, 89, 85, 81, 79, 75, 73, 71, 71],
+        [104, 108, 111, 109, 104, 97, 95, 87, 82, 80, 76, 74, 71, 71, 71],
+        [106, 112, 120, 122, 111, 99, 93, 86, 82, 77, 74, 71, 69, 67, 67],
+        [108, 115, 128, 128, 115, 102, 91, 85, 81, 76, 73, 70, 67, 65, 65],
+        [108, 121, 132, 130, 116, 100, 91, 84, 79, 75, 71, 68, 64, 62, 63],
+        [99, 114, 129, 128, 115, 98, 88, 83, 77, 73, 69, 66, 63, 62, 62],
+        [95, 108, 121, 122, 108, 95, 86, 82, 77, 71, 67, 64, 61, 61, 62],
+        [97, 107, 116, 112, 100, 92, 84, 79, 74, 70, 66, 63, 61, 60, 61],
+        [98, 106, 107, 100, 93, 88, 82, 76, 72, 67, 64, 62, 60, 60, 63],
+        [92, 98, 99, 96, 90, 84, 79, 74, 71, 66, 63, 61, 59, 59, 61],
+        [78, 89, 92, 93, 89, 83, 77, 70, 67, 64, 61, 58, 58, 57, 55],
+        [78, 85, 87, 86, 82, 77, 72, 67, 64, 62, 59, 58, 57, 55, 54],
+        [70, 77, 80, 79, 76, 72, 67, 63, 61, 59, 57, 55, 52, 51, 53],
+        [70, 71, 73, 73, 69, 65, 61, 59, 58, 56, 55, 52, 50, 49, 52],
+        [68, 66, 66, 65, 63, 60, 57, 56, 53, 53, 52, 50, 47, 46, 49],
+        [59, 58, 57, 56, 54, 51, 50, 49, 47, 47, 47, 46, 43, 40, 40],
+        [51, 51, 52, 50, 47, 44, 44, 43, 42, 43, 43, 40, 37, 35, 36],
+        [44, 47, 46, 43, 40, 40, 39, 38, 38, 38, 38, 37, 34, 31, 27],
+        [38, 41, 38, 36, 34, 34, 33, 34, 33, 33, 34, 34, 32, 29, 25],
+        [25, 34, 32, 31, 31, 31, 30, 31, 30, 30, 30, 31, 31, 28, 21],
+        [13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13],
+    ];
+    const whiteTriangleLight = [
+        [241, 241, 241, 241, 239, 239, 239, 239, 239, 239, 239, 238, 238, 238, 238],
+        [241, 241, 241, 241, 240, 239, 239, 238, 237, 236, 235, 235, 234, 234, 233],
+        [242, 242, 242, 240, 239, 239, 238, 237, 235, 235, 234, 233, 231, 231, 230],
+        [244, 244, 243, 242, 241, 240, 238, 237, 235, 234, 233, 232, 230, 229, 229],
+        [246, 246, 245, 243, 241, 240, 238, 236, 235, 233, 232, 232, 231, 229, 228],
+        [246, 247, 247, 246, 242, 239, 238, 236, 234, 233, 232, 230, 229, 228, 227],
+        [247, 247, 249, 247, 243, 239, 236, 235, 233, 232, 230, 229, 228, 226, 224],
+        [246, 248, 249, 247, 242, 237, 235, 234, 232, 231, 229, 228, 227, 224, 223],
+        [246, 248, 249, 247, 242, 237, 235, 233, 232, 230, 229, 228, 226, 223, 222],
+        [245, 248, 249, 246, 240, 237, 234, 232, 230, 229, 228, 226, 224, 222, 217],
+        [243, 246, 247, 245, 240, 236, 234, 232, 230, 228, 227, 225, 223, 220, 216],
+        [242, 244, 247, 242, 238, 235, 233, 231, 230, 228, 226, 224, 222, 216, 212],
+        [240, 243, 244, 241, 238, 235, 233, 230, 228, 227, 225, 222, 219, 215, 208],
+        [238, 241, 241, 239, 236, 233, 232, 230, 228, 225, 224, 221, 218, 213, 205],
+        [235, 238, 239, 237, 235, 232, 229, 229, 226, 224, 222, 220, 216, 210, 203],
+        [235, 237, 237, 236, 234, 232, 230, 228, 225, 224, 221, 219, 214, 209, 203],
+        [234, 236, 236, 235, 232, 229, 227, 226, 224, 223, 220, 216, 213, 208, 204],
+        [233, 233, 234, 232, 230, 228, 226, 224, 223, 221, 218, 215, 212, 207, 203],
+        [230, 231, 231, 229, 227, 225, 223, 221, 220, 218, 216, 213, 211, 206, 199],
+        [228, 228, 228, 226, 224, 222, 219, 217, 216, 214, 213, 211, 209, 202, 193],
+        [225, 224, 224, 222, 219, 217, 215, 212, 211, 210, 209, 208, 205, 198, 187],
+        [220, 219, 217, 214, 212, 208, 207, 204, 202, 202, 201, 201, 197, 193, 181],
+        [211, 211, 209, 206, 202, 200, 198, 196, 196, 194, 193, 192, 190, 186, 178],
+        [196, 198, 195, 192, 190, 189, 189, 187, 185, 185, 182, 181, 180, 178, 176],
+        [186, 182, 179, 176, 177, 178, 177, 174, 172, 172, 170, 170, 170, 168, 170],
+    ];
+
+    function triangleLightAt(light, u, v) {
+        const x = u * (light[0].length - 1), y = v * (light.length - 1);
+        const col = Math.floor(x), row = Math.floor(y);
+        const nextCol = Math.min(col + 1, light[0].length - 1);
+        const nextRow = Math.min(row + 1, light.length - 1);
+        const dx = x - col, dy = y - row;
+        const upper = light[row][col] + (light[row][nextCol] - light[row][col]) * dx;
+        const lower = light[nextRow][col] + (light[nextRow][nextCol] - light[nextRow][col]) * dx;
+        return upper + (lower - upper) * dy;
+    }
+
+    function paintSatinTriangleTile(ctx, color, pointsDown) {
+        const size = satinTriangleSize, center = size / 2;
+        const radius = size * satinStoneRadiusRatio;
+        ctx.beginPath();
+        traceStoneOutline(ctx, center, center, radius, 'triangle', color, pointsDown, 1);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+
+        const image = ctx.getImageData(0, 0, size, size);
+        const data = image.data;
+        const rows = [];
+        for (let y = 0; y < size; y++) {
+            let left = size, right = -1;
+            for (let x = 0; x < size; x++) {
+                if (data[(y * size + x) * 4 + 3] < 128) continue;
+                left = Math.min(left, x);
+                right = x;
+            }
+            if (left <= right) rows[y] = { left, right };
+        }
+        const top = rows.findIndex(Boolean), bottom = rows.length - 1;
+        if (top === -1) return;
+
+        const light = color === 2 ? whiteTriangleLight : blackTriangleLight;
+        const colorPalette = color === 1 || color === 2 ? null : stonePalettes[color].map(hex =>
+            [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+        for (let y = 0; y < size; y++) {
+            const row = Math.max(top, Math.min(bottom, y));
+            const { left, right } = rows[row];
+            const v = (row - top) / Math.max(1, bottom - top);
+            for (let x = 0; x < size; x++) {
+                const offset = (y * size + x) * 4;
+                if (!data[offset + 3]) continue;
+                const u = Math.max(0, Math.min(1, (x - left) / Math.max(1, right - left)));
+                const luminance = triangleLightAt(light, u, v);
+                if (colorPalette) {
+                    // Apply the same lighting range to each of the existing colored-stone palettes.
+                    const level = Math.max(0, Math.min(3, (119 - luminance) * 3 / 94));
+                    const index = Math.floor(level), next = Math.min(index + 1, 3);
+                    for (let channel = 0; channel < 3; channel++) {
+                        const low = colorPalette[index][channel], high = colorPalette[next][channel];
+                        data[offset + channel] = low + (high - low) * (level - index);
+                    }
+                } else if (color === 2) {
+                    // 按圆形白子的暗部、中间调和高光校准亮度，保留三角形的光影分布。
+                    const roundWhite = luminance < 223
+                        ? 198 + (luminance - 176) * (238 - 198) / (223 - 176)
+                        : 238 + (luminance - 223) * (255 - 238) / (249 - 223);
+                    // 尖朝下时，较亮的上半部面积更大，只需少量提亮。
+                    const white = pointsDown ? luminance + (roundWhite - luminance) / 3 : roundWhite;
+                    data[offset] = white;
+                    data[offset + 1] = white;
+                    data[offset + 2] = white;
+                } else {
+                    data[offset] = luminance + 1;
+                    data[offset + 1] = luminance;
+                    data[offset + 2] = luminance - 2;
+                }
+            }
+        }
+        ctx.putImageData(image, 0, 0);
+        if (color === 10000) drawNeutralGrooves(ctx, center, center, radius, 'triangle');
+    }
+
+    function drawSatinTriangle(ctx, x, y, radius, color, shadowScale, pointsDown) {
+        const key = color + ':' + Number(pointsDown);
+        let tile = satinTriangleTiles.get(key);
+        if (!tile && global.document) {
+            const canvas = global.document.createElement('canvas');
+            canvas.width = canvas.height = satinTriangleSize;
+            const tileCtx = canvas.getContext('2d');
+            if (tileCtx) {
+                paintSatinTriangleTile(tileCtx, color, pointsDown);
+                satinTriangleTiles.set(key, canvas);
+                tile = canvas;
+            }
+        }
+        if (tile) {
+            paintSatinTile(ctx, tile, 0, 0, satinTriangleSize, x, y, radius / satinStoneRadiusRatio, shadowScale);
+        } else {
+            ctx.beginPath();
+            traceStoneOutline(ctx, x, y, radius, 'triangle', color, pointsDown, 1);
+            paintSatinPath(ctx, x, y, radius, stonePalettes[color], shadowScale);
+            if (color === 10000) drawNeutralGrooves(ctx, x, y, radius, 'triangle');
+        }
+    }
+
+    // 图集上两行是黑石，下两行是白石，每种十颗。只在选用石子时加载。
+    let pebbleAtlas;
+    const pebbleTiles = new Map();
+    const pebbleRoomSeed = Array.from(String(global.__qiRoomRoute?.roomId ?? ''))
+        .reduce((hash, ch) => Math.imul(hash, 31) + ch.charCodeAt(0) | 0, 0);
+
+    function pebbleHash(x, y, radius, positionKey) {
+        // 固定棋盘坐标，避免重绘时石子跳变。环面棋盘传入等价位置共用的格点编号。
+        const key = positionKey ?? (Math.round(x / radius * 16) + 65536 * Math.round(y / radius * 16));
+        let h = Math.imul(key ^ pebbleRoomSeed, 0x9e3779b1);
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+        // 将十种外形分成两组，普通方格盘上相邻的同色棋子不会重复。
+        const parity = positionKey ?? (Math.round(x * 0.44 / radius) + Math.round(y * 0.44 / radius));
+        return (((h ^ (h >>> 13)) & ~1) | ((parity ^ pebbleRoomSeed) & 1)) >>> 0;
+    }
+
+    function getPebbleAtlas() {
+        if (!pebbleAtlas && typeof global.Image === 'function') {
+            pebbleAtlas = new global.Image();
+            pebbleAtlas.onload = () => global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
+            pebbleAtlas.src = '/qi/assets/board/pebble-stones.webp';
+        }
+        return pebbleAtlas?.complete && pebbleAtlas.naturalWidth ? pebbleAtlas : null;
+    }
+
+    function getPebbleTile(hash, color) {
+        const atlas = getPebbleAtlas();
+        if (!atlas) return null;
+        const index = hash % 10;
+        const key = color * 10 + index;
+        if (pebbleTiles.has(key)) return pebbleTiles.get(key);
+
+        const size = atlas.naturalWidth / 5;
+        const canvas = global.document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const g = canvas.getContext('2d');
+        if (!g) return null;
+        const row = Math.floor(index / 5) + (color === 2 ? 2 : 0);
+        g.drawImage(atlas, index % 5 * size, row * size, size, size, 0, 0, size, size);
+        // 只在生成缓存时调色。黑白石将原色与调整后的灰度各混合一半，保留少量暖色和断面层次。
+        const monochrome = color === 1 || color === 2;
+        const palette = monochrome ? null : stonePalettes[color].map(hex =>
+            [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+        const image = g.getImageData(0, 0, size, size);
+        const data = image.data;
+        for (let i = 0; i < data.length; i += 4) {
+            if (!data[i + 3]) continue;
+            if (monochrome) {
+                const light = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+                const midtone = light * (1 - light / 255);
+                const tone = light + (color === 1 ? -0.48 : 0.52) * midtone;
+                for (let ch = 0; ch < 3; ch++) {
+                    data[i + ch] = (data[i + ch] + tone) / 2;
+                }
+                continue;
+            }
+            // 彩色子按原图的亮度上色。
+            const level = Math.max(0, Math.min(3, (115 - data[i + 1]) / 35));
+            const low = Math.min(2, Math.floor(level));
+            for (let c = 0; c < 3; c++) {
+                data[i + c] = palette[low][c] + (palette[low + 1][c] - palette[low][c]) * (level - low);
+            }
+        }
+        g.putImageData(image, 0, 0);
+        const tile = { canvas };
+        pebbleTiles.set(key, tile);
+        return tile;
+    }
+
+    // 部分棋类的悬停提示只填充轮廓，按图块透明边界取样并缓存。
+    function pebbleContour(tile) {
+        if (tile.contour) return tile.contour;
+        const n = tile.canvas.width;
+        const pixels = tile.canvas.getContext('2d').getImageData(0, 0, n, n).data;
+        tile.contour = [];
+        for (let i = 0; i < 48; i++) {
+            const a = i * Math.PI / 24;
+            const dx = Math.cos(a), dy = Math.sin(a);
+            for (let r = n * 0.71; r > 0; r--) {
+                const x = Math.floor(n / 2 + r * dx), y = Math.floor(n / 2 + r * dy);
+                if (x < 0 || y < 0 || x >= n || y >= n || pixels[4 * (y * n + x) + 3] < 128) continue;
+                tile.contour.push([r * dx, r * dy]);
+                break;
+            }
+        }
+        return tile.contour;
+    }
+
+    function transformPebble(ctx, x, y, radius, hash, size) {
+        ctx.translate(x, y);
+        ctx.rotate(((hash >>> 8) % 31 - 15) * Math.PI / 180);
+        const scale = radius / (size * (50 / 112));
+        ctx.scale(scale, scale);
+    }
+
+    function drawPebble(ctx, x, y, radius, color, shadowScale, positionKey) {
+        const hash = pebbleHash(x, y, radius, positionKey);
+        const tile = getPebbleTile(hash, color);
+        if (!tile) return false;
+        const size = tile.canvas.width;
+        ctx.save();
+        ctx.shadowColor = shadowScale > 0 ? 'rgba(46,22,8,0.62)' : 'transparent';
+        ctx.shadowBlur = radius * 0.24 * shadowScale;
+        ctx.shadowOffsetX = radius * 0.12 * shadowScale;
+        ctx.shadowOffsetY = radius * 0.21 * shadowScale;
+        transformPebble(ctx, x, y, radius, hash, size);
+        ctx.drawImage(tile.canvas, -size / 2, -size / 2);
+        ctx.restore();
+        if (color === 10000) drawNeutralGrooves(ctx, x, y, radius, 'pebble');
+        return true;
+    }
+
+    function drawSatinStone(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1,
+        trianglePointsDown = false, triangleScale = normalTriangleScale, positionKey) {
         const palette = stonePalettes[color];
         if (!palette) return;
         const outline = resolveStoneShape(shape, color);
+        if (outline === 'pebble' && drawPebble(ctx, x, y, radius, color, shadowScale, positionKey)) return;
+        if (outline === 'triangle') {
+            drawSatinTriangle(ctx, x, y, radius * triangleScale, color, shadowScale, trianglePointsDown);
+            return;
+        }
         const column = color === 10000 ? 4 : color - 1;
         const row = { round: 0, square: 1, 'four-lobed': 2 }[outline];
         const size = radius / satinStoneRadiusRatio;
@@ -3852,14 +4126,15 @@
         if (outline === 'ring' && color === 2 && drawSatinSprite(ctx, 0, 3, x, y, size, shadowScale)) return;
 
         ctx.beginPath();
-        traceStoneOutline(ctx, x, y, radius, shape, color, trianglePointsDown);
-        paintSatinPath(ctx, x, y, radius, palette, shadowScale, outline === 'ring' ? 0.54 : 0.38, outline === 'triangle');
+        traceStoneOutline(ctx, x, y, radius, shape, color);
+        paintSatinPath(ctx, x, y, radius, palette, shadowScale, outline === 'ring' ? 0.54 : 0.38);
         if (color === 10000 && outline !== 'ring') drawNeutralGrooves(ctx, x, y, radius, outline);
     }
 
     function setStoneShape(shape) {
         if (shape === currentStoneShape) return;
         currentStoneShape = shape;
+        if (shape === 'pebble') getPebbleAtlas();
         global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
     }
 
@@ -3973,6 +4248,33 @@
     const BOARD_MARK_LIGHT_TEXT = '#ffffff';
 
     /** 盘面格值 → 标记层：正数 1..4（黑/白/红/蓝）是棋子；其余（含 0 与附加物）是点层 */
+    // 序号属于最后一次落在这个点的手，提子后仍保留。只读取当前视图之前的记录。
+    function moveNumbersForView(ps, useLiveMarkers = false) {
+        const n = ps.BOARD_SIZE;
+        const nums = initBoardArray(n);
+        function put(m, step) {
+            if (m && !m.capture && Number.isInteger(m.row) && Number.isInteger(m.col)
+                && m.row >= 0 && m.row < n && m.col >= 0 && m.col < n) nums[m.row][m.col] = step;
+        }
+        const browsing = ps.liveViewStep < (ps.liveReplayBoards?.length || 0) - 1;
+        if (ps.tryPlayMode || ps.replayMode || browsing || useLiveMarkers) {
+            const marks = ps.tryPlayMode ? ps.tryPlayMarkers : ps.replayMode ? ps.replayMarkers : ps.liveReplayMarkers;
+            const step = ps.tryPlayMode ? ps.tryPlayStep : ps.replayMode ? ps.replayStep : ps.liveViewStep;
+            for (let i = 1; i <= step; i++) {
+                for (const m of marks?.[i] || []) put(m, i);
+            }
+        } else {
+            (ps.moveLog || []).forEach((move, index) => {
+                if (Array.isArray(move)) {
+                    for (const m of move) put(m, index + 1);
+                } else if (move?.type === 'move' && move.stones) {
+                    for (const [row, col] of move.stones) put({ row, col }, index + 1);
+                } else put(move, index + 1);
+            });
+        }
+        return nums;
+    }
+
     function isStoneCellValue(v) {
         return v === 1 || v === 2 || v === 3 || v === 4;
     }
@@ -4463,6 +4765,25 @@
 
         stone: drawSatinStone,
 
+        // 复合子预览与棋盘共用材质和坐标方向，中心是落子锚点。
+        compoundShape(host, offsets, player, owners) {
+            let canvas = host.firstElementChild;
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 144;
+                host.appendChild(canvas);
+            }
+            const ctx = canvas.getContext('2d');
+            const center = canvas.width / 2;
+            const extent = Math.max(1, ...offsets.flat().map(Math.abs));
+            const step = canvas.width / (2 * extent + 1);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            offsets.forEach(([dr, dc], i) => {
+                const color = owners?.[i] === 'opp' ? 3 - player : player;
+                drawSatinStone(ctx, center + dc * step, center - dr * step, step * 0.44, color);
+            });
+        },
+
         stonesBlackWhite(ctx, board, boardSize, padding, cellSize, stoneRadius, showMoveNumbers, shadowInvScale, stoneShape = currentStoneShape) {
             const shadowScale = shadowInvScale > 0 ? shadowInvScale : 1;
             for (let r = 0; r < boardSize; r++) {
@@ -4490,8 +4811,8 @@
             }
         },
 
-        lastMoveMarkerUpper(ctx, px, py, radius, markLen, color, stoneShape = currentStoneShape) {
-            const { x, y, size } = stoneMarkerPlacement(px, py, radius, markLen, color, stoneShape);
+        lastMoveMarkerUpper(ctx, px, py, radius, markLen, color, stoneShape = currentStoneShape, centerTriangle = false) {
+            const { x, y, size } = stoneMarkerPlacement(px, py, radius, markLen, color, stoneShape, centerTriangle);
             ctx.beginPath();
             ctx.moveTo(x, y);
             ctx.lineTo(x + size, y);
@@ -4582,20 +4903,67 @@
             applyEmptyPointMarkGap(ctx, x, y, cellSize);
         },
 
-        moveNumbersOnStones(ctx, nums, board, boardSize, padding, cellSize, stoneMarks) {
+        // 连续坐标棋盘：重落不一定严格同坐标，后来的棋子压到旧点也要遮住旧序号。
+        freeMoveNumbers(ctx, markers, step, stones, project, radius, marks) {
+            const points = new Map();
+            // 只查覆盖半径内的相邻格，避免每次重绘逐对比较所有着法。
+            const bins = new Map();
+            let hand = 0;
+            for (let i = 1; i <= step; i++) {
+                const m = markers[i]?.[0];
+                if (!m) continue;
+                const pos = project(m.ix, m.iy);
+                const bx = Math.floor(pos[0] / radius), by = Math.floor(pos[1] / radius);
+                for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+                    const bin = bins.get((bx + dx) + ',' + (by + dy));
+                    if (!bin) continue;
+                    for (const key of bin) {
+                        const old = points.get(key);
+                        if ((old.pos[0] - pos[0]) ** 2 + (old.pos[1] - pos[1]) ** 2 < radius ** 2) {
+                            points.delete(key);
+                            bin.delete(key);
+                        }
+                    }
+                }
+                const binKey = bx + ',' + by;
+                const key = m.ix + ',' + m.iy;
+                if (!bins.has(binKey)) bins.set(binKey, new Set());
+                bins.get(binKey).add(key);
+                points.set(key, { pos, hand: ++hand });
+            }
+            const active = new Map(stones.map(s => [s.ix + ',' + s.iy, s]));
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
+            for (const [key, { pos: [x, y], hand }] of points) {
+                const stone = active.get(key);
+                if (!stone && marks[key]) continue;
+                ctx.fillStyle = stone?.color === 1 ? '#fff' : '#000';
+                ctx.fillText(String(hand), x, y);
+            }
+        },
+
+        moveNumberAt(ctx, num, x, y, cellSize, color) {
+            const text = String(num);
+            ctx.font = 'bold ' + Math.max(9, Math.floor(cellSize * (text.length >= 3 ? 0.34 : 0.44))) + 'px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = color;
+            ctx.fillText(text, x, y + 1);
+        },
+
+        moveNumbersOnStones(ctx, nums, board, boardSize, padding, cellSize, stoneMarks, pointMarks = global.QiBoardMarks?._active) {
             for (let r = 0; r < boardSize; r++) {
                 for (let c = 0; c < boardSize; c++) {
-                    if (nums[r][c] > 0 && board[r][c] !== 0 && !stoneMarks?.[r + ',' + c]) {
-                        const sx = padding + c * cellSize;
-                        const sy = padding + (boardSize - 1 - r) * cellSize;
-                        const numStr = nums[r][c].toString();
-                        const fontSize = Math.max(9, Math.floor(cellSize * (numStr.length >= 3 ? 0.34 : 0.44)));
-                        ctx.font = `bold ${fontSize}px Arial`;
-                        ctx.fillStyle = board[r][c] === 1 ? '#fff' : '#000';
-                        ctx.fillText(numStr, sx, sy + 1);
-                    }
+                    const num = nums[r]?.[c];
+                    if (!(num > 0)) continue;
+                    const value = board[r][c];
+                    const empty = value === 0;
+                    if (!empty && !isStoneCellValue(value)) continue;
+                    if ((empty ? pointMarks : stoneMarks)?.[r + ',' + c]) continue;
+                    const x = padding + c * cellSize;
+                    const y = padding + (boardSize - 1 - r) * cellSize;
+                    if (empty) applyEmptyPointMarkGap(ctx, x, y, cellSize);
+                    draw.moveNumberAt(ctx, num, x, y, cellSize, value === 1 ? '#fff' : '#000');
                 }
             }
         },
@@ -5413,6 +5781,7 @@
         stoneToneMidpoint,
         stoneRimColor,
         getStarPoints,
+        moveNumbersForView,
         initBoardArray,
         deepCopyBoard,
         computePaddingAndCell,
@@ -5580,7 +5949,7 @@
      *   enforceTryPlaySuperko?: boolean,
      *   drawBoard?: () => void,
      *   getBoardGrid?: () => { key: string, trace: (ctx: CanvasRenderingContext2D) => void }|undefined,
-     *   afterDrawBoard?: () => void,
+     *   afterDrawBoard?: (nums: number[][] | null) => void,
      *   syncState?: (state: any) => void,
      *   setReplayStep?: (step: number) => void,
      *   removeDeadAndDying?: (srcBoard: number[][]) => number[][],
@@ -6062,41 +6431,11 @@
         }
 
         function computeStoneNumbers() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const markers = ps.tryPlayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i;
-                    }
-                }
-            } else if (ps.replayMode) {
-                for (let i = 1; i <= ps.replayStep; i++) {
-                    const markers = ps.replayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i;
-                    }
-                }
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) {
-                    const markers = ps.liveReplayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i;
-                    }
-                }
-            } else {
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const m = ps.moveLog[i];
-                    if (m && m.capture) continue;
-                    if (m && m.row != null && m.col != null
-                        && m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                        nums[m.row][m.col] = i + 1;
+            const nums = C().moveNumbersForView(ps);
+            // 其它棋类（如五子棋）仍只在现有棋子上显示序号。
+            if (!/(?:^|-)weiqi$/.test(opts.gameType)) {
+                for (let r = 0; r < ps.BOARD_SIZE; r++) {
+                    for (let c = 0; c < ps.BOARD_SIZE; c++) if (ps.board[r][c] === 0) nums[r][c] = 0;
                 }
             }
             return nums;
@@ -6170,9 +6509,9 @@
             d.userBoardMarks(dom.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board });
             const stoneMarks = C().stoneMarksForView(ps);
-            if (ps.showMoveNumbers) {
-                const nums = computeStoneNumbers();
-                d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneMarks);
+            const nums = ps.showMoveNumbers ? computeStoneNumbers() : null;
+            if (nums) {
+                d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneMarks, ps.userBoardMarks);
             }
             d.hoverPreviewStone(dom.ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                 tryPlayMode: ps.tryPlayMode,
@@ -6206,7 +6545,7 @@
             if (useView) dom.ctx.restore();
             // 木纹（CSS 背景层）跟随缩放/平移，避免格线与木纹脱节
             C().syncBoardWoodView(dom.canvas, z, vcx, vcy, cs);
-            if (typeof opts.afterDrawBoard === 'function') opts.afterDrawBoard();
+            if (typeof opts.afterDrawBoard === 'function') opts.afterDrawBoard(nums);
 
             // 箭头等棋种自己的覆盖层完成后，再在棋盘坐标中画棋子标记。
             if (stoneMarks && Object.keys(stoneMarks).length) {
@@ -9567,7 +9906,7 @@ function bensonCoreGraph(opts) {
 /* 偏好按账号同步；访客的样式存在当前浏览器。 */
 (function () {
     const guestKey = 'qiRoomPreferences';
-    const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring', 'triangle']);
+    const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring', 'triangle', 'pebble']);
     const holeStyles = new Set(['block', 'hole', 'void']);
     const whiteCellMarkers = new Set(['hatch', 'corners', 'dots']);
     const storageKey = id => id === null ? guestKey : guestKey + ':' + id;
@@ -10297,7 +10636,7 @@ function bensonCoreGraph(opts) {
         // 须在插件 mount（创建 WebSocket）之前挂钩，否则自建 WS 的棋种收不到聊天广播
         if (!window.__qiTsumego) RoomChat.installWebSocketHook();
 
-        const pluginVersion = room.gameType === 'non-rectangular-weiqi' ? '?v=2' : '';
+        const pluginVersion = room.gameType === 'non-rectangular-weiqi' ? '?v=3' : '';
         await loadScript('/qi/room-plugins/' + room.gameType + '-room.js' + pluginVersion);
 
         const plugin = window.RoomPlugins && window.RoomPlugins[room.gameType];

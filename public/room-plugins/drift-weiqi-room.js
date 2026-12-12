@@ -120,14 +120,6 @@ const C = () => QiSquareWeiqiCanvas;
                 return { row: nr, col: nc, color: m.color };
             });
         }
-        function rwSyncHand(board, hand) {
-            const n = board.length;
-            for (let r = 0; r < n; r++) {
-                for (let c = 0; c < n; c++) {
-                    if (board[r][c] === 0) hand[r][c] = 0;
-                }
-            }
-        }
         function rwWillDriftThisPly(driftCount, driftInterval, completedPlyCount) {
             if (driftCount >= RW_MAX_ROT) return false;
             if (completedPlyCount <= 0 || completedPlyCount % driftInterval !== 0) return false;
@@ -299,7 +291,6 @@ const C = () => QiSquareWeiqiCanvas;
                         if (curBoard[move.row][move.col] === 0) {
                             const placedOnly = C().deepCopyBoard(curBoard);
                             placedOnly[move.row][move.col] = playerVal;
-                            rwSyncHand(placedOnly, handNumAt);
                             handNumAt[move.row][move.col] = completedPlyCount;
                             const half = boardSize / 2;
                             const mapCell = (r, c) => rwDriftCell(r, c, half);
@@ -307,13 +298,11 @@ const C = () => QiSquareWeiqiCanvas;
                             handNumAt = rwDriftBoardLike(handNumAt, boardSize, mapCell);
                             const [pr, pc] = rwDriftCell(move.row, move.col, half);
                             rwApplyDriftPlyCaptures(curBoard, pr, pc, playerVal, boardSize, true);
-                            rwSyncHand(curBoard, handNumAt);
                             driftCount++;
                         }
                     } else {
                         const newBoard = tryPlaceStone(curBoard, move.row, move.col, playerVal);
                         if (newBoard) curBoard = newBoard;
-                        rwSyncHand(curBoard, handNumAt);
                         handNumAt[move.row][move.col] = completedPlyCount;
                         const rot = rwMaybeDrift(
                             curBoard,
@@ -336,7 +325,6 @@ const C = () => QiSquareWeiqiCanvas;
                             boardSize
                         );
                         rwApplyDriftPlyCaptures(r.board, 0, 0, playerVal, boardSize, false);
-                        rwSyncHand(r.board, r.handNumAt);
                         curBoard = r.board;
                         handNumAt = r.handNumAt;
                         driftCount++;
@@ -699,7 +687,13 @@ const scoreTitle = document.getElementById('scoreTitle');
                 d.userBoardMarks(domPage.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt(ps),
                     { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
                 if (ps.showMoveNumbers && ps.handNumAt && ps.handNumAt.length === ps.BOARD_SIZE && ps.handNumAt[0].length === ps.BOARD_SIZE) {
-                    d.moveNumbersOnStones(domPage.ctx, ps.handNumAt, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
+                    // 服务端的年龄图仅保留活子，空点序号取本地的逐手漂移记录。
+                    const history = ps.replayMode ? ps.replayHandNumAts?.[ps.replayStep]
+                        : ps.liveReplayHandNumAts?.[ps.liveViewStep];
+                    const nums = ps.tryPlayMode ? C().moveNumbersForView(ps)
+                        : history && !ps.driftAnimating && (ps.replayMode || ps.liveViewStep > 0)
+                            ? history : ps.handNumAt;
+                    d.moveNumbersOnStones(domPage.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
                 }
                 d.hoverPreviewStone(domPage.ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                     tryPlayMode: ps.tryPlayMode,
@@ -754,14 +748,12 @@ const scoreTitle = document.getElementById('scoreTitle');
                         if (curBoard[move.row][move.col] === 0) {
                             const placedOnly = deepCopyBoard(curBoard);
                             placedOnly[move.row][move.col] = playerVal;
-                            rwSyncHand(placedOnly, handNumAt);
                             handNumAt[move.row][move.col] = completedPlyCount;
                             const half = boardSize / 2;
                             curBoard = rwDriftBoardLike(placedOnly, boardSize, (r, c) => rwDriftCell(r, c, half));
                             handNumAt = rwDriftBoardLike(handNumAt, boardSize, (r, c) => rwDriftCell(r, c, half));
                             const [pr, pc] = rwDriftCell(move.row, move.col, half);
                             rwApplyDriftPlyCaptures(curBoard, pr, pc, playerVal, boardSize, true);
-                            rwSyncHand(curBoard, handNumAt);
                             driftCount++;
                             lastMoveMarkers = rwDriftMarkers(
                                 [{ row: move.row, col: move.col, color: playerVal }],
@@ -773,7 +765,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                     } else {
                         const newBoard = tryPlaceStone(curBoard, move.row, move.col, playerVal);
                         if (newBoard) curBoard = newBoard;
-                        rwSyncHand(curBoard, handNumAt);
                         handNumAt[move.row][move.col] = completedPlyCount;
                         const rot = rwMaybeDrift(
                             curBoard,
@@ -802,7 +793,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                             boardSize
                         );
                         rwApplyDriftPlyCaptures(r.board, 0, 0, playerVal, boardSize, false);
-                        rwSyncHand(r.board, r.handNumAt);
                         curBoard = r.board;
                         handNumAt = r.handNumAt;
                         driftCount++;
@@ -870,14 +860,12 @@ const scoreTitle = document.getElementById('scoreTitle');
                         if (curBoard[move.row][move.col] === 0) {
                             const placedOnly = deepCopyBoard(curBoard);
                             placedOnly[move.row][move.col] = playerVal;
-                            rwSyncHand(placedOnly, handNumAt);
                             handNumAt[move.row][move.col] = completedPlyCount;
                             const half = boardSize / 2;
                             curBoard = rwDriftBoardLike(placedOnly, boardSize, (r, c) => rwDriftCell(r, c, half));
                             handNumAt = rwDriftBoardLike(handNumAt, boardSize, (r, c) => rwDriftCell(r, c, half));
                             const [pr, pc] = rwDriftCell(move.row, move.col, half);
                             rwApplyDriftPlyCaptures(curBoard, pr, pc, playerVal, boardSize, true);
-                            rwSyncHand(curBoard, handNumAt);
                             driftCount++;
                             lastMoveMarkers = rwDriftMarkers(
                                 [{ row: move.row, col: move.col, color: playerVal }],
@@ -889,7 +877,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                     } else {
                         const newBoard = tryPlaceStone(curBoard, move.row, move.col, playerVal);
                         if (newBoard) curBoard = newBoard;
-                        rwSyncHand(curBoard, handNumAt);
                         handNumAt[move.row][move.col] = completedPlyCount;
                         const rot = rwMaybeDrift(
                             curBoard,
@@ -918,7 +905,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                             boardSize
                         );
                         rwApplyDriftPlyCaptures(r.board, 0, 0, playerVal, boardSize, false);
-                        rwSyncHand(r.board, r.handNumAt);
                         curBoard = r.board;
                         handNumAt = r.handNumAt;
                         driftCount++;
@@ -987,14 +973,12 @@ const scoreTitle = document.getElementById('scoreTitle');
                         if (curBoard[move.row][move.col] === 0) {
                             const placedOnly = deepCopyBoard(curBoard);
                             placedOnly[move.row][move.col] = playerVal;
-                            rwSyncHand(placedOnly, handNumAt);
                             handNumAt[move.row][move.col] = completedPlyCount;
                             const half = boardSize / 2;
                             curBoard = rwDriftBoardLike(placedOnly, boardSize, (r, c) => rwDriftCell(r, c, half));
                             handNumAt = rwDriftBoardLike(handNumAt, boardSize, (r, c) => rwDriftCell(r, c, half));
                             const [pr, pc] = rwDriftCell(move.row, move.col, half);
                             rwApplyDriftPlyCaptures(curBoard, pr, pc, playerVal, boardSize, true);
-                            rwSyncHand(curBoard, handNumAt);
                             driftCount++;
                             lastMoveMarkers = rwDriftMarkers(
                                 [{ row: move.row, col: move.col, color: playerVal }],
@@ -1006,7 +990,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                     } else {
                         const newBoard = tryPlaceStone(curBoard, move.row, move.col, playerVal);
                         if (newBoard) curBoard = newBoard;
-                        rwSyncHand(curBoard, handNumAt);
                         handNumAt[move.row][move.col] = completedPlyCount;
                         const rot = rwMaybeDrift(
                             curBoard,
@@ -1035,7 +1018,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                             boardSize
                         );
                         rwApplyDriftPlyCaptures(r.board, 0, 0, playerVal, boardSize, false);
-                        rwSyncHand(r.board, r.handNumAt);
                         curBoard = r.board;
                         handNumAt = r.handNumAt;
                         driftCount++;

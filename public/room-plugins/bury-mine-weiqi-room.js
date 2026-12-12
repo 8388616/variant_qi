@@ -128,31 +128,6 @@ window.RoomPlugins['bury-mine-weiqi'] = {
                 if (ps.board[r][c] !== 0) return false;
                 return true;
             }
-            function numsOnBoard() {
-                const n = ps.BOARD_SIZE, nums = Array(n).fill().map(() => Array(n).fill(0));
-                if (ps.replayMode && ps.tryPlayMode) {
-                    for (let i = 1; i <= ps.tryPlayStep; i++) {
-                        const mk = ps.tryPlayMarkers[i];
-                        if (mk?.[0] && (ps.board[mk[0].row][mk[0].col] === 1 || ps.board[mk[0].row][mk[0].col] === 2)) nums[mk[0].row][mk[0].col] = i;
-                    }
-                } else if (ps.replayMode) {
-                    for (let i = 1; i <= ps.replayStep; i++) {
-                        const mk = ps.replayMarkers[i];
-                        if (mk?.[0] && (ps.board[mk[0].row][mk[0].col] === 1 || ps.board[mk[0].row][mk[0].col] === 2)) nums[mk[0].row][mk[0].col] = i;
-                    }
-                } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                    for (let i = 1; i <= ps.liveViewStep; i++) {
-                        const mk = ps.liveReplayMarkers[i];
-                        if (mk?.[0] && (ps.board[mk[0].row][mk[0].col] === 1 || ps.board[mk[0].row][mk[0].col] === 2)) nums[mk[0].row][mk[0].col] = i;
-                    }
-                } else {
-                    for (let i = 0; i < ps.moveLog.length; i++) {
-                        const m = ps.moveLog[i];
-                        if (m && (ps.board[m.row][m.col] === 1 || ps.board[m.row][m.col] === 2)) nums[m.row][m.col] = i + 1;
-                    }
-                }
-                return nums;
-            }
 
             function drawMineSemi(row, col, alpha) {
                 ctx.save();
@@ -216,7 +191,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
                       cellKind: (r, c, v) => (v === 0 && mineMarkKeys.has(r + ',' + c)
                           ? 'attachment' : QiSquareWeiqiCanvas.boardMarkCellKind(v)) });
                 if (ps.showMoveNumbers) {
-                    d.moveNumbersOnStones(ctx, numsOnBoard(), ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
+                    d.moveNumbersOnStones(ctx, QiSquareWeiqiCanvas.moveNumbersForView(ps), ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE);
                 }
                 const editing = !!ps.editModeEnabled;
                 const canHover = editing || ps.tryPlayMode || canIBury() || (!ps.gameOver && !ps.waitingScoreConfirm && ps.isMyTurn && ps.phase === 'playing');

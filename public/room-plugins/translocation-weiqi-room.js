@@ -241,46 +241,6 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-        function computeStoneNumbers() {
-            const nums = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
-            if (ps.replayMode && ps.tryPlayMode) {
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const markers = ps.tryPlayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i;
-                    }
-                }
-            } else if (ps.replayMode) {
-                for (let i = 1; i <= ps.replayStep; i++) {
-                    const markers = ps.replayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i;
-                    }
-                }
-            } else if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                for (let i = 1; i <= ps.liveViewStep; i++) {
-                    const markers = ps.liveReplayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        if (m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                            nums[m.row][m.col] = i;
-                    }
-                }
-            } else {
-                for (let i = 0; i < ps.moveLog.length; i++) {
-                    const m = ps.moveLog[i];
-                    if (m && m.capture) continue;
-                    if (m && m.row != null && m.col != null
-                        && m.row < ps.BOARD_SIZE && m.col < ps.BOARD_SIZE && ps.board[m.row][m.col] !== 0)
-                        nums[m.row][m.col] = i + 1;
-                }
-            }
-            return nums;
-        }
 
         function isTranspositionHoverPreviewAt(r, c) {
             if (ps.hoverRow !== r || ps.hoverCol !== c || !ps.isHoverValid) return false;
@@ -332,7 +292,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             d.userBoardMarks(ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
             if (ps.showMoveNumbers) {
-                const nums = computeStoneNumbers();
+                const nums = QiSquareWeiqiCanvas.moveNumbersForView(ps);
                 d.moveNumbersOnStones(ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
             }
             // 编辑模式悬停预览走公共逻辑（非编辑模式的落子/易位预览由下方自定义块绘制）

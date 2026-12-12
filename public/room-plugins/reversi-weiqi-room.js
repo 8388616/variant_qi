@@ -45,8 +45,14 @@ window.RoomPlugins['reversi-weiqi'] = {
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
+        const PAPER_ID = 'paper-and-pencil-weiqi';
+        const SUB_GAME_NAMES = new Map([[gameType, '翻转围棋'], [PAPER_ID, '纸笔围棋']]);
+        const FORBIDDEN = -5;
+        const PAPER_RULES = '基本规则同围棋。<br /><br />'
+            + '提子时，被提的棋子变成禁入点。禁入点提供气。<br /><br />不允许自杀。<br /><br />';
 // ======================== 配置 ========================
         const ps = {
+            subGameId: gameType,
             BOARD_SIZE: 19,
             KOMI: 9.75,
             PADDING: 0,
@@ -221,11 +227,12 @@ const BOARD_MARK_CHAR_LIST = (() => {
             boardMarkSelect,
             colorStatus
         };
-        // 翻转围棋：不用 Benson 等残子算法——所有棋子都当活棋，空点严格按「曼哈顿距离最近的棋子」归属
-        //（同距离平分、超过围棋的阈值算共有），与服务器 games/reversi-weiqi.js 保持同一套实现。
-        const revCopyBoard = (b) => b.map((row) => row.slice());
+        // 与服务端一致，禁入点只在算气和最近归属时视为空点。
+        const copyForRules = board => ps.subGameId === PAPER_ID
+            ? board.map(line => line.map(v => v === FORBIDDEN ? 0 : v))
+            : board.map(line => line.slice());
 
-        /** 把 (row,col) 所在的整条棋链翻成 toVal（提子 → 翻转，棋子不离开棋盘） */
+        /** 将整条棋链改为 toVal。 */
         function flipGroup(board, row, col, fromVal, toVal) {
             const size = ps.BOARD_SIZE;
             const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -247,14 +254,15 @@ const BOARD_MARK_CHAR_LIST = (() => {
             }
         }
 
-        /** 落子（客户端孪生）：无气敌链翻转成己方棋子；自己这条链若还是没气则非法（禁止自杀） */
+        /** 试下和回放与服务端共用相同的提子顺序。 */
         function tryPlaceStoneFlip(boardBefore, row, col, playerVal) {
             const RT = window.QiWeiqiSquarePageRuntime;
             const size = ps.BOARD_SIZE;
             if (row < 0 || row >= size || col < 0 || col >= size) return null;
             if (boardBefore[row][col] !== 0) return null;
             const enemy = 3 - playerVal;
-            const newBoard = revCopyBoard(boardBefore);
+            const paper = ps.subGameId === PAPER_ID;
+            const newBoard = copyForRules(boardBefore);
             newBoard[row][col] = playerVal;
             const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
             const checked = new Set();
@@ -267,16 +275,122 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 if (checked.has(key)) continue;
                 checked.add(key);
                 if (RT.countGroupLiberties(newBoard, nr, nc, size) < 1) {
-                    flipGroup(newBoard, nr, nc, enemy, playerVal);
+                    flipGroup(newBoard, nr, nc, enemy, paper ? 0 : playerVal);
                 }
             }
             if (RT.countGroupLiberties(newBoard, row, col, size) < 1) return null;   // 禁止自杀
+            if (paper) {
+                for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+                    if (boardBefore[r][c] !== 0 && newBoard[r][c] === 0) newBoard[r][c] = FORBIDDEN;
+                }
+            }
             return newBoard;
+        }
+
+        // B 版刻印：方端朱红叉，槽内上沿较暗，下沿露出木色高光。
+        let forbiddenStamp;
+        function createForbiddenStamp() {
+            const stamp = document.createElement('canvas');
+            // 原稿中棋子直径为 160，刻槽外宽 110，槽内两笔各宽约 19。
+            stamp.width = stamp.height = 256;
+            const brush = stamp.getContext('2d');
+            brush.setTransform(2, 0, 0, 2, 128, 128);
+            brush.lineJoin = 'round';
+            function traceCross() {
+                brush.moveTo(-52, -39);
+                for (let i = 0; i < 4; i++) {
+                    brush.lineTo(-39, -52);
+                    brush.lineTo(0, -13);
+                    brush.lineTo(39, -52);
+                    brush.rotate(Math.PI / 2);
+                }
+                brush.closePath();
+            }
+            // 先画木质切边，朝上的切边暗，朝下的切边接光。
+            brush.beginPath();
+            traceCross();
+            brush.lineWidth = 5;
+            brush.strokeStyle = '#ffdfa7';
+            brush.stroke();
+            brush.translate(0, -2);
+            brush.beginPath();
+            traceCross();
+            brush.lineWidth = 3;
+            brush.strokeStyle = '#b97336';
+            brush.stroke();
+            brush.translate(0, 2);
+            brush.beginPath();
+            traceCross();
+            const red = brush.createRadialGradient(0, 0, 4, 0, 0, 66);
+            red.addColorStop(0, '#ba3c25');
+            red.addColorStop(.8, '#b43c23');
+            red.addColorStop(1, '#a3331b');
+            brush.fillStyle = red;
+            brush.fill();
+            // 用槽外区域投影到槽内，沿每一段斜边和端面产生内阴影。
+            brush.clip();
+            brush.beginPath();
+            brush.rect(-80, -80, 160, 160);
+            traceCross();
+            brush.shadowColor = 'rgba(55, 8, 0, .85)';
+            brush.shadowOffsetY = 5;
+            brush.shadowBlur = 10;
+            brush.fill('evenodd');
+            return stamp;
+        }
+
+        // F3：沿红叉的四臂裁出朝向数字的圆头，按位数给原手数留空。
+        function drawNumberedCross(x, y, cell, num) {
+            const d = QiSquareWeiqiCanvas.draw;
+            d.boardMarkGap(ctx, x, y, cell);
+            const start = num < 10 ? .195 : num < 100 ? .253 : .259;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(cell, cell);
+            ctx.beginPath();
+            for (let i = 0; i < 4; i++) {
+                ctx.save();
+                ctx.rotate(Math.PI / 4 + i * Math.PI / 2);
+                ctx.roundRect(start, -.062, .36, .124, [.062, 0, 0, .062]);
+                ctx.restore();
+            }
+            ctx.clip();
+            ctx.drawImage(forbiddenStamp, -.4175, -.4175, .835, .835);
+            ctx.restore();
+            d.moveNumberAt(ctx, num, x, y, cell, '#000');
+        }
+
+        function drawForbiddenPoints(nums) {
+            const cell = ps.CELL_SIZE;
+            ctx.save();
+            if (ps.viewZoom > 1) {
+                ctx.translate(BOARD_VIEW_CS / 2, BOARD_VIEW_CS / 2);
+                ctx.scale(ps.viewZoom, ps.viewZoom);
+                ctx.translate(-ps.viewCenterX, -ps.viewCenterY);
+            }
+            ctx.translate(ps.PADDING, ps.PADDING);
+            for (let r = 0; r < ps.BOARD_SIZE; r++) for (let c = 0; c < ps.BOARD_SIZE; c++) {
+                if (ps.board[r][c] !== FORBIDDEN) continue;
+                const x = c * cell, y = (ps.BOARD_SIZE - 1 - r) * cell;
+                forbiddenStamp ??= createForbiddenStamp();
+                if (nums?.[r]?.[c] && !ps.showEstimateActive && !ps.userBoardMarks?.[r + ',' + c]) {
+                    drawNumberedCross(x, y, cell, nums[r][c]);
+                    continue;
+                }
+                ctx.drawImage(forbiddenStamp, x - cell * .352, y - cell * .352, cell * .704, cell * .704);
+                const owner = ps.showEstimateActive && ps.cachedTerritory?.[r]?.[c];
+                if (owner === 1 || owner === 2) {
+                    ctx.fillStyle = owner === 1 ? '#222' : '#f0f0f0';
+                    ctx.fillRect(x - cell * .11, y - cell * .11, cell * .22, cell * .22);
+                }
+            }
+            ctx.restore();
         }
 
         // 变体：形势判断/数点只用最近归属档（公共钩子；档位见 shell.useBenson）
         const scoringHooks = QiWeiqiSquarePageRuntime.weiqiScoringHooks(config.useBenson !== false, {
             boardSize: () => ps.BOARD_SIZE,
+            copyBoard: copyForRules,
             maxWeakLiberties: 2
         });
 
@@ -290,7 +404,10 @@ const BOARD_MARK_CHAR_LIST = (() => {
             roomId,
             roomPassword,
             isMouseDevice,
-            afterDrawBoard: syncScrollbarsFromView
+            afterDrawBoard(nums) {
+                if (ps.subGameId === PAPER_ID) drawForbiddenPoints(nums);
+                syncScrollbarsFromView();
+            }
         });
         const {
             mobileTwoStepPlacing,
@@ -299,7 +416,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             updateTurn,
             showEstimate,
             clearEstimate,
-            downloadRecord,
             showScoreConfirm,
             hideScoreConfirm,
             enterReplayMode,
@@ -372,7 +488,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord,
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, SUB_GAME_NAMES.get(ps.subGameId)),
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -409,7 +525,32 @@ const BOARD_MARK_CHAR_LIST = (() => {
             drawBoardCore();
         }
 
+        const subGameSelect = document.getElementById('subGameSelect');
+        function syncSubGameControls() {
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher?.syncSettingsSelect(subGameSelect);
+            }
+            const title = document.getElementById('rulesTitle');
+            const body = document.getElementById('rulesBody');
+            if (title) title.textContent = SUB_GAME_NAMES.get(ps.subGameId);
+            if (body) body.innerHTML = ps.subGameId === PAPER_ID
+                ? PAPER_RULES : config.rulesHtml || window.RoomPlugins[gameType].shell.rulesHtml;
+        }
+
         function handleMessage(msg) {
+            const next = (msg.state || msg).subGameId;
+            if (SUB_GAME_NAMES.has(next) && next !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                page.clearEditModeUi();
+                ps.liveReplayBoards = [];
+                ps.userBoardMarks = Object.create(null);
+                ps.userStoneMarks = Object.create(null);
+                clearMobileMovePreview();
+                ps.subGameId = next;
+                syncSubGameControls();
+            }
             const mkBefore = lastMoveMarkerKey();
             weiqiHandleMessageInner(msg);
             maybeCenterViewOnOpponentMove(msg, mkBefore);
@@ -704,6 +845,18 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ps.waitingScoreConfirm = false;
             };
         }
+        if (subGameSelect) {
+            subGameSelect.replaceChildren(...Array.from(SUB_GAME_NAMES, ([id, name]) => new Option(name, id)));
+            subGameSelect.style.display = 'inline-block';
+            subGameSelect.addEventListener('change', () => {
+                const next = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (next !== ps.subGameId && SUB_GAME_NAMES.has(next) && ps.ws?.readyState === 1) {
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: next }));
+                }
+            });
+        }
+        syncSubGameControls();
         connectWebSocket(handleMessage);
         })();
     }
