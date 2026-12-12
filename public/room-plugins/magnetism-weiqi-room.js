@@ -158,20 +158,20 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-        function magneticRemoveDeadGroupsClient(board, boardSize) {
-            let changed;
-            do {
-                changed = false;
+        function magneticRemoveDeadGroupsClient(board, boardSize, playerVal) {
+            // 与服务端一致，弱磁性先提对方再提己方。
+            const order = MAGNETISM === 'weak' ? [3 - playerVal, playerVal] : [null];
+            for (const color of order) {
                 for (let i = 0; i < boardSize; i++) {
                     for (let j = 0; j < boardSize; j++) {
                         const val = board[i][j];
-                        if (val !== 0 && !QiWeiqiSquarePageRuntime.hasLiberty(board, i, j, boardSize)) {
+                        if (val !== 0 && (color === null || val === color) &&
+                            !QiWeiqiSquarePageRuntime.hasLiberty(board, i, j, boardSize)) {
                             QiWeiqiSquarePageRuntime.removeGroup(board, i, j, val, boardSize);
-                            changed = true;
                         }
                     }
                 }
-            } while (changed);
+            }
         }
 
         function magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize) {
@@ -271,7 +271,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             const newBoard = QiSquareWeiqiCanvas.deepCopyBoard(boardBefore);
             newBoard[row][col] = playerVal;
             magneticApplyMoveClient(newBoard, row, col, playerVal, boardSize);
-            magneticRemoveDeadGroupsClient(newBoard, boardSize);
+            magneticRemoveDeadGroupsClient(newBoard, boardSize, playerVal);
             return newBoard;
         }
 
@@ -380,7 +380,13 @@ const scoreTitle = document.getElementById('scoreTitle');
             newBoard[row][col] = playerVal;
             newNum[row][col] = moveNum;
             magneticApplyMoveClientWithNum(newBoard, newNum, row, col, playerVal, boardSize);
-            magneticRemoveDeadGroupsClient(newBoard, boardSize);
+            magneticRemoveDeadGroupsClient(newBoard, boardSize, playerVal);
+            // 被提的棋子不再携带序号或标记。
+            for (let r = 0; r < boardSize; r++) {
+                for (let c = 0; c < boardSize; c++) {
+                    if (newBoard[r][c] === 0) newNum[r][c] = 0;
+                }
+            }
             return { board: newBoard, numGrid: newNum };
         }
 

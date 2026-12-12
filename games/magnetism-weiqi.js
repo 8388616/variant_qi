@@ -267,19 +267,19 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
         let newBoard = this.copyBoard(boardBefore);
         newBoard[row][col] = playerVal;
         newBoard = this.applyMagneticMove(newBoard, row, col, playerVal);
-        let changed;
-        do {
-            changed = false;
+        // 弱磁性先提对方，再检查己方。提子只会增加气，同一颜色只需扫描一次。
+        // 中、强磁性保留原有的逐行顺序。
+        const order = this.magnetism === 'weak' ? [3 - playerVal, playerVal] : [null];
+        for (const color of order) {
             for (let i = 0; i < this.boardSize; i++) {
                 for (let j = 0; j < this.boardSize; j++) {
                     const val = newBoard[i][j];
-                    if (val !== 0 && !this.hasLiberty(newBoard, i, j)) {
+                    if (val !== 0 && (color === null || val === color) && !this.hasLiberty(newBoard, i, j)) {
                         this.removeGroup(newBoard, i, j, val);
-                        changed = true;
                     }
                 }
             }
-        } while (changed);
+        }
         return newBoard;
     }
 

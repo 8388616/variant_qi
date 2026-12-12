@@ -372,12 +372,16 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
         );
     }
 
+    getKomi() {
+        return qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 4);
+    }
+
     /**
      * 形势判断 / 数点：与普通围棋同一档（弱气去死子 ↔ Benson 保活 → 空点归属 → 确定领地覆盖），
      * 但气 / 死子 / 归属全部按**断线后的邻接**算；归属里的「距离扩张」是图上 BFS 距离（不穿断线）。
      */
     computeLead() {
-        const KOMI = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 4.0);
+        const KOMI = this.getKomi();
         const nb = this._nb();
         const isPoint = (r, c) => this._isValidPoint(r, c);
         const bensonOf = (bd) => gridGraphWeiqiRules.bensonAlive(bd, this.boardSize, this.boardSize, nb, isPoint);
@@ -438,7 +442,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
             : this.copyBoard(this.board);
         const st = {
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
+            komi: this.getKomi(),
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -738,7 +742,7 @@ class BrokenLineWeiqiRoom extends QiTwoPlayerRoomBase
             gameType: RECORD_GAME_TYPE,
             gameId: RECORD_GAME_ID,
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
+            komi: this.getKomi(),
             brokenEdges: this._brokenEdgesForState(),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),

@@ -401,9 +401,11 @@ class KatagoGtpSession {
                 // These engines validate the initial grid before GTP ready.
                 // Supply physical dimensions before spawn: a square config
                 // default would abort before the first boardsize command.
-                if (this.gameId === 'cairo-pentagon-weiqi' || this.gameId === 'hexagon-weiqi') {
+                if (this.gameId === 'cairo-pentagon-weiqi' || this.gameId === 'hexagon-weiqi' || this.gameId === 'snub-quadrangle-weiqi') {
                     const { boardWidth, boardHeight } = resolveBoardDimensions(this.gameId, opts);
                     overrides.push(`defaultBoardXSize=${boardWidth}`, `defaultBoardYSize=${boardHeight}`);
+                    // 空覆盖删除通用配置的固定 19×19 缓冲，让 GTP 在预热和换路数时按实际网格分配。
+                    overrides.push('maxBoardXSizeForNNBuffer=', 'maxBoardYSizeForNNBuffer=');
                 }
                 if (overrides.length) args.push('-override-config', overrides.join(','));
                 this.proc = spawn(exe, args, {
@@ -1255,14 +1257,20 @@ class KatagoGtpSession {
     async querySyncMoveAtZeroTemperature(slot, isCurrent) {
         await this.restorePendingTemperatures(isCurrent);
         if (!isCurrent()) return null;
-        const name = 'chosenMoveTemperature';
-        const saved = Number(await this.command('kata-get-param ' + name));
-        if (!isCurrent()) return null;
-        if (!Number.isFinite(saved) || saved < 0 || saved > 10) throw new Error('KataGo 温度参数无效');
-        this._pendingTemperatureRestore = [saved];
-        try {
-            await this.command('kata-set-param ' + name + ' 0');
+        const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
+        const saved = [];
+        for (const name of names) {
+            const value = Number(await this.command('kata-get-param ' + name));
             if (!isCurrent()) return null;
+            if (!Number.isFinite(value) || value < 0 || value > 10) throw new Error('KataGo 温度参数无效');
+            saved.push(value);
+        }
+        this._pendingTemperatureRestore = saved;
+        try {
+            for (const name of names) {
+                await this.command('kata-set-param ' + name + ' 0');
+                if (!isCurrent()) return null;
+            }
             const raw = await this.command('sync_choose ' + slotToGtpColor(slot), { timeoutMs: GENMOVE_TIMEOUT_MS });
             return isCurrent() ? this.parseSyncMove(raw) : null;
         } finally {
@@ -1438,10 +1446,6 @@ class KatagoGtpSession {
         if (!novice && !this._noviceTemperatureApplied) return;
         const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
         const noviceValues = [1.2, 0.9];
-        if (this.gameId === 'sync-weiqi') {
-            names.pop(); // 同步引擎只有一个温度参数。
-            noviceValues[0] = noviceValues[1];
-        }
         if (!this._configuredTemperatures) {
             const values = [];
             for (const name of names) {
