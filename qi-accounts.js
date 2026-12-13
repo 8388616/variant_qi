@@ -59,7 +59,7 @@ async function session(req) {
 }
 async function sessionByHash(hash) {
   const result = await pool.query(
-    "SELECT s.token_hash,s.expires_at,u.id,u.username FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id NOT IN (9001,9002,9003)",
+    "SELECT s.token_hash,s.expires_at,u.id,u.username FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id NOT IN (9001,9002,9003,9004)",
     [hash],
   );
   const row = result.rows[0];
@@ -345,7 +345,7 @@ function mount(app) {
         await captcha(req, action);
         let user;
         if (action === "register") {
-          if (['电脑(新手)', '电脑(初级)', '电脑(中级)'].includes(username))
+          if (['电脑(入门)', '电脑(新手)', '电脑(初级)', '电脑(中级)'].includes(username))
             return res.status(409).json({ error: '用户名已被使用。' });
           if (req.body.qq != null && typeof req.body.qq !== "string") throw new Error("QQ号格式无效。");
           const qq =
@@ -368,7 +368,7 @@ function mount(app) {
           user = result.rows[0];
         } else {
           const result = await pool.query(
-            "SELECT id,username,password_hash FROM users WHERE username=$1 AND id NOT IN (9001,9002,9003)",
+            "SELECT id,username,password_hash FROM users WHERE username=$1 AND id NOT IN (9001,9002,9003,9004)",
             [username],
           );
           const row = result.rows[0];

@@ -182,7 +182,7 @@ function isKatagoAvailable(gameId) {
 }
 
 /**
- * gtp.cfg 里的 maxVisits（人机「棋力」档位用：初级 = 1、中级 = 这里读到的值）。
+ * gtp.cfg 里的 maxVisits（人机「棋力」档位用：入门/新手/初级 = 1、中级 = 这里读到的值）。
  * 读不到（文件缺失/没写这项）返回 null。
  * **按 mtime+大小缓存**：改了配置文件后新开的对局就能读到新值，**不用重启服务端**
  * （每局开始都会 `kata-set-param maxVisits N` 覆盖引擎进程启动时读的旧值；引擎自身仍按启动时的 cfg）。
@@ -1378,7 +1378,7 @@ class KatagoGtpSession {
         }
     }
 
-    /** 新手抽到 pass 时以零温度确认一次，避免把随机虚着写进对局。 */
+    /** 入门和新手抽到 pass 时以零温度确认一次，避免把随机虚着写进对局。 */
     async genMove(slot, opts) {
         const color = slotToGtpColor(slot);
         const isCurrent = () => !this.dead && (!opts || !opts.isCurrent || opts.isCurrent());
@@ -1407,7 +1407,7 @@ class KatagoGtpSession {
             } finally {
                 // 离座会把会话归还热池；取消后不再发命令，下一位使用者会设置自己的档位。
                 if (isCurrent()) {
-                    try { await this.setNoviceTemperature(true, isCurrent); }
+                    try { await this.setLevelTemperature(this._temperatureLevel, isCurrent); }
                     catch (err) { this.destroy(); throw err; }
                 }
             }
@@ -1440,12 +1440,13 @@ class KatagoGtpSession {
         return v;
     }
 
-    /** 新手开局少随机，随后按引擎半衰期逐渐升温；复用到其它档位时恢复原配置。 */
-    async setNoviceTemperature(novice, isCurrent) {
+    /** 入门和新手开局少随机，随后按引擎半衰期逐渐升温；复用到其它档位时恢复原配置。 */
+    async setLevelTemperature(level, isCurrent) {
         await this.restorePendingTemperatures(isCurrent);
-        if (!novice && !this._noviceTemperatureApplied) return;
+        // 顺序与下方两个 GTP 参数相同，即后期温度、开局温度。
+        const override = level === 'entry' ? [2.0, 1.3] : level === 'novice' ? [1.2, 0.9] : null;
+        if (!override && !this._temperatureLevel) return;
         const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
-        const noviceValues = [1.2, 0.9];
         if (!this._configuredTemperatures) {
             const values = [];
             for (const name of names) {
@@ -1458,9 +1459,9 @@ class KatagoGtpSession {
         }
         for (let i = 0; i < names.length; i++) {
             if (isCurrent && !isCurrent()) return;
-            await this.command(`kata-set-param ${names[i]} ${novice ? noviceValues[i] : this._configuredTemperatures[i]}`);
+            await this.command(`kata-set-param ${names[i]} ${(override || this._configuredTemperatures)[i]}`);
         }
-        this._noviceTemperatureApplied = !!novice;
+        this._temperatureLevel = override ? level : null;
     }
 
     /**

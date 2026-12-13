@@ -71,9 +71,9 @@ function gameRatingForRoom(userId, subGameId, room) {
     }
     return entry.value;
 }
-const COMPUTER_NAMES = Object.freeze({ novice: '电脑(新手)', basic: '电脑(初级)', intermediate: '电脑(中级)' });
-const COMPUTER_INITIAL = Object.freeze({ novice: 1000, basic: 1200, intermediate: 1500 });
-const COMPUTER_IDS = Object.freeze({ novice: 9001, basic: 9002, intermediate: 9003 });
+const COMPUTER_NAMES = Object.freeze({ entry: '电脑(入门)', novice: '电脑(新手)', basic: '电脑(初级)', intermediate: '电脑(中级)' });
+const COMPUTER_INITIAL = Object.freeze({ entry: 800, novice: 1000, basic: 1200, intermediate: 1500 });
+const COMPUTER_IDS = Object.freeze({ entry: 9004, novice: 9001, basic: 9002, intermediate: 9003 });
 const MATCH_COLUMNS = new Set([
     'id', 'room_id', 'game_type', 'sub_game_id', 'player1_id', 'player2_id',
     'player1_username', 'player2_username', 'player1_role', 'player2_role',

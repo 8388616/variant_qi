@@ -20,6 +20,10 @@ const {
 /** 人机对局超过此时长无落子则把引擎归还空闲池（对局本身不结束） */
 const KATAGO_HIBERNATE_MS = 10 * 60 * 1000;
 
+function isHighTemperatureLevel(level) {
+    return level === 'entry' || level === 'novice';
+}
+
 function getMatchTimeControl() {
     try {
         return require('./common').qiMatchTimeControl;
@@ -393,7 +397,7 @@ function enrichState(self, state) {
         }
     }
     state.katagoAvailable = !!self.katagoAvailable;
-    // 中级仍由配置文件 maxVisits > 1 决定；新手/初级始终可选。
+    // 中级仍由配置文件 maxVisits > 1 决定；入门/新手/初级始终可选。
     state.katagoMaxVisits = self.katagoAvailable ? readConfigMaxVisits(engineDirId(self)) : null;
     state.computerSlot = self.computerSlot || null;
     state.aiLevel = self.computerSlot ? (self.aiLevel || 'basic') : null;
@@ -1184,7 +1188,7 @@ function scheduleSyncWeiqi(self, human) {
         if (!isCurrent()) return;
         // 只在已公开的盘面上选点；真人尚未公开的落点永远不发给引擎。
         const move = await session.chooseSyncMove(colorOfSlot(slot), {
-            confirmPass: self.aiLevel === 'novice', isCurrent
+            confirmPass: isHighTemperatureLevel(self.aiLevel), isCurrent
         });
         if (!isCurrent()) return;
         if (!move || (!move.pass && self.board[move.row]?.[move.col] !== 0))
@@ -1236,7 +1240,7 @@ function maybeScheduleKatago(self) {
 		
         const session = self._qiKatago;
         session.genMove(colorOfSlot(self.computerSlot), {
-            confirmPass: self.aiLevel === 'novice',
+            confirmPass: isHighTemperatureLevel(self.aiLevel),
             symmetryAxis: self.getKatagoSymmetryAxis?.(),
             isCurrent: () => gen === self._qiKatagoGen && self._qiKatago === session
                 && !!humanWs(self) && humanWs(self).readyState === 1
@@ -1378,10 +1382,10 @@ async function ensureKatagoEngine(self, opts) {
             releaseSessionToPool(session);
             return null;
         }
-        // 参数在每次开局/唤醒时设置，不修改 cfg；新手温度不能泄漏到热池的其它对局。
+        // 参数在每次开局/唤醒时设置，不修改 cfg；入门和新手的温度不能泄漏到热池的其它对局。
         try {
-            await session.setMaxVisits(Number(self.aiVisits) || 1, self.aiLevel === 'novice');
-            await session.setNoviceTemperature(self.aiLevel === 'novice');
+            await session.setMaxVisits(Number(self.aiVisits) || 1, isHighTemperatureLevel(self.aiLevel));
+            await session.setLevelTemperature(self.aiLevel);
         } catch (err) {
             session.destroy();
             throw err;
@@ -1543,12 +1547,12 @@ function handleStartVsComputer(self, ws, msg) {
     // 让子：人机开局不走 _finalizeTimeControl，这里按对话框传来的让子数摆白子（被让子方执白、黑先）
     require('./common').qiApplyHandicapFromRequest(self, msg && msg.handicap);
     self.friendlyMatch = self.friendlyMatch || require('./common').qiForcedFriendlyMatch(self);
-    // 棋力：初级 = 配置文件 maxVisits 1；中级 = 配置文件里的值（配置本身为 1 或没这项时不提供中级）
+    // 棋力：入门/新手/初级均为 1 次访问；中级 = 配置文件里的值（配置本身为 1 或没这项时不提供中级）
     {
         const cfgVisits = readConfigMaxVisits(engineDirId(self));
         const useIntermediate = msg && msg.aiLevel === 'intermediate'
             && Number.isFinite(cfgVisits) && cfgVisits > 1;
-        self.aiLevel = msg && msg.aiLevel === 'novice' ? 'novice' : useIntermediate ? 'intermediate' : 'basic';
+        self.aiLevel = isHighTemperatureLevel(msg?.aiLevel) ? msg.aiLevel : useIntermediate ? 'intermediate' : 'basic';
         self.aiVisits = useIntermediate ? cfgVisits : 1;
     }
     self.matchStarted = true;

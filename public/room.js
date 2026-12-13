@@ -433,6 +433,7 @@
   <div class="qi-time-control-row qi-time-control-ai-row" id="qiTcAiLevelRow" style="display:none;">
     <label class="qi-time-control-radio">电脑棋力
       <select class="qi-time-control-select" id="qiTcAiLevelSel">
+        <option value="entry">入门</option>
         <option value="novice">新手</option>
         <option value="basic">初级</option>
         <option value="intermediate">中级</option>
@@ -954,7 +955,7 @@
         }
 
         /**
-         * 人机始终提供新手/初级；中级沿用配置 maxVisits > 1 的条件。
+         * 人机始终提供入门/新手/初级；中级沿用配置 maxVisits > 1 的条件。
          * 服务端的状态可能晚于第一次打开（`S._katagoMaxVisits` 还没到），所以值到了要能就地刷新。
          */
         function refreshAiLevelRow() {
