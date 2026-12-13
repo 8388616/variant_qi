@@ -1187,9 +1187,7 @@ function scheduleSyncWeiqi(self, human) {
         await syncCompletedRounds(self, session, isCurrent);
         if (!isCurrent()) return;
         // 只在已公开的盘面上选点；真人尚未公开的落点永远不发给引擎。
-        const move = await session.chooseSyncMove(colorOfSlot(slot), {
-            confirmPass: isHighTemperatureLevel(self.aiLevel), isCurrent
-        });
+        const move = await session.chooseSyncMove(colorOfSlot(slot), { isCurrent });
         if (!isCurrent()) return;
         if (!move || (!move.pass && self.board[move.row]?.[move.col] !== 0))
             throw new Error('同步围棋引擎在非空点落子。');
@@ -1240,7 +1238,6 @@ function maybeScheduleKatago(self) {
 		
         const session = self._qiKatago;
         session.genMove(colorOfSlot(self.computerSlot), {
-            confirmPass: isHighTemperatureLevel(self.aiLevel),
             symmetryAxis: self.getKatagoSymmetryAxis?.(),
             isCurrent: () => gen === self._qiKatagoGen && self._qiKatago === session
                 && !!humanWs(self) && humanWs(self).readyState === 1

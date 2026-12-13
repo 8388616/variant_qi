@@ -1244,13 +1244,10 @@ class KatagoGtpSession {
         if (raw.trim() !== expected) throw new Error('同步围棋引擎棋盘与服务端不一致。');
     }
 
-    async chooseSyncMove(slot, { confirmPass, isCurrent }) {
+    async chooseSyncMove(slot, { isCurrent }) {
         const color = slotToGtpColor(slot);
         const raw = await this.command('sync_choose ' + color, { timeoutMs: GENMOVE_TIMEOUT_MS });
         if (!isCurrent()) return null;
-        if (/^pass$/i.test(raw.trim()) && confirmPass) {
-            return this.querySyncMoveAtZeroTemperature(slot, isCurrent);
-        }
         return this.parseSyncMove(raw);
     }
 
@@ -1378,7 +1375,7 @@ class KatagoGtpSession {
         }
     }
 
-    /** 入门和新手抽到 pass 时以零温度确认一次，避免把随机虚着写进对局。 */
+    /** 虚着判断和落点采样由同一次 genmove 完成。 */
     async genMove(slot, opts) {
         const color = slotToGtpColor(slot);
         const isCurrent = () => !this.dead && (!opts || !opts.isCurrent || opts.isCurrent());
@@ -1387,31 +1384,7 @@ class KatagoGtpSession {
         if (!isCurrent()) return null;
         if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts?.symmetryAxis);
         if (!isCurrent()) return null;
-        let raw = await this.command(`genmove ${color}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
-        if (opts && opts.confirmPass && /^pass$/i.test(String(raw).trim()) && isCurrent()) {
-            try {
-                // genmove 已在引擎中走了一手；先撤销，确保重选仍是同一盘面、同一方。
-                await this.undoMoves(1);
-                for (const name of ['chosenMoveTemperature', 'chosenMoveTemperatureEarly']) {
-                    if (!isCurrent()) return null;
-                    await this.command(`kata-set-param ${name} 0`);
-                }
-                if (!isCurrent()) return null;
-                if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts.symmetryAxis);
-                if (!isCurrent()) return null;
-                raw = await this.command(`genmove ${color}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
-            } catch (err) {
-                // 重选失败时引擎可能只撤销了虚着，不能再当作已完成的着法归还热池。
-                this.destroy();
-                throw err;
-            } finally {
-                // 离座会把会话归还热池；取消后不再发命令，下一位使用者会设置自己的档位。
-                if (isCurrent()) {
-                    try { await this.setLevelTemperature(this._temperatureLevel, isCurrent); }
-                    catch (err) { this.destroy(); throw err; }
-                }
-            }
-        }
+        const raw = await this.command(`genmove ${color}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
         const bs = this.boardWidth || (this.boardSize | 0);
         const bh = this.boardHeight || bs;
         const mv = fromGtpMove(raw, bs, bh);
@@ -1461,6 +1434,9 @@ class KatagoGtpSession {
             if (isCurrent && !isCurrent()) return;
             await this.command(`kata-set-param ${names[i]} ${(override || this._configuredTemperatures)[i]}`);
         }
+        // 引擎复用时，初级和中级恢复原有的虚着采样方式。
+        if (isCurrent && !isCurrent()) return;
+        await this.command('kata-set-param deterministicPass ' + Boolean(override));
         this._temperatureLevel = override ? level : null;
     }
 
