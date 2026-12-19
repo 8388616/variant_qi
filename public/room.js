@@ -10394,118 +10394,18 @@ function bensonCoreGraph(opts) {
     };
 })(typeof window !== 'undefined' ? window : global);
 
-/* 偏好按账号同步；访客的样式存在当前浏览器。 */
+/* 对局页的棋子、洞和各棋类专属偏好。 */
 (function () {
-    const guestKey = 'qiRoomPreferences';
     const stoneShapes = new Set(['round', 'square', 'four-lobed', 'petal-ring', 'triangle', 'pebble']);
     const holeStyles = new Set(['block', 'hole', 'void']);
     const whiteCellMarkers = new Set(['hatch', 'corners', 'dots']);
-    const storageKey = id => id === null ? guestKey : guestKey + ':' + id;
     let gameType, gameTitle, subGameId, supportsStoneShape, ui;
     const supportsGreedy = () => gameType === 'greedy-weiqi' || gameType === 'ggzqq-weiqi';
     let displayedHoleStyle = 'block';
     let displayedWhiteCellMarker = 'hatch';
     let autoSingleCaptureEnabled = false;
-    let active = readProfile(null);
-    const profiles = new Map([[null, active]]);
-
-    function readProfile(id) {
-        let values = {}, changes = [];
-        try {
-            const saved = JSON.parse(localStorage.getItem(storageKey(id))) || {};
-            ({ values = {}, changes = [] } = saved);
-            if (id === null && !Object.hasOwn(values, 'holeStyle')) {
-                const oldStyle = localStorage.getItem('holeWeiqiDisplayStyle_hole-weiqi');
-                if (holeStyles.has(oldStyle)) values.holeStyle = oldStyle;
-            }
-        } catch (_) { /* 浏览器存储不可用时使用页面内的偏好 */ }
-        return { id, values, pending: new Map(changes), loaded: id === null };
-    }
-
-    function cache(profile) {
-        try {
-            localStorage.setItem(storageKey(profile.id), JSON.stringify({
-                values: profile.values, changes: [...profile.pending]
-            }));
-            return true;
-        } catch (_) { return false; }
-    }
-
-    function applyChange(values, { setting, game, value }) {
-        let target = values, key = setting;
-        if (setting === 'gameStoneShape') {
-            target = values.stoneShapeByGame ??= {};
-            key = game;
-        }
-        if (value === null) delete target[key];
-        else target[key] = value;
-    }
-
-    function acceptServerValues(profile, values) {
-        profile.values = values;
-        for (const change of profile.pending.values()) applyChange(values, change);
-        cache(profile);
-        if (profile === active) render();
-    }
-
-    function showStatus(message = '') {
-        if (!ui) return;
-        ui.status.hidden = !message;
-        ui.status.textContent = message;
-    }
-
-    async function loadOrSave(profile) {
-        if (profile.id === null || profile.syncing) return;
-        profile.syncing = true;
-        try {
-            if (!profile.loaded) {
-                const response = await fetch('/qi/auth/preferences', { cache: 'no-store' });
-                if (!response.ok) throw new Error('preferences read failed');
-                const data = await response.json();
-                if (String(data.userId) !== profile.id) return;
-                profile.loaded = true;
-                acceptServerValues(profile, data.preferences);
-            }
-            while (profile === active && profile.pending.size) {
-                const [key, change] = profile.pending.entries().next().value;
-                const response = await fetch('/qi/auth/preferences', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...change, accountId: profile.id })
-                });
-                if (!response.ok) throw new Error('preferences write failed');
-                const data = await response.json();
-                if (profile.pending.get(key) === change) profile.pending.delete(key);
-                acceptServerValues(profile, data.preferences);
-            }
-            if (profile === active) showStatus();
-        } catch (_) {
-            if (profile === active) showStatus(cache(profile)
-                ? '暂时无法同步账号偏好，当前浏览器仍可使用。'
-                : '暂时无法保存账号偏好。');
-        } finally { profile.syncing = false; }
-    }
-
-    function accountChanged() {
-        const id = window.qiAccountUserId == null ? null : String(window.qiAccountUserId);
-        if (!profiles.has(id)) profiles.set(id, readProfile(id));
-        active = profiles.get(id);
-        showStatus();
-        render();
-        void loadOrSave(active);
-    }
-
-    function update(setting, value, game) {
-        const change = { setting, value, ...(game ? { game } : {}) };
-        applyChange(active.values, change);
-        if (active.id !== null) active.pending.set(game || setting, change);
-        if (!cache(active) && active.id === null) showStatus('当前浏览器无法保存偏好。');
-        render();
-        void loadOrSave(active);
-    }
-
     function render() {
-        const values = active.values;
+        const values = window.QiPreferences?.values || {};
         const generalShape = stoneShapes.has(values.stoneShape) ? values.stoneShape : 'round';
         const directed = gameType === 'directed-weiqi';
         const byGame = values.stoneShapeByGame || {};
@@ -10519,7 +10419,7 @@ function bensonCoreGraph(opts) {
         }
         // 自动落子会改变对局，须等到当前身份和对应偏好都已确认。
         const greedyReady = supportsGreedy() && !window.__qiTsumego
-            && window.qiAccountUserId !== undefined && active.loaded;
+            && window.qiAccountUserId !== undefined && window.QiPreferences?.loaded;
         const autoSingleCapture = greedyReady && values.greedyAutoSingleCapture === true;
         if (autoSingleCaptureEnabled !== autoSingleCapture) {
             autoSingleCaptureEnabled = autoSingleCapture;
@@ -10556,8 +10456,7 @@ function bensonCoreGraph(opts) {
             general: document.getElementById('roomGeneralStoneShapeSelect'),
             game: document.getElementById('roomGameStoneShapeSelect'),
             greedyAutoSingle: document.getElementById('greedyAutoSingleCaptureCheckbox'),
-            whiteCellMarker: document.getElementById('whiteCellNextBlackMarkerSelect'),
-            status: document.getElementById('roomPreferencesStatus')
+            whiteCellMarker: document.getElementById('whiteCellNextBlackMarkerSelect')
         };
         function selectTab(index) {
             tabs.forEach((tab, i) => {
@@ -10578,6 +10477,7 @@ function bensonCoreGraph(opts) {
                 selectTab(index);
             };
         });
+        const update = window.QiPreferences.update;
         ui.hole.onchange = () => update('holeStyle', ui.hole.value);
         if (gameType === 'directed-weiqi') ui.game.options[0].remove();
         ui.general.onchange = () => update('stoneShape', ui.general.value);
@@ -10593,7 +10493,7 @@ function bensonCoreGraph(opts) {
         button.onclick = () => {
             dialog.showModal();
             selectTab(0);
-            void loadOrSave(active);
+            window.QiPreferences.retry();
         };
         button.hidden = false;
     }
@@ -10616,9 +10516,8 @@ function bensonCoreGraph(opts) {
                 subGameId = event.detail;
                 render();
             });
-            window.addEventListener('qiAccountChanged', accountChanged);
-            window.addEventListener('online', () => void loadOrSave(active));
-            accountChanged();
+            window.addEventListener('qiPreferencesChanged', render);
+            render();
         }
     };
 })();

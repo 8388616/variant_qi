@@ -7,6 +7,7 @@ const svgCaptcha = require("svg-captcha");
 const { getGameName } = require("./public/game-catalog");
 const holeStyles = new Set(["block", "hole", "void"]);
 const stoneShapes = new Set(["round", "square", "four-lobed", "petal-ring", "triangle", "pebble"]);
+const themes = new Set(["wisteria", "bamboo", "blue", "persimmon", "rose", "midnight"]);
 const whiteCellMarkers = new Set(["hatch", "corners", "dots"]);
 const challenges = new Map();
 const COOKIE = "qi_session";
@@ -280,7 +281,8 @@ function mount(app) {
       if (accountId !== String(auth.user.id))
         return res.status(409).json({ error: "登入账号已更改。" });
       const perGame = setting === "gameStoneShape";
-      const valid = setting === "holeStyle" ? holeStyles.has(value)
+      const valid = setting === "theme" ? themes.has(value)
+        : setting === "holeStyle" ? holeStyles.has(value)
         : setting === "greedyAutoSingleCapture" ? typeof value === "boolean"
         : setting === "whiteCellNextBlackMarker" ? whiteCellMarkers.has(value)
         : (setting === "stoneShape" || perGame) && (value === null || stoneShapes.has(value));

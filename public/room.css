@@ -160,23 +160,23 @@ body.qi-room .room-game-menu-buttons button {
 }
 
 body.qi-room .room-game-menu-buttons button:hover:not(:disabled) {
-    background: #eff6f0;
-    border-color: #97bca8;
-    color: #174637;
+    background: var(--qi-room-soft, #eff6f0);
+    border-color: var(--line-hover, #97bca8);
+    color: var(--qi-room-accent-strong, #174637);
 }
 
 body.qi-room .room-game-menu-buttons button:disabled { opacity: 0.5; cursor: default; }
 body.qi-room .room-game-menu-buttons button.is-current {
     opacity: 1;
-    background: #d7ebdf;
-    border-color: #529078;
-    color: #184a38;
+    background: var(--current-game, #d7ebdf);
+    border-color: var(--qi-room-accent);
+    color: var(--qi-room-accent-strong);
 }
 
 body.qi-room .room-game-menu-buttons button.is-current:hover:not(:disabled) {
-    background: #c5dace;
-    border-color: #427b66;
-    color: #184a38;
+    background: var(--current-game-hover, #c5dace);
+    border-color: var(--qi-room-accent-strong);
+    color: var(--qi-room-accent-strong);
 }
 
 body.qi-room #boardSizeSelect,
@@ -272,6 +272,9 @@ body.qi-room .game-switch-trigger {
         background-repeat: no-repeat;
         background-position: right 11px center;
         background-size: 12px;
+    }
+    :root[data-theme="midnight"] body.qi-match :is(.game-switch-trigger, #subGameSelect) {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23f5ede0' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     }
 }
 
@@ -2921,7 +2924,7 @@ body.qi-room .qi-time-control-select {
     padding: 2px 12px;
     border: 1px solid var(--qi-room-line);
     border-radius: 999px;
-    background: #eff5f0;
+    background: var(--qi-room-soft, #eff5f0);
     color: var(--qi-room-ink);
     font-family: var(--qi-room-font);
     font-size: 0.95rem;
@@ -2931,14 +2934,14 @@ body.qi-room .qi-time-control-select {
 
 body.qi-room .qi-time-control-select:is(:hover, :focus-visible):enabled {
     border-color: var(--qi-room-accent);
-    background: #e3efe7;
+    background: var(--current-game, #e3efe7);
 }
 body.qi-room .qi-time-control-select option {
-    background: #f6faf7;
+    background: var(--qi-room-paper);
     color: var(--qi-room-ink);
 }
 body.qi-room .qi-time-control-select option:checked {
-    background: #dcece2;
+    background: var(--qi-room-soft, #dcece2);
 }
 
 /* 两行里的控件与文字标签一律竖直居中 */
@@ -3446,17 +3449,20 @@ body.qi-room .replay-perspective-label input {
     }
 }
 
-/* 竹青房间。仅覆盖共享对局模板，独立小游戏和死活题宿主仍用基础样式。 */
+/* 主题配色。仅覆盖共享对局模板，独立小游戏和死活题宿主仍用基础样式。 */
 body.qi-room.qi-match {
-    --qi-room-bg: #f6f6ef;
-    --qi-room-paper: #fffef9;
-    --qi-room-ink: #193e33;
-    --qi-room-muted: #566c60;
-    --qi-room-line: #d9e1d6;
-    --qi-room-accent: #23634f;
-    --qi-room-accent-strong: #174c3c;
-    --qi-room-forest: #23634f;
-    --qi-room-soft: #e2eee5;
+    --qi-room-bg: var(--bg);
+    --qi-room-paper: var(--paper);
+    --qi-room-ink: var(--ink);
+    --qi-room-muted: var(--muted);
+    --qi-room-line: var(--line);
+    --qi-room-accent: var(--accent);
+    --qi-room-accent-strong: var(--accent-strong);
+    --qi-room-forest: var(--accent);
+    --qi-room-soft: var(--soft);
+    --line-hover: color-mix(in srgb, var(--accent) 45%, var(--line));
+    --current-game: color-mix(in srgb, var(--accent) 12%, var(--soft));
+    --current-game-hover: color-mix(in srgb, var(--accent) 22%, var(--soft));
     --qi-room-shadow: 0 2px 5px #223d2610;
     --qi-room-radius-lg: 12px;
     --qi-room-radius-xl: 16px;
@@ -3496,7 +3502,7 @@ body.qi-match .room-top-panel .right-buttons { gap: 6px; margin-left: auto; }
 body.qi-match .room-top-panel :is(#colorStatus,#komiInfo) { color: var(--qi-room-muted); }
 body.qi-match .room-top-panel .right-buttons #backToLobbyBtn {
     background: var(--qi-room-accent);
-    color: white;
+    color: var(--on-accent);
     order: 2;
 }
 body.qi-match .room-top-panel #roomShareBtn { order: -1; }
@@ -3579,7 +3585,7 @@ body.qi-match .game-action-tools button {
 }
 body.qi-match .game-action-tools > button { width: 100%; }
 body.qi-match .game-action-tools button:is(:hover:not(:disabled),[aria-pressed=true],#bidSubmit) {
-    background: var(--qi-room-accent); color: white;
+    background: var(--qi-room-accent); color: var(--on-accent);
 }
 body.qi-match .game-action-tools button:disabled { opacity: .55; cursor: default; }
 body.qi-match:has(.bid-panel) #passBtn { display: none !important; }
@@ -3606,7 +3612,7 @@ body.qi-match .turn-box {
     padding: 8px 11px;
     box-sizing: border-box;
     background: var(--qi-room-accent);
-    color: white;
+    color: var(--on-accent);
     border: 0;
     border-radius: 11px;
     box-shadow: none;
@@ -3661,7 +3667,7 @@ body.qi-match .go-timer-rule .qi-player-left-status {
     display: none;
     margin-left: auto;
     flex: none;
-    color: #994834;
+    color: var(--exit-color, #994834);
 }
 body.qi-match .is-player-left .go-timer-rule .qi-player-left-status { display: inline; }
 body.qi-match .left-rail .room-chat { padding: 13px; flex: 1 1 0; min-height: 150px; max-height: none; }
@@ -3671,7 +3677,7 @@ body.qi-match .room-chat-meta { font-size: 12px; color: var(--qi-room-muted); }
 body.qi-match .room-chat-select-wrap { background: var(--qi-room-bg); border-radius: 8px; }
 body.qi-match .room-chat-select-wrap::after { content: ''; position: absolute; right: 11px; top: 11px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 body.qi-match .room-chat-select-face:empty::before { content: '选择消息'; color: var(--qi-room-muted); }
-body.qi-match .room-chat-send { border: 0; background: var(--qi-room-accent); color: white; padding: 4px 9px; border-radius: 8px; }
+body.qi-match .room-chat-send { border: 0; background: var(--qi-room-accent); color: var(--on-accent); padding: 4px 9px; border-radius: 8px; }
 body.qi-match .room-chat-send:hover { background: var(--qi-room-accent-strong); }
 
 /* 按钮文案由插件动态替换，图形留在伪元素里。 */
@@ -3703,7 +3709,7 @@ body.qi-match .button-panel .qi-new-game-controls > .qi-new-game-toggle { flex-b
 body.qi-match .button-panel .qi-new-game-controls { min-height: 61px; }
 body.qi-match .button-panel .qi-new-game-options { left: auto; right: 0; background: var(--qi-room-paper); }
 body.qi-match .button-panel .replay-perspective-panel { grid-column: 1/-1; background: var(--qi-room-paper); }
-body.qi-match .button-panel .ctrl-btn:not(:disabled):hover { background: var(--qi-room-accent); border-color: var(--qi-room-accent); color: white; }
+body.qi-match .button-panel .ctrl-btn:not(:disabled):hover { background: var(--qi-room-accent); border-color: var(--qi-room-accent); color: var(--on-accent); }
 body.qi-match .button-panel .ctrl-btn[aria-pressed=true] { background: var(--qi-room-soft); border-color: var(--qi-room-accent); }
 body.qi-match .button-panel > :is(#newGameBtn, .qi-new-game-controls) { order: -7; }
 body.qi-match .button-panel #tryPlayBtn { order: -6; }
@@ -3787,7 +3793,7 @@ body.qi-match .board-pen-toggle, #boardPenTools button {
     cursor: pointer;
 }
 body.qi-match .board-pen-toggle { margin-left: auto; }
-body.qi-match .board-pen-toggle[aria-pressed=true] { background: var(--qi-room-accent); color: white; }
+body.qi-match .board-pen-toggle[aria-pressed=true] { background: var(--qi-room-accent); color: var(--on-accent); }
 body.qi-match #boardMarkOuter .pen-active :is(.board-mark-tabs,.board-mark-grid),
 body.qi-match #boardMarkOuter .pen-active > .board-mark-hint { display: none; }
 #boardPenTools:not([hidden]) { display: grid; gap: 8px; }
@@ -3831,7 +3837,7 @@ body.qi-match #boardMarkOuter .board-mark-tile {
 }
 body.qi-match #boardMarkOuter .board-mark-tile--clear { grid-column: span 2; order: 1; font: 13px var(--qi-room-font); }
 body.qi-match #boardMarkOuter .board-mark-tile:hover { background: var(--qi-room-soft); }
-body.qi-match #boardMarkOuter .board-mark-tile.is-selected { background: var(--qi-room-accent); color: white; }
+body.qi-match #boardMarkOuter .board-mark-tile.is-selected { background: var(--qi-room-accent); color: var(--on-accent); }
 body.qi-match .board-mark-fold-btn::after, body.qi-match #boardMarkExpandBtn span::after {
     content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 3px 0 7px;
     border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-135deg);
@@ -3847,10 +3853,26 @@ body.qi-match :is(.qi-room-msg-btn,.qi-time-control-primary,.qi-time-control-sec
     border-radius: 9px; background: var(--qi-room-paper); color: var(--qi-room-ink); box-shadow: var(--qi-room-shadow);
 }
 body.qi-match :is(.qi-time-control-primary,.qi-room-msg-btn:last-child,.qi-seat-overlay-inner .qi-seat-overlay-btn:first-child) {
-    color: white; background: var(--qi-room-accent); border-color: var(--qi-room-accent);
+    color: var(--on-accent); background: var(--qi-room-accent); border-color: var(--qi-room-accent);
 }
+/* 浅色控件在深色主题下也要有对应的底色和文字。 */
+:root[data-theme="midnight"] body.qi-match { --exit-color: #ffab94; }
+body.qi-match :is(.qi-edit-tool-panel,.qi-edit-tool-current,.custom-rules-btn,.qi-new-game-options,
+    .replay-perspective-panel,.room-preferences-fields select,.qi-time-control-field input,
+    .room-chat-select option,.room-top-panel select option,.record-variation-context-menu) {
+    background: var(--paper);
+    color: var(--ink);
+    border-color: var(--line);
+}
+body.qi-match .record-variation-context-menu button { color: var(--ink); }
+body.qi-match :is(.qi-new-game-options button,.qi-edit-tool-item,.custom-rules-btn:not(:disabled),
+    .record-variation-context-menu button,.room-preferences-fields select):is(:hover,:focus-visible) {
+    background: var(--soft);
+    color: var(--accent-strong);
+}
+body.qi-match .room-preferences-fields select { min-width: 7em; }
 body.qi-match .qi-seat-overlay-inner { gap: 14px; }
-body.qi-match .qi-seat-overlay-inner .qi-seat-overlay-btn:hover { color: white; background: var(--qi-room-accent-strong); }
+body.qi-match .qi-seat-overlay-inner .qi-seat-overlay-btn:hover { color: var(--on-accent); background: var(--qi-room-accent-strong); }
 body.qi-match :is(.qi-room-msg-btn,.qi-time-control-primary,.qi-time-control-secondary,.transform-btn):hover {
     color: var(--qi-room-ink); background: var(--qi-room-soft);
 }
@@ -3930,16 +3952,16 @@ body.qi-match .room-top-panel .qi-side-rule {
     align-items: stretch;
     white-space: nowrap;
     box-sizing: border-box;
-    border: 1px solid #c9d7cd;
+    border: 1px solid var(--qi-room-line);
     border-radius: 8px;
-    background: white;
+    background: var(--qi-room-paper);
 }
 body.qi-match .qi-side-rule > span {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     padding-inline: 6px;
-    background: #eff4ee;
+    background: var(--qi-room-soft);
     border-radius: 7px 0 0 7px;
     border-right: 1px solid var(--qi-room-line);
 }

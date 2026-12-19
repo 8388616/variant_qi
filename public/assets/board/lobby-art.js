@@ -164,9 +164,11 @@
         const h = canvas.height = Math.round(canvas.clientHeight * scale);
         if (!w || !h) return;
         const bg = g.createLinearGradient(0,0,w,h*.4);
-        bg.addColorStop(0,'#edf4dc');
-        bg.addColorStop(.41,'#dceecf');
-        bg.addColorStop(1,'#88c3a2');
+        const palette = getComputedStyle(canvas);
+        const colorOf = name => palette.getPropertyValue('--' + name).trim();
+        bg.addColorStop(0,colorOf('hero-start'));
+        bg.addColorStop(.41,colorOf('hero-mid'));
+        bg.addColorStop(1,colorOf('hero-end'));
         g.fillStyle = bg;
         g.fillRect(0,0,w,h);
 
@@ -175,14 +177,17 @@
         g.translate(w*.754,h*.5);
         g.scale(unit,unit);
         const left=-w*.754/unit, right=w*.246/unit, bottom=h*.5/unit;
-        for (const [y,color] of [[0,'#65a87f47'],[47,'#337d655e'],[85,'#18604d80']]) {
+        g.save();
+        g.fillStyle = colorOf('wave');
+        for (const [y,opacity] of [[0,.19],[47,.31],[85,.54]]) {
             g.beginPath();
             g.moveTo(left,bottom);
             g.bezierCurveTo(-320,140+y, -80,48+y, right,-95+y);
             g.lineTo(right,bottom);
-            g.fillStyle=color;
+            g.globalAlpha=opacity;
             g.fill();
         }
+        g.restore();
 
         const compact=w/h<3.6;
         const rand=randomSequence(628);
@@ -1015,6 +1020,7 @@
     const hero = document.getElementById('landscape');
     const logo = document.querySelector('.brand-emblem');
     const drawBanner = () => landscape(hero,logo);
+    window.addEventListener('qiThemeChanged', drawBanner);
     new ResizeObserver(drawBanner).observe(hero);
     if (!logo.complete) logo.addEventListener('load',drawBanner,{once:true});
 })();
