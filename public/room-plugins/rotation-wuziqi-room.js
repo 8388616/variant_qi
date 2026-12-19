@@ -7,7 +7,7 @@ window.RoomPlugins["rotation-wuziqi"] = {
         "rulesHtml": "基本规则同五子棋。<br /><br />落子时，落子点周围八格的棋子沿<strong>顺时针</strong>旋转一格。<br /><br />双方同时形成五连时，落子方判负。<br /><br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "旋转五子棋",

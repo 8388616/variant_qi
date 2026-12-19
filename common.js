@@ -88,6 +88,7 @@ function encodeInitialPositionCompact(board, boardSize, opts) {
             else if (v === -1) out.push(`H${r},${c}`);
             else if (v === -2) out.push(`I${r},${c}`);
             else if (v === -3) out.push(`M${r},${c}`);
+            else if (opts?.extraPrefixes?.[v]) out.push(`${opts.extraPrefixes[v]}${r},${c}`);
         }
     }
     return out;
@@ -130,7 +131,7 @@ function applyInitialPositionCompact(board, boardSize, initialPosition, opts) {
     for (const s of initialPosition) {
         if (typeof s !== 'string' || s.length < 3) continue;
         const prefix = s[0];
-        if (prefix !== 'B' && prefix !== 'W' && prefix !== 'N' && prefix !== 'H' && prefix !== 'I' && prefix !== 'M' && prefix !== 'J') continue;
+        if (prefix !== 'B' && prefix !== 'W' && prefix !== 'N' && prefix !== 'H' && prefix !== 'I' && prefix !== 'M' && prefix !== 'J' && opts?.extraValues?.[prefix] == null) continue;
         const comma = s.indexOf(',');
         if (comma <= 1) continue;
         const r = parseInt(s.slice(1, comma), 10);
@@ -144,6 +145,7 @@ function applyInitialPositionCompact(board, boardSize, initialPosition, opts) {
         else if (prefix === 'I') board[r][c] = -2;
         else if (prefix === 'M') board[r][c] = -3;
         else if (prefix === 'J') board[r][c] = -4;
+        else board[r][c] = opts.extraValues[prefix];
     }
 }
 
@@ -699,7 +701,7 @@ function qiApplyHandicap(self) {
 }
 
 function qiForcedFriendlyMatch(self, handicap = self && self.handicap) {
-    if (self?.room?.localPlay || self?._qiOpeningEdited || Number(handicap) > 0) return true;
+    if (self?.friendlyOnly || self?.room?.localPlay || self?._qiOpeningEdited || Number(handicap) > 0) return true;
     if (!self?.computerSlot) return false;
     if (self.room?.gameType === 'non-rectangular-weiqi') return self.vertexCount < 81;
     const size = qiBoardSizeOf(self);
@@ -2490,7 +2492,35 @@ const squareWeiqiRules = {
  * 二维数组棋盘 + 每点邻接由 getNeighbors(r,c) 给出（扭棱四角、三角围棋等）。
  * board[r][c]：0 空，1 黑，2 白；-1 可表示无效格（仅不参与落子，形势 BFS 不可穿）。
  */
+// 普通桥沿来向直穿，立交桥可从任一出口继续。每座立交桥只展开一次，避免环路。
+function bridgeNeighbors(board, row, col, allFlyovers = false) {
+    const n = board.length;
+    const seen = new Set([row * n + col]);
+    const junctions = [[row, col]];
+    const out = [];
+    for (let i = 0; i < junctions.length; i++) {
+        const [r, c] = junctions[i];
+        for (const [dr, dc] of bridgeDirections) {
+            let y = r + dr, x = c + dc;
+            while (!allFlyovers && board[y]?.[x] === -2) {
+                y += dr;
+                x += dc;
+            }
+            if (y < 0 || y >= n || x < 0 || x >= n) continue;
+            const key = y * n + x;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const value = board[y][x];
+            if (value === -6 || (allFlyovers && value === -2)) junctions.push([y, x]);
+            else out.push([y, x]);
+        }
+    }
+    return out;
+}
+const bridgeDirections = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
 const gridGraphWeiqiRules = {
+    bridgeNeighbors,
     /** Benson 无条件活（通用网格图版）：按各棋类自身的邻接与有效点 */
     bensonAlive(board, gridW, gridH, getNeighbors, isIntersection) {
         return bensonCoreGrid({
@@ -2925,6 +2955,7 @@ const qiBoardSeatOverlay = {
                 this.slotJoinedAt.player1 = tw;
                 this.slotJoinedAt.player2 = tb;
             }
+            this.onSeatsSwapped?.();
             return target;
         };
 

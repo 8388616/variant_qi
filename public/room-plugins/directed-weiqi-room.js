@@ -83,6 +83,7 @@ return {
         }
     },
     mount: function (ctx) {
+        const createVariant = ctx.createVariant;
         var gameType = ctx.gameType;
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
@@ -307,6 +308,9 @@ return {
             return {
                 edges,
                 cutEdges,
+                graph: { size, adjacent, outgoing, removeWithoutLiberties },
+                // 单向线只接触箭尾，恰好对应反向供气邻接表。
+                visibleNeighbors: (r, c) => arrowNeighbors[point(r, c)],
                 isCut,
                 gridEdgeDirection(r1, c1, r2, c2) {
                     const a = point(r1, c1), b = point(r2, c2);
@@ -323,7 +327,7 @@ return {
 
 // ======================== 配置 ========================
         const ps = {
-            subGameId: GAME_ID,
+            subGameId: gameType,
             BOARD_SIZE: 19,
             KOMI: 3,
             PADDING: 0,
@@ -498,9 +502,12 @@ const BOARD_MARK_CHAR_LIST = (() => {
             boardMarkSelect,
             colorStatus
         };
+        const variant = createVariant?.(ps);
+        const rules = () => variant ? variant.rules(topology) : topology;
         const scoringOps = QiWeiqiSquarePageRuntime.gridGraphWeiqiScoringOps;
         let topology = createTopology(ps.BOARD_SIZE, [], scoringOps);
         let topologyKey = '';
+        let pointHints = [];
         function edgeIndex(edges, [r1, c1, r2, c2]) {
             return edges.findIndex(([a, b, c, d]) => (a === r1 && b === c1 && c === r2 && d === c2)
                 || (a === r2 && b === c2 && c === r1 && d === c1));
@@ -514,11 +521,13 @@ const BOARD_MARK_CHAR_LIST = (() => {
             const key = size + ':' + JSON.stringify([arrows, cuts]);
             if (key === topologyKey) return;
             topology = createTopology(size, arrows, scoringOps, cuts);
+            pointHints = QiSquareWeiqiCanvas.getGridHintPoints(size, topology.visibleNeighbors);
             topologyKey = key;
         }
 
         // undefined 表示无需改动，null 表示恢复普通线。
         function targetEdge(tool, edge, current) {
+            if (variant && !variant.edgesEnabled()) return;
             const cut = current?.[4] === 'cut';
             if (tool === 'breakEdge') {
                 if (ps.subGameId !== FULLY_DIRECTED_ID || cut) return;
@@ -590,6 +599,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             if (!topology.edges.length && !topology.cutEdges.length && !hiddenEdge) return;
             return {
                 key: 'directed:' + topologyKey + ':' + (hiddenEdge?.join(',') || ''),
+                pointHints,
                 trace: path => traceDirectedGrid(path, hiddenEdge)
             };
         }
@@ -652,15 +662,16 @@ const BOARD_MARK_CHAR_LIST = (() => {
             },
             minLib,
             maxWeakLiberties: 2,
-            tryPlaceStone: (...args) => topology.tryPlaceStone(...args),
-            removeDeadAndDying: board => topology.removeDeadAndDying(board),
-            assignTerritoryWithRange: board => topology.assignTerritoryWithRange(board),
+            tryPlaceStone: (...args) => rules().tryPlaceStone(...args),
+            removeDeadAndDying: board => variant ? board.map(row => row.slice()) : topology.removeDeadAndDying(board),
+            assignTerritoryWithRange: board => rules().assignTerritoryWithRange(board),
             computeScore: (board, territory) => topology.computeScore(board, territory),
             gameType,
             roomId,
             roomPassword,
             isMouseDevice,
             getBoardGrid,
+            drawCandidates: variant && ((ctx, cell) => variant.drawCandidates(ctx, cell, topology)),
             afterDrawBoard() {
                 drawArrows();
                 syncScrollbarsFromView();
@@ -700,6 +711,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
         } = page;
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
+            friendlyOnly: variant?.friendlyOnly,
+            mountTimeSettings: variant?.mountTimeSettings,
             onNewGameStarted() {
                 if (page && page.clearEditModeUi) page.clearEditModeUi();
             },
@@ -745,7 +758,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, SUB_GAME_NAMES.get(ps.subGameId)),
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, variant?.title || SUB_GAME_NAMES.get(ps.subGameId)),
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -782,7 +795,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             drawBoardCore();
         }
 
-        const subGameSelect = document.getElementById('subGameSelect');
+        const subGameSelect = variant ? null : document.getElementById('subGameSelect');
 
         function syncSubGameControls() {
             if (subGameSelect) {
@@ -808,6 +821,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
 
         function handleMessage(msg) {
             const state = msg.state || msg;
+            variant?.beforeMessage(msg, state);
             const nextSubGame = state.subGameId;
             if (SUB_GAME_NAMES.has(nextSubGame) && nextSubGame !== ps.subGameId) {
                 if (ps.tryPlayMode) exitTryPlay();
@@ -823,8 +837,15 @@ const BOARD_MARK_CHAR_LIST = (() => {
             if (Array.isArray(state.directedEdges)) {
                 syncTopology(state.boardSize ?? ps.BOARD_SIZE, state.directedEdges, state.brokenEdges || []);
             }
+            if (variant && msg.action === 'sideRulesChanged') {
+                variant.refresh();
+                if (ps.showEstimateActive) showEstimate();
+                else drawBoardCore();
+                return;
+            }
             const mkBefore = lastMoveMarkerKey();
             weiqiHandleMessageInner(msg);
+            if (variant && msg.type !== 'clockUpdate') variant.refresh();
             maybeCenterViewOnOpponentMove(msg, mkBefore);
         }
 
@@ -1060,6 +1081,10 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 return;
             }
             if (ps.board[row][col] !== 0) return;
+            if (variant && !variant.canPlay(row, col)) {
+                window.qiAlert?.('必须选择提子最多的落点。');
+                return;
+            }
 
             if (mobileTwoStepPlacing()) {
                 if (ps.hoverRow === row && ps.hoverCol === col && ps.isHoverValid) {
@@ -1088,7 +1113,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 const { x, y } = canvasCoordsFromClient(e.clientX, e.clientY);
                 const { row, col } = getClosestIntersection(x, y);
                 ps.hoverRow = row; ps.hoverCol = col;
-                ps.isHoverValid = (row >= 0 && col >= 0 && ps.board[row][col] === 0);
+                ps.isHoverValid = row >= 0 && col >= 0 && ps.board[row][col] === 0
+                    && (!variant || variant.canPlay(row, col));
                 boardUpdateGrabCursor();
                 drawBoardCore();
             });
@@ -1131,7 +1157,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 }
             });
         }
-        syncSubGameControls();
+        if (variant) variant.bindPage(page);
+        else syncSubGameControls();
         connectWebSocket(handleMessage);
         })();
     }

@@ -16,12 +16,32 @@ const ws = require('ws');
 const { isKatagoAvailable } = require('./katago-gtp');
 const { attachToRoom: attachKatagoOpponent } = require('./qi-katago-opponent');
 const { disposeRoom: disposeKatagoOpponent } = require('./qi-katago-opponent');
-const gameCatalog = require('./public/game-catalog');
+const catalogPath = require.resolve('./public/game-catalog');
+let gameCatalog = require(catalogPath);
+let catalogStamp = fs.statSync(catalogPath).mtimeMs;
+
+// 大厅直接读取静态目录。切换房间时也检查目录更新，避免新增棋类必须重启才能切换。
+function currentGameCatalog() {
+    try {
+        const stamp = fs.statSync(catalogPath).mtimeMs;
+        if (stamp !== catalogStamp) {
+            delete require.cache[catalogPath];
+            const next = require(catalogPath);
+            if (!Array.isArray(next.games)) throw new Error('棋类目录格式错误');
+            gameCatalog = next;
+            catalogStamp = stamp;
+        }
+    } catch (error) {
+        console.error('加载棋类目录失败，沿用上次的目录', error);
+    }
+    return gameCatalog;
+}
 const { qiProtocol } = require('./common');
 const localPlay = require('./qi-local-play');
 const recordTree = require('./qi-record-tree');
 const accounts = require('./qi-accounts');
 const matchRecords = require('./qi-match-records');
+const snapshots = require('./qi-room-snapshot');
 
 const RESERVED_SEAT_MESSAGE = '该座位为原账号保留，请使用原账号登入后继续对局。';
 const RESERVED_MATCH_MESSAGE = '当前对局尚未结束。';
@@ -81,7 +101,6 @@ function loadChatMessages(role) {
 }
 
 function usesRoomShell(gameId) {
-    const game = gameCatalog.games.find(entry => entry.id === gameId);
     return fs.existsSync(path.join(__dirname, 'public', 'room-plugins', `${gameId}-room.js`));
 }
 
@@ -172,6 +191,7 @@ class BaseGameRoom
         this.observers = new Set();
         this.gameLogic = null;
         this.destroyTimer = null;
+        this.destroyAt = null;
     }
 
     getChatRole(client) {
@@ -415,6 +435,7 @@ class BaseGameRoom
     }
 
     clearDestroyTimer() {
+        this.destroyAt = null;
         if (this.destroyTimer) {
             clearTimeout(this.destroyTimer);
             this.destroyTimer = null;
@@ -444,9 +465,11 @@ class BaseGameRoom
         this.syncSoloSeatState();
     }
 
-    scheduleDestruction() {
+    scheduleDestruction(deadline = this.destroyAt) {
         this.clearDestroyTimer();
-        const empty = () => this.observers.size === 0 && this.getHumanCount() === 0;
+        const empty = () => ![...this.observers].some(client => !client._qiReturning)
+            && !(this.localPlay ? this.localPlay.client && !this.localPlay.client._qiReturning
+                : [...this.players.keys()].some(client => !client._qiReturning && client.readyState === 1));
         if (empty()) {
             let delay = 86400000; // 默认24小时
             try {
@@ -458,13 +481,15 @@ class BaseGameRoom
             }
             catch (error) { }
 
+            // 空房沿用原来的绝对截止时间；临时重连占位不会延长房间寿命。
+            this.destroyAt = deadline || Date.now() + delay;
             this.destroyTimer = setTimeout(() => {
                 if (empty()) {
                     disposeRoom(this);
                     delete rooms[this.gameType][this.roomId];
                     console.log(`房间 ${this.roomId} (${this.gameType}) 已销毁`);
                 }
-            }, delay);
+            }, Math.max(0, this.destroyAt - Date.now()));
         }
     }
 }
@@ -485,11 +510,11 @@ function findGameIdByRoomId(roomId) {
     return null;
 }
 
-function initGameLogic(room) {
+function initGameLogic(room, restoring = false) {
     const gameModulePath = findGameModulePath(room.gameType);
     if (!gameModulePath) throw new Error('游戏模块不存在');
     const gamesDir = path.dirname(gameModulePath) + path.sep;
-    for (const key of Object.keys(require.cache)) {
+    if (!restoring) for (const key of Object.keys(require.cache)) {
         if (key.startsWith(gamesDir)) delete require.cache[key];
     }
     require(gameModulePath).initRoom(room);
@@ -508,6 +533,7 @@ function installRecordTree(room) {
 }
 
 function disposeRoom(room) {
+    clearTimeout(room.reconnectTimer);
     matchRecords.close(room);
     if (room.localPlay) room.localPlay.stop();
     room.clearDestroyTimer();
@@ -535,7 +561,7 @@ function switchRoomGame(room, client, game) {
     room.purgeDeadClients();
     if (room.hasSeatReservations()) return reject(RESERVED_MATCH_MESSAGE);
     if (room.getSeatedCount() >= 2) return reject('已有多人落座，不能切换棋类。');
-    if (typeof game !== 'string' || !gameCatalog.games.some((g) => g.id === game && g.enabled)) {
+    if (typeof game !== 'string' || !currentGameCatalog().games.some((g) => g.id === game && g.enabled)) {
         return reject('该棋类未开放。');
     }
     if (game === room.gameType) return reject('已经是该棋类。');
@@ -574,7 +600,13 @@ function switchRoomGame(room, client, game) {
 
 Express.post('/qi/create', (request, response) => {
     try {
-        const { game, password } = request.body;
+        const { game: requestedGame, password } = request.body;
+        let game = requestedGame;
+        if (requestedGame === 'random') {
+            const pool = currentGameCatalog().games.filter(g => g.enabled && g.supportsAI);
+            if (!pool.length) return response.json({ success: false, error: '暂无可随机选择的棋类' });
+            game = pool[crypto.randomInt(pool.length)].id;
+        }
         if (!game) return response.json({ success: false, error: '缺少游戏类型' });
         if (!/^[a-zA-Z0-9_-]+$/.test(game)) return response.json({ success: false, error: '无效的游戏类型' });
 
@@ -631,7 +663,9 @@ Express.post('/qi/create', (request, response) => {
         console.log('[rooms] ' + JSON.stringify({ event: 'created', at: new Date().toISOString(), roomId, game,
             source: ['lobby', 'record-import', 'qr-code'].includes(request.body.source) ? request.body.source : 'api',
             ip: request.ip, userAgent: String(request.get('user-agent') || '').slice(0, 256) }));
-        response.json({ success: true, roomId });
+        response.json(requestedGame === 'random'
+            ? { success: true, roomId, gameId: game }
+            : { success: true, roomId });
     }
     catch (error) {
         console.error(error);
@@ -834,7 +868,7 @@ Express.get('/qi/tsumego', (request, response) => sendPublicFile(response, 'tsum
 Express.get('/qi/tsumego-host.js', (request, response) => sendPublicFile(response, 'tsumego-host.js'));
 Express.get('/qi/tsumego-host.css', (request, response) => sendPublicFile(response, 'tsumego-host.css'));
 Express.get('/qi/tsumego-view', (request, response) => {
-    const games = gameCatalog.games.filter((g) => g.enabled && g.category !== '其它').map((g) => g.id);
+    const games = currentGameCatalog().games.filter((g) => g.enabled && g.category !== '其它').map((g) => g.id);
     const requestedGame = gameCatalog.normalizeGameId(request.query.game);
     const game = games.includes(requestedGame) ? requestedGame : 'weiqi';
     const injection = '<script>window.__qiTsumego=true;window.__qiTsumegoGameIds=' + JSON.stringify(games) + ';window.__qiRoomRoute=' + JSON.stringify({ gameType: game, roomId: '' }) +
@@ -931,7 +965,24 @@ Express.get('/rooms/:roomId', serveRoomPage);
 Express.get('/qi/rooms/:roomId', serveRoomPage);
 
 const wss = new ws.Server({ noServer: true, maxPayload: 1024 * 1024 });
-const Server_ = Express.listen(PORT, '127.0.0.1', () => { console.log(`棋类服务器运行在端口 ${PORT}`); });
+const Server_ = Express.listen(PORT, '127.0.0.1', () => {
+    // 成功绑定端口后同步恢复，第一条连接进来之前完成，避免端口冲突误消费快照。
+    snapshots.restore(rooms, saved => {
+        const room = new BaseGameRoom(saved.roomId, saved.gameType, !!saved.passwordHash, saved.passwordHash, saved.maxPlayers);
+        initGameLogic(room, true);
+        return room;
+    }, detachClientFromRoom);
+    function shutdown() {
+        // 不执行离座/销毁逻辑，避免将尚未结束的棋局结算为 abandoned。
+        try { snapshots.save(rooms); }
+        catch (e) { console.error('[rooms] 保存重启快照失败', e); process.exit(1); }
+        process.exit(0);
+    }
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    process.on('message', msg => { if (msg === 'shutdown') shutdown(); });
+    console.log(`棋类服务器运行在端口 ${PORT}`);
+});
 
 Server_.on('upgrade', async (req, socket, head) => {
     try {
@@ -967,6 +1018,17 @@ wss.on('connection', (ws, req) => {
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
     ws.on('error', () => {});
+
+    const sendJoined = (slot, state) => {
+        const logic = room.gameLogic;
+        if (state === undefined) state = logic.getStateForClient ? logic.getStateForClient(ws) : logic.getState?.();
+        ws.send(JSON.stringify({
+            type: 'joined',
+            role: slot ? 'player' : 'observer',
+            ...(slot ? { slot } : {}),
+            state: { ...state, seatAvailability: room.getSeatAvailability(ws) }
+        }));
+    };
 
     ws.on('message', async (data) => {
         if (ws.auth && Date.now() >= ws.auth.expiresAt) { ws.close(1008, '登入已过期'); return; }
@@ -1004,8 +1066,10 @@ wss.on('connection', (ws, req) => {
             if (!accounts.bindSocket(ws, auth)) return;
             if (room.observers.has(ws)) {
                 room.purgeDeadClients();
+                // 部分页面在 join 后才通过一次性票据同步登入身份。
+                const returning = snapshots.rejoin(room, ws, undefined, sendJoined);
                 const reservedSeat = room.getReservedSeatFor(ws);
-                if (reservedSeat) {
+                if (!returning && reservedSeat) {
                     if (room.getSoloMode()) localPlay.resume(room, ws);
                     else qiProtocol.takeSeat(room.gameLogic, ws, { color: reservedSeat });
                     room.syncSwitchState();
@@ -1063,7 +1127,9 @@ wss.on('connection', (ws, req) => {
             room.syncSoloSeatState();
             return;
         }
-        if (room.getSoloMode() && msg.type === 'leaveSeat' && room.getSlotByWs(ws)) {
+        // 未开局时关闭本地对战设置，交给下方 LocalPlay.handleMessage 撤销两个座位。
+        if (msg.type === 'leaveSeat' && room.getSoloMode() && room.getSlotByWs(ws)
+            && (!room.localPlay || room.gameLogic.matchStarted)) {
             if (room.localPlay) room.localPlay.disconnect(ws);
             else {
                 room.reserveSeat(ws);
@@ -1109,21 +1175,14 @@ wss.on('connection', (ws, req) => {
                     return;
                 }
             }
-            room.registerChatJoin(ws);
             const logic = room.gameLogic;
-            const sendJoined = (slot, state = logic.getStateForClient ? logic.getStateForClient(ws) : logic.getState?.()) => {
-                ws.send(JSON.stringify({
-                    type: 'joined',
-                    role: slot ? 'player' : 'observer',
-                    ...(slot ? { slot } : {}),
-                    state: { ...state, seatAvailability: room.getSeatAvailability(ws) }
-                }));
-            };
+            const returning = snapshots.rejoin(room, ws, msg.reconnectKey, sendJoined);
+            if (!returning) room.registerChatJoin(ws);
             const reservedSeat = room.getReservedSeatFor(ws);
-            if (room.getSoloMode()) {
+            if (!returning && room.getSoloMode()) {
                 room.addObserver(ws);
                 if (!reservedSeat || !localPlay.resume(room, ws, sendJoined)) sendJoined(null);
-            } else {
+            } else if (!returning) {
                 // 局中保留座位以服务器核验的账号为准。
                 const slot = reservedSeat || (!room.hasSeatReservations() && logic.assignSlot?.(ws, msg.requestedSlot));
                 if (slot && room.setPlayerSlot(ws, slot)) {
@@ -1188,6 +1247,7 @@ wss.on('connection', (ws, req) => {
             room.broadcast({ type: 'chat', ...entry });
         }
         else {
+            if (room.reconnectClock && room.getSlotByWs(ws)) snapshots.resumeClock(room);
             if (ws._qiLocalPlay && ws._qiLocalPlay === room.localPlay)
                 ws._qiLocalPlay.handleMessage(msg);
             else if (room.gameLogic && room.gameLogic.handleMessage)

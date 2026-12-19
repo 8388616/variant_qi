@@ -459,6 +459,9 @@ const BOARD_MARK_CHAR_LIST = (() => {
             }
         }
 
+        let hintMask = null;
+        let pointHints = [];
+
         /** 断线围棋自绘：与标准方格盘同一套管线，只是格线走「断线段整段不画」的画法 */
         function breakageDrawBoard() {
             const d = QiSquareWeiqiCanvas.draw;
@@ -478,6 +481,12 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ctx.translate(-vcx, -vcy);
             }
             drawBrokenGrid(useView, invZ);
+            const mask = cutMask();
+            if (mask !== hintMask) {
+                pointHints = QiSquareWeiqiCanvas.getGridHintPoints(ps.BOARD_SIZE, cutNeighbors);
+                hintMask = mask;
+            }
+            d.gridPointHints(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, pointHints);
             d.starPoints(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
             d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
             const stoneRadius = cellSize * 0.44;

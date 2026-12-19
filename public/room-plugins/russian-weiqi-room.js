@@ -519,25 +519,9 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
         window.addEventListener('qiStoneAppearanceChanged', renderCompoundShapeGrid);
 
-        function isDisplayTextMeaningful(text) {
-            if (!text) return false;
-            const compact = String(text).replace(/\u3000/g, '').trim();
-            return compact.length > 0;
-        }
-
         function updateCompoundScoreChromeVisibility() {
             const row = document.getElementById('scoreCompoundRow');
-            if (!row) return;
-            const scoreContent = row.closest('.score-box')?.querySelector('.score-content');
-            const titleHasText = isDisplayTextMeaningful(scoreTitle?.textContent);
-            const contentHasText = isDisplayTextMeaningful(scoreContent?.textContent);
-            const hide = ps.gameOver
-                || ps.showEstimateActive
-                || (ps.replayMode && !ps.tryPlayMode)
-                || titleHasText
-                || contentHasText
-                || ps.normalGoPhase;
-            row.style.display = hide ? 'none' : '';
+            if (row) row.hidden = ps.gameOver || (ps.replayMode && !ps.tryPlayMode) || ps.normalGoPhase;
         }
 
         function refreshPreview() {

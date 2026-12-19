@@ -2,8 +2,7 @@
  * 吃子围棋 capture-weiqi
  *   规则同围棋，唯一的区别在提子：
  *     提到对方任意一子（含多子）→ 落子方立即获胜
- *     自杀多颗棋子（整块被提，除刚落下的子外还带走别的己方子）→ 对方立即获胜
- *     单子自杀禁止落子，保留对局
+ *     自杀一颗或多颗棋子 → 对方立即获胜
  *   双方都没提过子时，和围棋一样走数点（双方虚着 → 申请终局 → 双方确认）
  *   本文件是围棋实现的副本，只有落子入口（playCaptureMove）与棋谱回放不同
  */
@@ -199,9 +198,8 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
     /**
      * 落子（吃子围棋）：规则同围棋，只是提子直接终局
      *   提掉对方任意一子（含多子）→ 落子方立即获胜
-     *   自杀多颗（己方整块被提，除刚落下的那一子外还带走别的己方子）→ 对方立即获胜
+     *   自杀（包括单子）→ 对方立即获胜
      *   没提子也没自杀 → 照常换手，双方都没提过子时就和围棋一样数点
-     * 自杀单颗子不会改变盘面，因此禁止落子，不判负
      */
     playCaptureMove(ws, msg, slot) {
         if (this.gameOver) return;
@@ -214,10 +212,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         const prevBoard = this.board;
         const newBoard = this.tryPlaceStone(this.board, row, col, playerVal);
         if (!newBoard) return;
-        if (this.isSingleStoneSuicide(prevBoard, newBoard)) {
-            ws.send(JSON.stringify({ type: 'error', message: '不允许单子自杀。' }));
-            return;
-        }
         if (this._drainClockBeforeMove(slot) === false) return;
         this.historyBoards.push(this.copyBoard(newBoard));
         this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
@@ -234,14 +228,9 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
 
     /**
      * 落子后的终局判定（人类着法与电脑着法共用，勿只写在 playCaptureMove 里）：
-     *   提掉对方棋子 → 落子方立即胜；落下的那一子连同己方别的子一起被提（自杀多颗）→ 落子方立即负。
-     *   单子自杀在提交落子之前禁止。
+     *   提掉对方棋子 → 落子方立即胜；自杀一颗或多颗→ 落子方立即负。
      * 返回 true 表示这一手已经结束对局（调用方不要再换手）。
      */
-    isSingleStoneSuicide(prevBoard, newBoard) {
-        return this.boardToString(prevBoard) === this.boardToString(newBoard);
-    }
-
     resolveMoveOutcome(prevBoard, newBoard, row, col, playerVal, moveSlot) {
         const enemyVal = 3 - playerVal;
         const captured = this.countStones(prevBoard, enemyVal) - this.countStones(newBoard, enemyVal);
@@ -250,7 +239,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
             return true;
         }
         if (newBoard[row][col] === playerVal) return false;
-        if (this.boardToString(prevBoard) === this.boardToString(newBoard)) return false;
         this.endBySuicide(moveSlot);
         return true;
     }
@@ -646,12 +634,6 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
                 }
                 const captured = enemyBefore - this.countStones(newBoard, 3 - playerVal);
                 const selfCaptured = newBoard[row][col] !== playerVal;
-                if (selfCaptured && captured === 0 && this.isSingleStoneSuicide(this.board, newBoard)) {
-                    this.resetToEmpty();
-                    requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手单子自杀` }));
-                    this.broadcast({ type: 'roomReset', ...this.getState() });
-                    return;
-                }
                 this.historyBoards.push(this.copyBoard(newBoard));
                 this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
                 this.moveHistory.push(slot);

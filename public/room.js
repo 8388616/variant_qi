@@ -170,6 +170,174 @@
         window.location.href = '/qi';
     }
 
+    // 笔迹只保留在本页，不进入对局消息和棋谱。各棋类仍按原方式重绘自己的棋盘。
+    let penViewState;
+    let boardPen;
+    function initBoardPen() {
+        const toggle = document.getElementById('boardPenToggle');
+        if (!toggle || boardPen || global.__qiTsumego) return;
+        const panel = document.getElementById('boardMarkPanel');
+        const tools = document.getElementById('boardPenTools');
+        const colors = tools.querySelectorAll('.board-pen-colors button');
+        const undo = document.getElementById('boardPenUndo');
+        const clear = document.getElementById('boardPenClear');
+        const namespace = 'http://www.w3.org/2000/svg';
+        const layers = [];
+        const strokes = [];
+        let active = false;
+        let drawing = null;
+        let color = colors[0];
+        const panelTitle = panel.title;
+
+        function updateActions() {
+            undo.disabled = clear.disabled = !strokes.length;
+        }
+
+        function finishStroke() {
+            if (!drawing) return;
+            const { svg, id } = drawing;
+            drawing = null;
+            if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+        }
+
+        function addPoint(event) {
+            const { line, inverse } = drawing;
+            // 指针捕获期间可以拖出棋盘，SVG 自动裁剪越界部分。
+            const p = line.ownerSVGElement.createSVGPoint();
+            p.x = event.clientX;
+            p.y = event.clientY;
+            line.points.appendItem(p.matrixTransform(inverse));
+        }
+
+        function attachLayer(board) {
+            const svg = document.createElementNS(namespace, 'svg');
+            svg.classList.add('board-pen-layer');
+            svg.setAttribute('aria-hidden', 'true');
+            svg.setAttribute('preserveAspectRatio', 'none');
+            board.after(svg);
+            function fit() {
+                Object.assign(svg.style, {
+                    left: board.offsetLeft + 'px', top: board.offsetTop + 'px',
+                    width: board.offsetWidth + 'px', height: board.offsetHeight + 'px'
+                });
+            }
+            const observer = new ResizeObserver(fit);
+            observer.observe(board);
+            observer.observe(board.parentElement);
+            fit();
+            svg.addEventListener('contextmenu', e => e.preventDefault());
+            svg.addEventListener('pointerdown', e => {
+                if (!active || drawing || !e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
+                e.preventDefault();
+                syncView();
+                svg.setPointerCapture(e.pointerId);
+                const line = document.createElementNS(namespace, 'polyline');
+                line.setAttribute('stroke', color.style.getPropertyValue('--ink'));
+                line.setAttribute('stroke-width', 3.5 / zoom());
+                svg.appendChild(line);
+                drawing = { id: e.pointerId, svg, line, inverse: svg.getScreenCTM().inverse() };
+                addPoint(e);
+                addPoint(e); // 单击也画出圆点
+                strokes.push(line);
+                updateActions();
+            });
+            svg.addEventListener('pointermove', e => {
+                if (drawing?.id !== e.pointerId) return;
+                const samples = e.getCoalescedEvents?.();
+                if (samples?.length) samples.forEach(addPoint);
+                else addPoint(e);
+            });
+            svg.addEventListener('pointerup', e => {
+                if (drawing?.id !== e.pointerId) return;
+                addPoint(e);
+                finishStroke();
+            });
+            for (const type of ['pointercancel', 'lostpointercapture']) {
+                svg.addEventListener(type, e => {
+                    if (drawing?.id === e.pointerId) finishStroke();
+                });
+            }
+            layers.push(svg);
+        }
+
+        // 与方格棋盘使用相同的逻辑坐标和视口，缩放、拖动时不重绘每一笔。
+        const zoom = () => Math.min(10, Math.max(1, penViewState?.viewZoom || 1));
+        function syncView() {
+            const size = global.QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
+            const z = zoom();
+            const side = size / z;
+            const x = z > 1 ? penViewState.viewCenterX - side / 2 : 0;
+            const y = z > 1 ? penViewState.viewCenterY - side / 2 : 0;
+            const view = [x, y, side, side].join(' ');
+            for (const svg of layers) {
+                if (svg.getAttribute('viewBox') !== view) svg.setAttribute('viewBox', view);
+            }
+        }
+
+        let pending = false;
+        function scheduleView() {
+            if (pending || !strokes.length || penViewState?.viewZoom == null) return;
+            pending = true;
+            requestAnimationFrame(() => {
+                pending = false;
+                syncView();
+            });
+        }
+
+        function setActive(value) {
+            finishStroke();
+            active = value;
+            if (active && !layers.length) {
+                const boards = document.body.classList.contains('qi-room-dual-boards') ? ['boardA', 'boardB']
+                    : document.body.classList.contains('qi-room-versus-ms') ? ['msGrid'] : ['goBoard'];
+                for (const id of boards) attachLayer(document.getElementById(id));
+                const container = document.getElementById('boardContainer');
+                for (const type of ['wheel', 'input', 'pointermove', 'touchmove'])
+                    container.addEventListener(type, scheduleView, { capture: true, passive: true });
+            }
+            if (active) syncView();
+            for (const svg of layers) svg.classList.toggle('is-drawing', active);
+            panel.classList.toggle('pen-active', active);
+            panel.title = active ? '拖动画线，点击完成或按 Esc 退出画笔' : panelTitle;
+            tools.hidden = !active;
+            toggle.setAttribute('aria-pressed', String(active));
+            toggle.title = active ? '退出画笔，保留笔迹' : '自由画笔';
+            toggle.querySelector('span').textContent = active ? '完成' : '画笔';
+        }
+
+        function clearInk() {
+            finishStroke();
+            for (const svg of layers) svg.replaceChildren();
+            strokes.length = 0;
+            updateActions();
+        }
+        toggle.addEventListener('click', () => setActive(!active));
+        for (const button of colors) button.addEventListener('click', () => {
+            color.setAttribute('aria-pressed', 'false');
+            color = button;
+            color.setAttribute('aria-pressed', 'true');
+        });
+        undo.addEventListener('click', () => {
+            finishStroke();
+            strokes.pop()?.remove();
+            updateActions();
+        });
+        clear.addEventListener('click', clearInk);
+        function close() { if (active) setActive(false); }
+        document.getElementById('boardMarkFoldBtn').addEventListener('click', close);
+        document.getElementById('editModeCheckbox')?.addEventListener('change', close);
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+        window.addEventListener('blur', finishStroke);
+        boardPen = {
+            onMessage(type) {
+                if (['newGameStarted', 'roomReset', 'subGameChanged', 'boardSizeChanged', 'importSuccess'].includes(type)) {
+                    close();
+                    clearInk();
+                } else scheduleView();
+            }
+        };
+    }
+
     function qiOpenRoomWebSocket(opts) {
         // 新连接表示仍在房间内（含断线重连），允许再次自动重连
         setQiRoomLeaving(false);
@@ -191,6 +359,7 @@
                 return;
             }
             opts.onMessage(msg);
+            boardPen?.onMessage(msg.type);
         };
         socket.onclose = opts.onClose;
         if (global.RoomChat && typeof global.RoomChat.setSocket === 'function') {
@@ -319,6 +488,19 @@
                 return true;
             }
         };
+    }
+
+    // 本地对弈的两个席位由同一个人控制，退出和返回时一同更新。
+    function timerSlots(ctx) {
+        const state = ctx.pageState;
+        if (state.soloMode === 'local')
+            return { player1: state.soloOccupied, player2: state.soloOccupied };
+        return ctx.getSlots?.() || state.slots || {};
+    }
+
+    function updateTimerAbsence(panel, absentBlack, absentWhite) {
+        panel.querySelector('[data-go-timer="player1"]')?.classList.toggle('is-player-left', absentBlack);
+        panel.querySelector('[data-go-timer="player2"]')?.classList.toggle('is-player-left', absentWhite);
     }
 
     function qiCreateStandardWeiqiMatchTimeController(ctx) {
@@ -474,6 +656,7 @@
             const aiLevelRow = wrap.querySelector('#qiTcAiLevelRow');
             const aiLevelSel = wrap.querySelector('#qiTcAiLevelSel');
             const friendlyMatch = wrap.querySelector('#qiTcFriendlyMatch');
+            ctx.mountTimeSettings?.(wrap);
             let friendlyReadonly = false, friendlyForced = false, friendlyBeforeForce = false;
             function syncFriendlyMatch() {
                 const localPlay = !!S.localPlay;
@@ -481,14 +664,14 @@
                 const smallComputerBoard = ui?.vsComputerMode && (nonRectangular
                     ? ctx.getTotalPoints?.() < 81
                     : ctx.getBoardSize() < 9);
-                const forced = localPlay || !!S._openingEdited || currentHandicap() > 0 || !!smallComputerBoard;
+                const forced = !!ctx.friendlyOnly || localPlay || !!S._openingEdited || currentHandicap() > 0 || !!smallComputerBoard;
                 if (forced) {
                     if (!friendlyForced) friendlyBeforeForce = friendlyMatch.checked;
                     friendlyMatch.checked = true;
                 } else if (friendlyForced) friendlyMatch.checked = friendlyBeforeForce;
                 friendlyForced = forced;
                 friendlyMatch.disabled = forced || friendlyReadonly || wrap.classList.contains('qi-time-control-readonly');
-                friendlyMatch.title = localPlay ? '本地对弈固定为友谊赛。'
+                friendlyMatch.title = ctx.friendlyOnly ? '本棋类仅支持友谊赛。' : localPlay ? '本地对弈固定为友谊赛。'
                     : smallComputerBoard ? (nonRectangular
                         ? '不足 81 点的棋盘与电脑对弈时固定为友谊赛。'
                         : '小于 9 路的棋盘与电脑对弈时固定为友谊赛。')
@@ -1257,23 +1440,11 @@
             if (!mt || !mt.settings) {
                 announcedPhases.clear();
                 clearByoyomiWarning(panel);
-                // 对局已开始但有人退出：时间框保持可见，把「已退出」写进 goTimerBlackTitle/goTimerWhiteTitle（与围棋一致）
-                const slotsNow = (ctx.getSlots && ctx.getSlots()) || S.slots || {};
-                const startedNow = !!(S.matchStarted || (mt && mt.settings));
-                const absentNow = startedNow && (!slotsNow.player1 || !slotsNow.player2);
-                if (absentNow && S._timerPanelUsed) {
+                // 时钟设置暂缺时保留已有的计时卡和退出提示。
+                const slotsNow = timerSlots(ctx);
+                if (S.matchStarted && S._timerPanelUsed && (!slotsNow.player1 || !slotsNow.player2)) {
                     panel.hidden = false;
-                    ['black', 'white'].forEach((slot) => {
-                        const el = panel.querySelector('[data-go-timer="' + slot + '"]');
-                        if (!el) return;
-                        const left = !slotsNow[slot];
-                        const titleEl = el.querySelector('.go-timer-title');
-                        if (titleEl) {
-                            const { name, emoji } = timerSideName(slot);
-                            setTimerTitle(titleEl, left ? `${name}(已退出)` : name, emoji);
-                        }
-                        el.classList.toggle('is-player-left', left);
-                    });
+                    updateTimerAbsence(panel, !slotsNow.player1, !slotsNow.player2);
                 } else {
                     panel.hidden = true;
                 }
@@ -1284,12 +1455,10 @@
             const rule = mt.clock && mt.clock.ruleLine
                 ? `${mt.clock.ruleLine}`
                 : (mt.settings.timed === false ? '不限时' : '');
-            S._timerPanelUsed = true;   // 本局确实用过分边时间框
-            const slots = (ctx.getSlots && ctx.getSlots()) || S.slots || {};
-            const matchStarted = !!(S.matchStarted || mt.settings);
-            const absentBlack = !!(matchStarted && !slots.player1);
-            const absentWhite = !!(matchStarted && !slots.player2);
+            S._timerPanelUsed = true;
+            const slots = timerSlots(ctx);
             const isTimed = mt.settings.timed;
+            panel.classList.toggle('is-untimed', isTimed === false);
             const clk = mt.clock;
             const syncMode = clk?.display?.syncMode;
             const gameOver = ctx.getGameOver ? ctx.getGameOver() : S.gameOver;
@@ -1330,14 +1499,21 @@
                     el.classList.toggle('is-active', !!active || untimedActive);
                     setByoyomiWarning(el, byoyomiMs);
                     const ruleEl = el.querySelector('.go-timer-rule');
-                    if (ruleEl) ruleEl.textContent = rule;
-                    const titleEl = el.querySelector('.go-timer-title');
-                    if (titleEl) {
-                        const { name, emoji } = timerSideName(slot);
-                        const left = slot === 'player1' ? absentBlack : absentWhite;
-                        setTimerTitle(titleEl, left ? `${name}(已退出)` : name, emoji);
+                    if (ruleEl) {
+                        // 时钟会逐帧刷新，规则和退出提示只需创建一次。
+                        let text = ruleEl.firstElementChild;
+                        if (!text) {
+                            text = document.createElement('span');
+                            const status = document.createElement('span');
+                            status.className = 'qi-player-left-status';
+                            status.textContent = '已退出';
+                            ruleEl.replaceChildren(text, status);
+                        }
+                        if (text.textContent !== rule) text.textContent = text.title = rule;
                     }
-                    el.classList.toggle('is-player-left', slot === 'player1' ? absentBlack : absentWhite);
+                    const { name, emoji } = timerSideName(slot);
+                    setTimerTitle(el.querySelector('.go-timer-title'), name, emoji);
+                    el.classList.toggle('is-player-left', !slots[slot]);
                 }
             }
             line('player1');
@@ -1357,12 +1533,11 @@
                 notice.className = 'qi-seat-absent-notice';
                 parent.insertBefore(notice, panel.nextSibling);
             }
-            const slots = (ctx.getSlots && ctx.getSlots()) || S.slots || {};
+            const slots = timerSlots(ctx);
             const matchStarted = !!(S.matchStarted || (S.matchTime && S.matchTime.settings));
             const absentBlack = !!(matchStarted && !slots.player1);
             const absentWhite = !!(matchStarted && !slots.player2);
             const panelVisible = panel && !panel.hidden;
-            // 有分边时间框时用红框+(已退出)；无时间框或需补充文案时写在下方
             if (!matchStarted || (!absentBlack && !absentWhite)) {
                 notice.hidden = true;
                 notice.textContent = '';
@@ -1404,6 +1579,7 @@
                 el.classList.remove('is-active', 'is-player-left');
             });
             panel.hidden = true;
+            panel.classList.remove('is-untimed');
             updateSeatAbsentNotice();
         }
 
@@ -1674,6 +1850,7 @@
     function createWeiqiMessageBindings(ctx) {
         const S = ctx.pageState;
         if (!S) throw new Error('createWeiqiMessageBindings requires ctx.pageState (page state object, e.g. ps)');
+        if (!global.__qiTsumego) penViewState = S;
         if (ctx.pieceBoardMarks && !global.__qiTsumego) qiRoomRuntime().installPieceBoardMarks(ctx);
         if (global.__qiTsumego) global.QiTsumego.attachReplay(ctx);
         const recordTreeController = window.QiRoomRecordTree ? window.QiRoomRecordTree.create(ctx) : null;
@@ -2006,7 +2183,7 @@
             // 蒙版一律对齐主棋盘 canvas（跳过蒙版自身的 shape canvas）：木色画布=棋盘外观，
             // 与其它棋类一致。画布可能小于容器（象棋画布居中留边），因此不能用容器 inset。
             const boardCanvas = Array.from(container.querySelectorAll('canvas')).find(
-                (c) => !c.classList.contains('qi-seat-overlay-shape-canvas')
+                (c) => !c.matches('.qi-seat-overlay-shape-canvas, .board-pen-layer') && c.getBoundingClientRect().width > 0
             ) || null;
             const target = boardCanvas;
             if (!target) {
@@ -2025,10 +2202,14 @@
             overlay.style.inset = 'auto';
             overlay.style.right = 'auto';
             overlay.style.bottom = 'auto';
-            overlay.style.left = `${cRect.left - pRect.left}px`;
-            overlay.style.top = `${cRect.top - pRect.top}px`;
-            overlay.style.width = `${cRect.width}px`;
-            overlay.style.height = `${cRect.height}px`;
+            // 木棋盘左右各有 1px 包边，底部有 5px 厚度（room.css 的实色投影）。
+            const wood = target.matches('body.qi-match:not(.qi-room-transparent-canvas) #goBoard')
+                && !overlay.classList.contains('qi-seat-overlay--shaped');
+            overlay.style.left = `${cRect.left - pRect.left - container.clientLeft - (wood ? 1 : 0)}px`;
+            overlay.style.top = `${cRect.top - pRect.top - container.clientTop}px`;
+            overlay.style.width = `${cRect.width + (wood ? 2 : 0)}px`;
+            overlay.style.height = `${cRect.height + (wood ? 5 : 0)}px`;
+            overlay.style.borderRadius = wood ? '3px' : getComputedStyle(target).borderRadius;
             return target;
         }
 
@@ -2155,6 +2336,15 @@
                         overlay.classList.add('qi-seat-overlay--mute');
                     }
                     container.appendChild(overlay);
+                    // 工具栏和字体加载也会改变实际棋盘尺寸，不一定触发 window.resize。
+                    if (window.ResizeObserver) {
+                        const observer = new ResizeObserver(() => {
+                            if (!overlay.isConnected) observer.disconnect();
+                            else if (!overlay.hidden) applySeatOverlayShape(overlay, container);
+                        });
+                        observer.observe(container);
+                        container.querySelectorAll('canvas:not(.board-pen-layer)').forEach(c => observer.observe(c));
+                    }
                     if (!S._seatOverlayResizeBound) {
                         S._seatOverlayResizeBound = true;
                         window.addEventListener('resize', () => {
@@ -2381,6 +2571,10 @@
         }
 
         if (ctx.seatOverlayOnly) {
+            // 自绘走子棋类使用默认的 600 × 600 逻辑坐标，不经过方格棋盘的 create()。
+            if (ctx.pieceBoardMarks?.drawBoard) {
+                global.QiSquareWeiqiCanvas.bindHiDpiCanvas(document.getElementById('goBoard'), ctx.pieceBoardMarks.drawBoard);
+            }
             if (ctx.boardSeatOverlay) updateRadioStylesForSeatOverlay();
             return {
                 updateSeatOverlay,
@@ -2393,29 +2587,14 @@
 
         function updatePlayerLeftIndicators() {
             const panel = document.getElementById('goTimerPanel');
-            const slots = ctx.getSlots();
+            const slots = timerSlots(ctx);
             const matchStarted = !!(S.matchStarted || (S.matchTime && S.matchTime.settings));
             const absentBlack = !!(matchStarted && !slots.player1);
             const absentWhite = !!(matchStarted && !slots.player2);
             const showAbsence = matchStarted && (absentBlack || absentWhite);
             if (S.matchTime && S.matchTime.settings) S._timerPanelUsed = true;
-            // 有分边时间框的棋种（围棋/象棋类/跳棋等）：有人退出时让时间框保持可见，
-            // 「已退出」显示在 goTimerBlackTitle / goTimerWhiteTitle 里（与围棋一致），
-            // 不再另出「黑方已退出」提示条。
             if (panel && showAbsence && S._timerPanelUsed) panel.hidden = false;
-            if (panel && !panel.hidden) {
-                ['black', 'white'].forEach((slot) => {
-                    const el = panel.querySelector('[data-go-timer="' + slot + '"]');
-                    if (!el) return;
-                    const left = slot === 'player1' ? absentBlack : absentWhite;
-                    const titleEl = el.querySelector('.go-timer-title');
-                    if (titleEl) {
-                        const { name, emoji } = timerSideName(slot);
-                        setTimerTitle(titleEl, left ? `${name}(已退出)` : name, emoji);
-                    }
-                    el.classList.toggle('is-player-left', left);
-                });
-            }
+            if (panel && !panel.hidden) updateTimerAbsence(panel, absentBlack, absentWhite);
             // 独立提示条只在「没有可用的分边时间框」时兜底
             let notice = document.getElementById('qiSeatAbsentNotice');
             const parent = panel && panel.parentElement;
@@ -2774,7 +2953,7 @@
                 case 'scoreRejected':
                     if (msg.board) syncStateWithMatch(msg);
                     if (ctx.getIRejected()) ctx.setIRejected(false);
-                    else qiAlert('对方拒绝终局结果，对局继续');
+                    else qiAlert('对方未同意数点结果。');
                     ctx.clearMobileMovePreview();
                     if (ctx.getShowEstimateActive()) {
                         ctx.setShowEstimateActive(false);
@@ -2783,9 +2962,13 @@
                     ctx.hideScoreConfirm();
                     ctx.setWaitingScoreConfirm(false);
                     break;
-                case 'requestEnd':
-                    qiConfirm('对方申请终局，是否同意？').then(ok => { ws.send(JSON.stringify({ type: 'endResponse', accept: !!ok })); });
+                case 'requestEnd': {
+                    const gameId = qiRoomGameId();
+                    const direct = gameId === 'point-integration-weiqi' || gameId === 'coin-weiqi';
+                    const prompt = direct ? '对方申请数点，同意后将直接结算并结束对局。是否同意？' : '对方申请数点，是否同意？';
+                    qiConfirm(prompt).then(ok => { ws.send(JSON.stringify({ type: 'endResponse', accept: !!ok })); });
                     break;
+                }
                 case 'gameRecord':
                     qiExportRecordWithFormatChoice(msg.data);
                     break;
@@ -2929,7 +3112,11 @@
                         } else {
                             if (mtCtl && typeof mtCtl.restoreAfterError === 'function')
                                 mtCtl.restoreAfterError();
-                            qiAlert(msg.message);
+                            // 各棋类和电脑对手仍沿用原协议的终局提示，统一显示为数点。
+                            const message = typeof msg.message === 'string'
+                                ? msg.message.replace('申请终局', '申请数点').replace(/^对方拒绝终局。?$/, '对方拒绝数点。')
+                                : msg.message;
+                            qiAlert(message);
                         }
                     }
                     break;
@@ -3132,7 +3319,7 @@
         if (endReqBtn !== null) 
         {
             endReqBtn.onclick = () => {
-                if (!S.mySlot) { qiAlert('只有对局者可以申请终局'); return; }
+                if (!S.mySlot) { qiAlert('只有对局者可以申请数点'); return; }
                 S.ws.send(JSON.stringify({ type: 'requestEnd' }));
             };
         }
@@ -3360,6 +3547,7 @@
     }
 
     const QiBoardRoomClient = {
+        initBoardPen,
         openRoomWebSocket: qiOpenRoomWebSocket,
         registerRoomSocket: qiRegisterRoomSocket,
         leaveRoomIntentionally: qiLeaveRoomIntentionally,
@@ -3613,6 +3801,7 @@
         ctx.shadowOffsetY = size * 0.041 * shadowScale;
         ctx.translate(x, y);
         if (flipX || flipY) ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(image, sourceX, sourceY, tile, tile, -size / 2, -size / 2, size, size);
         ctx.restore();
     }
@@ -4104,13 +4293,56 @@
         ctx.shadowOffsetX = radius * 0.12 * shadowScale;
         ctx.shadowOffsetY = radius * 0.21 * shadowScale;
         transformPebble(ctx, x, y, radius, hash, size);
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(tile.canvas, -size / 2, -size / 2);
         ctx.restore();
         if (color === 10000) drawNeutralGrooves(ctx, x, y, radius, 'pebble');
         return true;
     }
 
+    // 草木绿按各类材质原有的中间调校准，保留刻槽、高光和投影。
+    const neutralTiles = new Map();
+    global.addEventListener?.('qiStoneAppearanceChanged', () => neutralTiles.clear());
+
     function drawSatinStone(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1,
+        trianglePointsDown = false, triangleScale = normalTriangleScale, positionKey) {
+        if (color !== 10000 || !ctx.getTransform) {
+            return drawStoneMaterial(ctx, x, y, radius, color, shape, shadowScale, trianglePointsDown, triangleScale, positionKey);
+        }
+        const outline = resolveStoneShape(shape, color);
+        const transform = ctx.getTransform();
+        const scale = Math.hypot(transform.a, transform.b);
+        if (!scale || !(radius > 0)) return;
+        const hash = outline === 'pebble' ? pebbleHash(x, y, radius, positionKey) : 0;
+        const key = [outline, radius * scale, shadowScale, trianglePointsDown, triangleScale, hash % 10, (hash >>> 8) % 31].join(':');
+        let tile = neutralTiles.get(key);
+        if (!tile) {
+            tile = global.document.createElement('canvas');
+            const half = Math.ceil(radius * scale * 1.9);
+            tile.width = tile.height = half * 2;
+            const g = tile.getContext('2d', { willReadFrequently: true });
+            // 保持传入的格点坐标，石子的随机外形与旋转角度仍由原位置决定。
+            g.setTransform(scale, 0, 0, scale, half - x * scale, half - y * scale);
+            drawStoneMaterial(g, x, y, radius, color, shape, shadowScale, trianglePointsDown, triangleScale, positionKey);
+            const middle = outline === 'triangle' ? 134 : outline === 'pebble' ? 127 : 143;
+            const pixels = g.getImageData(0, 0, g.canvas.width, g.canvas.height);
+            const a = pixels.data;
+            for (let i = 0; i < a.length; i += 4) {
+                if (!a[i + 3] || a[i + 1] < 60) continue;
+                const d = a[i + 1] - middle;
+                a[i] = 123 + d * (d > 0 ? 1.35 : 1.04);
+                a[i + 1] = 157 + d * 1.04;
+                a[i + 2] = 76 + d * (d > 0 ? 1.42 : 0.73);
+            }
+            g.putImageData(pixels, 0, 0);
+            if (neutralTiles.size >= 128) neutralTiles.delete(neutralTiles.keys().next().value);
+            neutralTiles.set(key, tile);
+        }
+        const size = tile.width / scale;
+        ctx.drawImage(tile, x - size / 2, y - size / 2, size, size);
+    }
+
+    function drawStoneMaterial(ctx, x, y, radius, color, shape = currentStoneShape, shadowScale = 1,
         trianglePointsDown = false, triangleScale = normalTriangleScale, positionKey) {
         const palette = stonePalettes[color];
         if (!palette) return;
@@ -4132,11 +4364,71 @@
         if (color === 10000 && outline !== 'ring') drawNeutralGrooves(ctx, x, y, radius, outline);
     }
 
+    // 公共子沿用调色前的材质及双斜槽，避免受中立子的草木绿影响。
+    function paintSharedStone(g, x, y, radius) {
+        drawStoneMaterial(g, x, y, radius, 10000, undefined, 1, false, undefined, 0);
+        const pixels = g.getImageData(0, 0, g.canvas.width, g.canvas.height);
+        const a = pixels.data;
+        for (let i = 0; i < a.length; i += 4) {
+            // 保留透明背景和棕色投影。
+            if (!a[i + 3] || a[i + 1] < 60) continue;
+            const light = a[i + 1];
+            a[i] = light * 1.5 + 24;
+            a[i + 1] = light * 1.25 - 32;
+            a[i + 2] = light * 1.35 - 140;
+        }
+        g.putImageData(pixels, 0, 0);
+    }
+
+    // 同一种棋子只生成一次贴图。缓存与主画布共用物理像素坐标，
+    // 落点对齐到整像素，避免将向上取整的贴图再缩放到小数尺寸。
+    function createCachedPieceDrawer(ctx, logicalSize, paint = drawSatinStone) {
+        const cache = new Map();
+        let lastRadius, lastScale;
+        global.addEventListener('qiStoneAppearanceChanged', () => cache.clear());
+        return function drawPiece(x, y, radius, key) {
+            const scale = ctx.canvas.width / logicalSize;
+            if (radius !== lastRadius || scale !== lastScale) {
+                cache.clear();
+                lastRadius = radius;
+                lastScale = scale;
+            }
+            let tile = cache.get(key);
+            if (!tile) {
+                const half = Math.ceil(radius * 1.9 * scale); // 包含投影
+                tile = document.createElement('canvas');
+                tile.width = tile.height = half * 2;
+                const g = tile.getContext('2d');
+                g.setTransform(scale, 0, 0, scale, half, half);
+                paint(g, 0, 0, radius, key);
+                cache.set(key, tile);
+            }
+            ctx.save();
+            ctx.resetTransform();
+            ctx.drawImage(tile, Math.round(x * scale) - tile.width / 2, Math.round(y * scale) - tile.height / 2);
+            ctx.restore();
+        };
+    }
+
     function setStoneShape(shape) {
         if (shape === currentStoneShape) return;
         currentStoneShape = shape;
         if (shape === 'pebble') getPebbleAtlas();
         global.dispatchEvent(new Event('qiStoneAppearanceChanged'));
+    }
+
+    // 只补缺少整条横轴或纵轴的格点。拐角有两个方向，星位已有较大的圆点。
+    function getGridHintPoints(size, visibleNeighbors) {
+        const stars = getStarPoints(size);
+        const hints = [];
+        for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+                const neighbors = visibleNeighbors(r, c);
+                if (neighbors.some(([nr]) => nr === r) && neighbors.some(([, nc]) => nc === c)) continue;
+                if (!stars.some(([sr, sc]) => sr === r && sc === c)) hints.push([r, c]);
+            }
+        }
+        return hints;
     }
 
     function getStarPoints(boardSize) {
@@ -4711,6 +5003,19 @@
             }
         },
 
+        gridPointHints(ctx, boardSize, padding, cellSize, points) {
+            if (!points?.length) return;
+            const radius = cellSize * 0.08;
+            ctx.fillStyle = GRID_LINE_COLOR;
+            ctx.beginPath();
+            for (const [r, c] of points) {
+                const x = padding + c * cellSize, y = padding + (boardSize - 1 - r) * cellSize;
+                ctx.moveTo(x + radius, y);
+                ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            }
+            ctx.fill();
+        },
+
         starPoints(ctx, boardSize, padding, cellSize, starPts) {
             const pts = starPts != null ? starPts : getStarPoints(boardSize);
             ctx.fillStyle = '#3a281c';
@@ -5015,6 +5320,10 @@
                         RT.drawPitHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize, (r, c) => board[r]?.[c] === -1);
                     else if (holeStyle !== 'void' && RT.drawRedBlockHole)
                         RT.drawRedBlockHole(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
+                } else if (tool === 'flyover') {
+                    RT.drawFlyover(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
+                } else if (tool === 'forbidden') {
+                    RT.drawForbiddenPoint(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
                 } else if (cellVal === -2 && RT && RT.drawBridge) {
                     RT.drawBridge(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
                 } else if (cellVal === -3 && RT && typeof RT.drawMine === 'function') {
@@ -5025,8 +5334,9 @@
                     ctx.arc(x, y, r, 0, 2 * Math.PI);
                     ctx.fillStyle = '#222';
                     ctx.fill();
-                } else if ((cellVal === 10000 || tool === 'neutral') && RT) {
-                    if (typeof RT.drawNeutralStone === 'function')
+                } else if ((cellVal === 10000 || tool === 'neutral' || tool === 'shared') && RT) {
+                    if (options.drawSharedStone) options.drawSharedStone(x, y, cellSize * 0.44);
+                    else if (typeof RT.drawNeutralStone === 'function')
                         RT.drawNeutralStone(hoverRow, hoverCol, ctx, padding, cellSize, boardSize);
                     else if (typeof RT.neutralDrawSmallMarker === 'function')
                         RT.neutralDrawSmallMarker(ctx, x, y, cellSize * 0.36);
@@ -5149,16 +5459,23 @@
         const grid = document.getElementById('boardMarkGrid');
         if (!grid || !boardMarkSelect) return;
         grid.textContent = '';
+        const tabs = document.getElementById('boardMarkTabs');
+        const groupOf = ch => /^[A-N]$/.test(ch) ? 'A–N' : /^[O-Z]$/.test(ch) ? 'O–Z' : /^\d$/.test(ch) ? '数字' : '符号';
         const tiles = [];
         const syncHighlight = () => {
             const v = boardMarkSelect.value;
-            for (const btn of tiles) btn.classList.toggle('is-selected', (btn.dataset.value || '') === v);
+            for (const btn of tiles) {
+                const selected = btn.dataset.value === v;
+                btn.classList.toggle('is-selected', selected);
+                btn.setAttribute('aria-pressed', String(selected));
+            }
         };
         for (const opt of Array.from(boardMarkSelect.options)) {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'board-mark-tile' + (opt.value === '' ? ' board-mark-tile--clear' : '');
             btn.dataset.value = opt.value;
+            btn.dataset.group = groupOf(opt.value);
             btn.textContent = opt.value === '' ? '清除' : opt.value;
             btn.title = opt.value === '' ? '清除该点当前层的标记' : `标记 ${opt.value}`;
             btn.addEventListener('click', () => {
@@ -5167,6 +5484,23 @@
             });
             tiles.push(btn);
             grid.appendChild(btn);
+        }
+        if (tabs) {
+            tabs.replaceChildren();
+            const show = group => {
+                for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === group));
+                for (const tile of tiles) tile.hidden = !!tile.dataset.value && tile.dataset.group !== group;
+                grid.scrollTop = 0;
+            };
+            for (const group of ['符号', 'A–N', 'O–Z', '数字']) {
+                if (!tiles.some(tile => tile.dataset.value && tile.dataset.group === group)) continue;
+                const tab = document.createElement('button');
+                tab.type = 'button';
+                tab.textContent = group;
+                tab.addEventListener('click', () => show(group));
+                tabs.appendChild(tab);
+            }
+            show(groupOf(boardMarkSelect.value));
         }
         syncHighlight();
     }
@@ -5185,7 +5519,11 @@
         optEmpty.value = '';
         optEmpty.textContent = '清除';
         frag.appendChild(optEmpty);
-        for (const ch of charList) {
+        const chars = new Set(charList);
+        if (document.getElementById('boardMarkTabs')) {
+            for (const ch of '＋◎●1234567890') chars.add(ch);
+        }
+        for (const ch of chars) {
             const o = document.createElement('option');
             o.value = ch;
             o.textContent = ch;
@@ -5209,7 +5547,7 @@
         }
         foldBtn.onclick = () => setCollapsed(true);
         expandBtn.onclick = () => setCollapsed(false);
-        setCollapsed(true);
+        setCollapsed(!document.getElementById('boardMarkTabs') || !!window.matchMedia?.('(max-width: 700px)').matches);
     }
 
     /**
@@ -5260,6 +5598,21 @@
         if (!ctx) return null;
         ctx.setTransform(backingWidth / logical, 0, 0, backingHeight / height, 0, 0);
         ctx.imageSmoothingEnabled = true;
+        return ctx;
+    }
+
+    // 固定逻辑坐标，按实际显示面积分配画布。布局变化和屏幕倍率变化都可触发。
+    function bindHiDpiCanvas(canvas, redraw, logicalSize = DEFAULT_CANVAS_SIZE, logicalHeight) {
+        const ctx = setupHiDpiCanvas(canvas, logicalSize, logicalHeight);
+        if (!ctx) return null;
+        function resize() {
+            const { width, height } = canvas;
+            setupHiDpiCanvas(canvas, logicalSize, logicalHeight);
+            if (width !== canvas.width || height !== canvas.height) redraw();
+        }
+        if (global.ResizeObserver) new global.ResizeObserver(resize).observe(canvas);
+        else global.requestAnimationFrame?.(resize);
+        global.addEventListener('resize', resize);
         return ctx;
     }
 
@@ -5354,6 +5707,7 @@
                 base.translate(cs / 2, cs / 2); base.scale(z, z); base.translate(-vcx, -vcy);
             }
             draw.grid(base, boardSize, padding, cellSize, cs, z > 1 ? 1 / z : undefined, grid?.trace);
+            draw.gridPointHints(base, boardSize, padding, cellSize, grid?.pointHints);
             draw.starPoints(base, boardSize, padding, cellSize, grid?.starPoints);
             draw.coordLabels(base, boardSize, padding, cellSize);
             return canvas;
@@ -5782,6 +6136,7 @@
         stoneToneMidpoint,
         stoneRimColor,
         getStarPoints,
+        getGridHintPoints,
         moveNumbersForView,
         initBoardArray,
         deepCopyBoard,
@@ -5815,6 +6170,9 @@
         downloadWeiqiJsonRecord,
         fillScoreConfirmText,
         setupHiDpiCanvas,
+        bindHiDpiCanvas,
+        createCachedPieceDrawer,
+        paintSharedStone,
         applyBoardWoodTexture,
         syncBoardWoodView,
         getWoodFill,
@@ -5971,8 +6329,11 @@
         white: 2,
         hole: -1,
         bridge: -2,
+        flyover: -6,
+        forbidden: -5,
         mine: -3,
-        neutral: 10000
+        neutral: 10000,
+        shared: 10001
     });
 
     function buildEditToolValueMap(opts) {
@@ -6320,7 +6681,6 @@
 
     function create(ps, dom, opts) {
         const fotte = opts.gameType === 'fotte-weiqi';
-        const capture = opts.gameType === 'capture-weiqi';
         const phaseAt = fotte ? (ply => ply === 0 ? 3 : ply % 4) : undefined;
         const situationalSuperko = opts.enforceTryPlaySuperko || (
             /(?:^|-)weiqi$/.test(opts.gameType) &&
@@ -6345,22 +6705,12 @@
             if (ps.liveOpeningBoard === undefined) ps.liveOpeningBoard = null;
         }
 
-        // 高清渲染：棋盘物理分辨率对齐 CSS 尺寸 × devicePixelRatio（绘制逻辑坐标恒为 600）。
-        // 自绘棋类不调用本 create，不受影响；窗口尺寸变化时重新对齐并重绘。
-        let hiDpiInitialized = false;
-        function applyHiDpiCanvas() {
-            if (!dom.canvas || !C().setupHiDpiCanvas) return;
-            hiDpiInitialized = true;
-            C().setupHiDpiCanvas(dom.canvas, C().DEFAULT_CANVAS_SIZE);
-            if (typeof drawBoard === 'function') drawBoard();
+        // 方格棋盘和独立绘制的棋盘共用同一套高清适配，保留首帧重绘。
+        if (dom.canvas) {
+            C().bindHiDpiCanvas(dom.canvas, drawBoard);
+            drawBoard();
+            global.requestAnimationFrame?.(drawBoard);
         }
-        applyHiDpiCanvas();
-        if (typeof window !== 'undefined' && window.requestAnimationFrame) {
-            window.requestAnimationFrame(applyHiDpiCanvas);
-        }
-        window.addEventListener('resize', () => {
-            if (hiDpiInitialized) applyHiDpiCanvas();
-        });
 
         function mobileTwoStepPlacing() {
             return !isMouse && ps.BOARD_SIZE > 9;
@@ -6514,6 +6864,7 @@
             if (nums) {
                 d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneMarks, ps.userBoardMarks);
             }
+            opts.drawCandidates?.(dom.ctx, cellSize);
             d.hoverPreviewStone(dom.ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                 tryPlayMode: ps.tryPlayMode,
                 tryPlayCurrentPlayer: ps.tryPlayCurrentPlayer,
@@ -6610,7 +6961,16 @@
                 return;
             }
             const total = ps.liveReplayBoards.length > 0 ? ps.liveReplayBoards.length - 1 : 0;
-            if (ps.liveReplayBoards.length === 0) {
+            if (document.body.classList.contains('qi-match') && bothSelected && !ps.tryPlayMode
+                && (ps.currentPlayer === 1 || ps.currentPlayer === 2) && !ps.matchTime?.clock?.display?.syncMode) {
+                const black = ps.currentPlayer === 1;
+                const mine = ps.mySlot === (black ? 'player1' : 'player2');
+                const step = document.createElement('span');
+                step.textContent = '第 ' + (ps.numberOfHands || total + 1) + ' 手';
+                const side = document.createElement('span');
+                side.textContent = (mine ? '轮到你了 · ' : '轮到') + (black ? '黑' : '白') + (mine ? '' : '方');
+                dom.turnDisplay.replaceChildren(step, side);
+            } else if (ps.liveReplayBoards.length === 0) {
                 const emptyBoard = !ps.board.some(row => row.some(v => v === 1 || v === 2));
                 dom.turnDisplay.innerText = emptyBoard ? '初始局面' : `${ps.currentPlayer === 1 ? '⚫' : '⚪'} 第${ps.numberOfHands}手`;
             } else if (total === 0) {
@@ -6869,7 +7229,6 @@
             const playerVal = ps.tryPlayCurrentPlayer;
             const newBoard = tryPlaceStone(ps.board, row, col, playerVal);
             if (!newBoard) return false;
-            if (capture && sameWeiqiPosition(ps.board, newBoard)) return false;
             if (situationalSuperko && tryPlayRepeatsSituation(ps, newBoard, phaseAt)) return false;
 
             if (ps.tryPlayStep < ps.tryPlayTotalSteps) {
@@ -8720,12 +9079,12 @@ function bensonCoreGraph(opts) {
         return { blackTotal, whiteTotal };
     }
 
-    function applyInitialPositionCompact(board, boardSize, initialPosition) {
+    function applyInitialPositionCompact(board, boardSize, initialPosition, opts) {
         if (!initialPosition || !Array.isArray(initialPosition)) return;
         for (const s of initialPosition) {
             if (typeof s !== 'string' || s.length < 3) continue;
             const prefix = s[0];
-            if (prefix !== 'B' && prefix !== 'W' && prefix !== 'N' && prefix !== 'H' && prefix !== 'I' && prefix !== 'M' && prefix !== 'J') continue;
+            if (prefix !== 'B' && prefix !== 'W' && prefix !== 'N' && prefix !== 'H' && prefix !== 'I' && prefix !== 'M' && prefix !== 'J' && opts?.extraValues?.[prefix] == null) continue;
             const comma = s.indexOf(',');
             if (comma <= 1) continue;
             const r = parseInt(s.slice(1, comma), 10);
@@ -8739,6 +9098,7 @@ function bensonCoreGraph(opts) {
             else if (prefix === 'I') board[r][c] = -2;
             else if (prefix === 'M') board[r][c] = -3;
             else if (prefix === 'J') board[r][c] = -4;
+            else board[r][c] = opts.extraValues[prefix];
         }
     }
 
@@ -9015,6 +9375,106 @@ function bensonCoreGraph(opts) {
 
     const bridgeUnderPalette = ['#75a0c4', '#5481aa', '#406689', '#325576'];
     const bridgeDeckPalette = ['#9ec0d9', '#7fa8cb', '#5e85ab', '#386186'];
+
+    // 复用普通桥的纹理。按边、角缓存，移动鼠标或回放时只需贴图。
+    const flyoverTiles = new Map();
+    function drawFlyover(row, col, ctx, padding, cellSize, boardSize) {
+        const x = padding + col * cellSize, y = padding + (boardSize - 1 - row) * cellSize;
+        const top = row === boardSize - 1, bottom = row === 0;
+        const left = col === 0, right = col === boardSize - 1;
+        const key = (top ? 'T' : bottom ? 'B' : '') + (left ? 'L' : right ? 'R' : '');
+        let tile = flyoverTiles.get(key);
+        if (!tile) {
+            tile = makeFlyoverTile({ top, bottom, left, right });
+            if (!tile) return drawBridge(row, col, ctx, padding, cellSize, boardSize);
+            flyoverTiles.set(key, tile);
+        }
+        ctx.drawImage(tile, x - cellSize * .6, y - cellSize * .6, cellSize * 1.2, cellSize * 1.2);
+    }
+
+    function makeFlyoverTile(edges) {
+        const C = global.QiSquareWeiqiCanvas;
+        function layer(size) {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = size;
+            return canvas.getContext('2d', { willReadFrequently: true });
+        }
+        const src = layer(208);
+        if (!C.drawSatinBridge(src, 104, 104, 208, {})) return null;
+        const rgba = src.getImageData(0, 0, 208, 208).data;
+        const sample = (x, y, k) => rgba[4 * (208 * y + x) + k];
+        // 双环外沿收至主桥端部附近，内圈留出可见的开口。
+        const size = 336, cell = 280, radius = .161, offset = .180, half = .101;
+        const ctx = layer(size), ramps = layer(size);
+        const pixels = ramps.createImageData(size, size);
+        const { top, bottom, left, right } = edges;
+        // 通常走左上、右下两环。另两个角把匝道转到棋盘内侧。
+        const flip = (top && right) || (bottom && left);
+        for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) {
+            const x = (j + .5) / cell - .6, y = (i + .5) / cell - .6;
+            const sy = (flip ? -x : x) + y > 0 ? 1 : -1;
+            const sx = flip ? -sy : sy;
+            if ((left && sx < 0) || (right && sx > 0) || (top && sy < 0) || (bottom && sy > 0)) continue;
+            const dx = x - sx * offset, dy = y - sy * offset;
+            const distance = Math.hypot(dx, dy), t = (distance - radius) / half;
+            if (Math.abs(t) >= 1) continue;
+            // 沿圆弧采样原横桥与竖桥的横截面，朝左上的一侧受光。
+            const light = (dx * .53 + dy * .85) / distance;
+            const a = (light + 1) / 2;
+            const shine = 29 * Math.exp(-(((t * light + .69) / .16) ** 2));
+            const idx = 4 * (i * size + j);
+            for (let k = 0; k < 3; k++) {
+                const profile = q => .48 * sample(65, Math.round(96 + 22 * q), k)
+                    + .52 * sample(Math.round(104 + 26 * q), sy < 0 ? 48 : 167, k);
+                const tone = profile(t) * a + profile(-t) * (1 - a);
+                pixels.data[idx + k] = tone * (.927 - .105 * y - .025 * x - .086 * t ** 4) + shine - 21 * t ** 8;
+            }
+            pixels.data[idx + 3] = 255 * Math.min(1, (1 - Math.abs(t)) * 16);
+        }
+        ramps.putImageData(pixels, 0, 0);
+        ctx.save();
+        ctx.shadowColor = 'rgba(49,29,16,.34)';
+        ctx.shadowOffsetX = .009 * cell;
+        ctx.shadowOffsetY = .041 * cell;
+        ctx.shadowBlur = .094 * cell;
+        // 在桥面下方露出深色侧壁，投影只从底层绘制一次。
+        ctx.filter = 'brightness(.48) blur(1.15px)';
+        ctx.drawImage(ramps.canvas, 0, cell * .034);
+        ctx.shadowColor = 'transparent';
+        ctx.filter = 'blur(1.15px)';
+        ctx.drawImage(ramps.canvas, 0, 0);
+        ctx.restore();
+        C.drawSatinBridge(ctx, size / 2, size / 2, cell, edges);
+
+        // 整体从桥蓝转成藤紫，木色投影保持原色。
+        const image = ctx.getImageData(0, 0, size, size), d = image.data;
+        for (let i = 0; i < d.length; i += 4) {
+            const chroma = d[i + 2] - d[i];
+            if (chroma <= 0) continue;
+            const luma = d[i] * .2126 + d[i + 1] * .7152 + d[i + 2] * .0722;
+            d[i] = luma + .38 * chroma;
+            d[i + 1] = luma - .22 * chroma;
+            d[i + 2] = luma + .72 * chroma;
+        }
+        ctx.putImageData(image, 0, 0);
+        return ctx.canvas;
+    }
+
+    function drawForbiddenPoint(row, col, ctx, padding, cellSize, boardSize) {
+        const x = padding + col * cellSize, y = padding + (boardSize - 1 - row) * cellSize;
+        const half = cellSize * .193;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = cellSize * .106;
+        ctx.strokeStyle = '#cb3426';
+        ctx.beginPath();
+        ctx.moveTo(x - half, y - half);
+        ctx.lineTo(x + half, y + half);
+        ctx.moveTo(x - half, y + half);
+        ctx.lineTo(x + half, y - half);
+        ctx.stroke();
+        ctx.restore();
+    }
 
     function drawBridge(row, col, ctx, padding, cellSize, boardSize) {
         const x = padding + col * cellSize;
@@ -9446,12 +9906,12 @@ function bensonCoreGraph(opts) {
     }
 
     /**
-     * 对局控制按钮（虚着/悔棋/认输/和棋/申请终局）与「试下」按钮的可见性：
+     * 对局控制按钮（虚着/悔棋/认输/和棋/申请数点）与「试下」按钮的可见性：
      * 只有**本人在座 + 对局已开始 + 不在回放**才显示对局按钮，其余情况只留「试下」。
      * 自绘/自写插件要动这段就调这个函数，**别自己再抄一份**——雷达/声呐/隐身围棋抄了旧版，
      * 非回放分支无条件把按钮全显示出来，于是开局前满屏按钮（与人机/普通围棋不一致）。
      * @param {object} pageState 至少用到 mySlot / replayMode / tryPlayMode 与 matchStarted（或 matchTime.settings）
-     * @param {{ gameButtonIds?: string[] }} [options] 少数棋种没有「申请终局」等按钮时可覆盖
+     * @param {{ gameButtonIds?: string[] }} [options] 少数棋种没有「申请数点」等按钮时可覆盖
      */
     function syncGameActionButtons(pageState, options = {}) {
         if (typeof document === 'undefined' || !document.body) return;
@@ -9658,6 +10118,33 @@ function bensonCoreGraph(opts) {
     }
 
     /** 网格图版最近归属，使用棋种的可通行邻接。 */
+    // 普通桥沿来向直穿，立交桥可从任一出口继续。每座立交桥只展开一次，避免环路。
+    function bridgeNeighbors(board, row, col, allFlyovers = false) {
+        const n = board.length;
+        const seen = new Set([row * n + col]);
+        const junctions = [[row, col]];
+        const out = [];
+        for (let i = 0; i < junctions.length; i++) {
+            const [r, c] = junctions[i];
+            for (const [dr, dc] of bridgeDirections) {
+                let y = r + dr, x = c + dc;
+                while (!allFlyovers && board[y]?.[x] === -2) {
+                    y += dr;
+                    x += dc;
+                }
+                if (y < 0 || y >= n || x < 0 || x >= n) continue;
+                const key = y * n + x;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const value = board[y][x];
+                if (value === -6 || (allFlyovers && value === -2)) junctions.push([y, x]);
+                else out.push([y, x]);
+            }
+        }
+        return out;
+    }
+    const bridgeDirections = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
     function assignTerritoryWithRangeGrid(liveBoard, gridW, gridH, getNeighbors, isIntersection, options = {}) {
         const passCell = options?.passCell ?? (value => value !== -1);
         const cells = Array.from({ length: gridW * gridH }, (_, i) => {
@@ -9824,7 +10311,7 @@ function bensonCoreGraph(opts) {
         create,
         tryPlayRepeatsSituation,
         syncTryPlayActionButtons,
-        /** 对局按钮（虚着/悔棋/认输/和棋/申请终局）与「试下」按钮的可见性：自写插件统一调它 */
+        /** 对局按钮（虚着/悔棋/认输/和棋/申请数点）与「试下」按钮的可见性：自写插件统一调它 */
         syncGameActionButtons,
         tryPlayPassDefault,
         tryPlayUndoDefault,
@@ -9857,6 +10344,7 @@ function bensonCoreGraph(opts) {
         weiqiScoringHooks,
         removeDeadAndDyingGrid,
         assignNearestWeiqiTerritory,
+        bridgeNeighbors,
         assignTerritoryWithRangeGrid,
         computeScoreGrid,
         gridGraphWeiqiScoringOps,
@@ -9885,6 +10373,8 @@ function bensonCoreGraph(opts) {
         drawPitHole,
         drawRedBlockHole: drawInsetHole,
         drawBridge,
+        drawFlyover,
+        drawForbiddenPoint,
         drawNeutralStone,
         drawMine,
         stoneAccent,
@@ -9912,6 +10402,7 @@ function bensonCoreGraph(opts) {
     const whiteCellMarkers = new Set(['hatch', 'corners', 'dots']);
     const storageKey = id => id === null ? guestKey : guestKey + ':' + id;
     let gameType, gameTitle, subGameId, supportsStoneShape, ui;
+    const supportsGreedy = () => gameType === 'greedy-weiqi' || gameType === 'ggzqq-weiqi';
     let displayedHoleStyle = 'block';
     let displayedWhiteCellMarker = 'hatch';
     let autoSingleCaptureEnabled = false;
@@ -10027,7 +10518,7 @@ function bensonCoreGraph(opts) {
             window.dispatchEvent(new Event('qiHoleAppearanceChanged'));
         }
         // 自动落子会改变对局，须等到当前身份和对应偏好都已确认。
-        const greedyReady = gameType === 'greedy-weiqi' && !window.__qiTsumego
+        const greedyReady = supportsGreedy() && !window.__qiTsumego
             && window.qiAccountUserId !== undefined && active.loaded;
         const autoSingleCapture = greedyReady && values.greedyAutoSingleCapture === true;
         if (autoSingleCaptureEnabled !== autoSingleCapture) {
@@ -10092,7 +10583,7 @@ function bensonCoreGraph(opts) {
         ui.general.onchange = () => update('stoneShape', ui.general.value);
         ui.game.onchange = () => update('gameStoneShape', ui.game.value || null, subGameId);
         if (ui.greedyAutoSingle) {
-            document.getElementById('roomGreedyPreferences').hidden = gameType !== 'greedy-weiqi';
+            document.getElementById('roomGreedyPreferences').hidden = !supportsGreedy();
             ui.greedyAutoSingle.onchange = () => update('greedyAutoSingleCapture', ui.greedyAutoSingle.checked);
         }
         if (ui.whiteCellMarker) {
@@ -10238,6 +10729,8 @@ function bensonCoreGraph(opts) {
             }
         } else if (value === 3 || value === 4) {
             C.draw.colourStone(ctx, center, center, cell * 0.44, value);
+        } else if (tool.value === 'shared' || tool.shared) {
+            C.paintSharedStone(ctx, center, center, cell * 0.44);
         } else if (tool.value === 'neutral') {
             R.drawNeutralStone(1, 1, ctx, pad, cell, 3);
         } else if (tool.value === 'hole') {
@@ -10261,6 +10754,10 @@ function bensonCoreGraph(opts) {
                 ctx.lineTo(center, 44);
                 ctx.stroke();
             } else R.drawRedBlockHole(1, 1, ctx, pad, cell, 3);
+        } else if (tool.value === 'flyover') {
+            R.drawFlyover(1, 1, ctx, pad, cell, 3);
+        } else if (tool.value === 'forbidden') {
+            R.drawForbiddenPoint(1, 1, ctx, pad, cell, 3);
         } else if (tool.value === 'bridge') {
             R.drawBridge(1, 1, ctx, pad, cell, 3);
         } else if (tool.value === 'mine') {
@@ -10425,8 +10922,8 @@ function bensonCoreGraph(opts) {
             edit.hidden = !features.editBoard;
         }
         const category = window.QiGameCatalog?.games.find(game => game.id === gameType)?.category;
-        const stoneCategories = ['围棋/占地', '五子棋/成型', '不围棋/封锁', '结子棋/成型', '贯棋/连接', '国际跳棋/全歼'];
-        const hasStoneShape = stoneCategories.includes(category) || ['halma', 'salta', 'quoridor'].includes(gameType);
+        const stoneCategories = ['围棋/占地', '五子棋/成型', '不围棋/封锁', '结子棋/成型', '贯棋/连接', '国际跳棋/全歼', '跳达棋/到达'];
+        const hasStoneShape = stoneCategories.includes(category);
         window.QiRoomPreferences.init(gameType, config.title,
             hasStoneShape && gameType !== 'nogrid-weiqi' && gameType !== 'coin-weiqi');
         if (features.editBoard) {
@@ -10653,6 +11150,8 @@ function bensonCoreGraph(opts) {
         }
 
         const roomPassword = sessionStorage.getItem('roomPassword_' + room.roomId) || null;
+        // 按插件声明加载共用绘制或基础棋类，其他房间不增加请求。
+        if (config.scripts) await Promise.all(config.scripts.map(loadScript));
         applyShellChrome(config, room.gameType);
         bindMobileColorStatus(document.getElementById('colorStatus'));
 
@@ -10700,6 +11199,7 @@ function bensonCoreGraph(opts) {
 
         // 壳层统一绑定标记折叠，避免部分棋种插件未初始化导致 expand 无效
         ensureBoardMarkFoldControls();
+        initMatchLayout();
 
         // 聊天 UI 延至下一帧绑定。
         requestAnimationFrame(() => {
@@ -10723,6 +11223,30 @@ function bensonCoreGraph(opts) {
         const run = () => C.applyBoardWoodTexture(canvas);
         if (window.requestAnimationFrame) window.requestAnimationFrame(run);
         else run();
+    }
+
+    function initMatchLayout() {
+        if (!document.body.classList.contains('qi-match')) return;
+        window.QiBoardRoomClient.initBoardPen();
+        // 跳至首尾也走棋种自身的进度条事件，兼容实战、试下和棋谱回放。
+        const slider = document.getElementById('replaySlider');
+        for (const [id, limit] of [['replayStartBtn', 'min'], ['replayLatestBtn', 'max']]) {
+            document.getElementById(id).onclick = () => {
+                if (slider.disabled) return;
+                slider.value = slider[limit];
+                slider.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+        }
+
+        // 各插件用空串或全角空格清空比分，自动收起空的信息栏。
+        const score = document.querySelector('.score-box');
+        const fields = [document.getElementById('turnDisplay'), ...score.querySelectorAll('#scoreTitle, #scoreBoard, #leadInfo')];
+        function refreshScore() {
+            for (const field of fields) field.classList.toggle('is-blank', !field.textContent.trim() && !field.childElementCount);
+        }
+        const changes = new MutationObserver(refreshScore);
+        for (const field of fields) changes.observe(field, { childList: true, subtree: true, characterData: true });
+        refreshScore();
     }
 
     function ensureBoardMarkFoldControls() {

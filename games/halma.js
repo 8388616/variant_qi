@@ -336,6 +336,9 @@ return {
  * 协议座位：black=白方(先手，默认显示在右下)，white=黑方(后手)
  */
 class HalmaRoom extends QiTwoPlayerRoomBase {
+    static gameId = 'halma';
+    static title = '跳达棋';
+
     constructor(room) {
         super(room);
         this.boardSize = R.DEFAULT_N;
@@ -480,8 +483,8 @@ class HalmaRoom extends QiTwoPlayerRoomBase {
         return {
             format: 'muzei',
             version: 2,
-            gameType: '跳达棋',
-            gameId: 'halma',
+            gameType: this.constructor.title,
+            gameId: this.constructor.gameId,
             boardSize: this.boardSize,
             boardRows: this.boardSize,
             boardCols: this.boardSize,
@@ -554,6 +557,14 @@ class HalmaRoom extends QiTwoPlayerRoomBase {
         const move = R.findMoveTo(R.legalMoves(this.board, n, side), fromRow, fromCol, toRow, toCol);
         if (!move) return { ok: false };
 
+        return this._commitMove(move, slot);
+    }
+
+    _commitMove(move, slot) {
+        const n = this.boardSize;
+        const side = this.sideToMove;
+        const { row: fromRow, col: fromCol } = move.from;
+        const { row: toRow, col: toCol } = move.to;
         const piece = this.board[fromRow][fromCol];
         const nb = R.applyMoveOnBoard(this.board, n, move);
         if (!nb) return { ok: false };
@@ -640,8 +651,8 @@ class HalmaRoom extends QiTwoPlayerRoomBase {
     }
 
     importRecord(data, requesterWs) {
-        if (!data || data.gameId !== 'halma') {
-            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要跳达棋棋谱）。' }));
+        if (!data || data.gameId !== this.constructor.gameId) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要' + this.constructor.title + '棋谱）。' }));
             return;
         }
         const n = parseInt(data.boardSize != null ? data.boardSize : (data.boardRows || R.DEFAULT_N), 10);
@@ -672,7 +683,7 @@ class HalmaRoom extends QiTwoPlayerRoomBase {
             }
             const r = parsed.pass
                 ? this._passCore(expect)
-                : this._applyMoveCore(parsed.fromRow, parsed.fromCol, parsed.toRow, parsed.toCol, expect);
+                : this._applyMoveCore(parsed.fromRow, parsed.fromCol, parsed.toRow, parsed.toCol, expect, parsed.path);
             if (!r.ok) {
                 this.resetToEmpty();
                 requesterWs.send(JSON.stringify({ type: 'error', message: `棋谱回放失败：第${i + 1}手非法。` }));
@@ -895,6 +906,7 @@ class HalmaRoom extends QiTwoPlayerRoomBase {
 }
 
 module.exports = {
+    HalmaRoom, rules: R,
     initRoom(room) {
         room.gameLogic = new HalmaRoom(room);
         qiBoardSeatOverlay.install(room.gameLogic);

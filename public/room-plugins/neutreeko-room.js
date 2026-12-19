@@ -2,7 +2,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins["neutreeko"] = {
     shell: {
         "title": "结子棋",
-        "rulesHtml": "双方轮流行动，白先黑后。每回合选择一枚己方棋子，沿正向或斜向滑动至尽头，不能停在途中。<br /><br />"
+        "rulesHtml": "白先黑后轮流行动，不得虚着。每回合选择一枚己方棋子，沿正向或斜向滑动至尽头，不能停在途中。<br /><br />"
             + "某一方的三颗棋子形成直线或斜线且相邻时获胜。<br /><br />"
             + "同一局面出现三次时和棋。<br /><br />",
         "defaultKomiText": "",

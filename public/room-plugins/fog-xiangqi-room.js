@@ -1,6 +1,7 @@
 window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins["fog-xiangqi"] = {
     shell: {
+        scripts: ["/qi/assets/board/fog.js"],
         "title": "迷雾象棋",
         "rulesHtml": "基本规则同象棋。<br /><br /><strong>棋盘笼罩迷雾</strong>：双方只能看到己方棋子，以及己方棋子可以走到的位置。<br /><br />将军时会提示。<br /><br />",
         "defaultKomiText": "红先",
@@ -60,8 +61,9 @@ const canvas = document.getElementById('goBoard');
         const XQ_PAD_BOT = 0.9;
         const xqUnitsW = (R.BOARD_W - 1) + 2 * XQ_PAD_X;
         const xqUnitsH = (R.BOARD_H - 1) + XQ_PAD_TOP + XQ_PAD_BOT;
-        canvas.width = 560;
-        canvas.height = Math.round(560 * xqUnitsH / xqUnitsW);
+        const BOARD_WIDTH = 560;
+        const BOARD_HEIGHT = Math.round(BOARD_WIDTH * xqUnitsH / xqUnitsW);
+        QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard, BOARD_WIDTH, BOARD_HEIGHT);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -119,7 +121,8 @@ const canvas = document.getElementById('goBoard');
         };
 
         let cellSize = 0, offsetX = 0, offsetY = 0;
-        const FOG_DRAW_ALPHA = 0.5;
+        const fog = QiBoardFog.create(canvas, drawBoard);
+        let animateMask = null;
         let checkBannerTimer = null;
 
         function emptyFogMask() {
@@ -144,30 +147,15 @@ const canvas = document.getElementById('goBoard');
         }
 
         function drawFogLayer() {
-            if (ps.fogCleared || !ps.fogMask) return;
-            const fogMask = ps.fogMask;
             const half = cellSize / 2;
-            ctx2d.save();
-            ctx2d.beginPath();
-            const left = offsetX - half;
-            const top = offsetY - half;
-            const width = (R.BOARD_W - 1) * cellSize + cellSize;
-            const height = (R.BOARD_H - 1) * cellSize + cellSize;
-            ctx2d.rect(left, top, width, height);
-            ctx2d.clip();
-            ctx2d.beginPath();
-            for (let r = 0; r < R.BOARD_H; r++) {
-                for (let c = 0; c < R.BOARD_W; c++) {
-                    if (!fogMask[r] || !fogMask[r][c]) continue;
-                    const d = toDisplayCoord(r, c);
-                    const cx = offsetX + d.col * cellSize;
-                    const cy = offsetY + d.row * cellSize;
-                    ctx2d.rect(cx - half, cy - half, cellSize, cellSize);
-                }
-            }
-            ctx2d.fillStyle = `rgba(0,0,0,${FOG_DRAW_ALPHA})`;
-            ctx2d.fill();
-            ctx2d.restore();
+            fog(ps.fogCleared ? null : ps.fogMask, {
+                width: BOARD_WIDTH, height: BOARD_HEIGHT, cell: cellSize,
+                left: offsetX - half, top: offsetY - half,
+                flipped: boardFlipped(), slot: ps.mySlot, animate: animateMask === ps.fogMask,
+                clip: [offsetX - half, offsetY - half, R.BOARD_W * cellSize, R.BOARD_H * cellSize],
+                grid: drawGrid
+            });
+            animateMask = null;
         }
 
         function drawCheckBanner() {
@@ -211,7 +199,7 @@ const canvas = document.getElementById('goBoard');
         }
 
         function calcGeometry() {
-            const w = canvas.width, h = canvas.height;
+            const w = BOARD_WIDTH, h = BOARD_HEIGHT;
             cellSize = Math.min(w / xqUnitsW, h / xqUnitsH);
             // 按设计边距落位（宽高比匹配时左右即为 padX，不再被正方形画布撑开）
             offsetX = (w - (R.BOARD_W - 1) * cellSize) / 2;
@@ -261,9 +249,7 @@ const canvas = document.getElementById('goBoard');
             }
         }
 
-        function drawBoard() {
-            calcGeometry();
-            ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+        function drawGrid(ctx2d) {
             ctx2d.lineWidth = 1.8;
             ctx2d.strokeStyle = '#3a281c';
 
@@ -316,7 +302,6 @@ const canvas = document.getElementById('goBoard');
             }
             drawPalaceLine(7, 3, 9, 5); drawPalaceLine(9, 3, 7, 5);
             drawPalaceLine(0, 3, 2, 5); drawPalaceLine(2, 3, 0, 5);
-            drawCoordinates();
 
             const marks = [
                 [2, 1], [2, 7], [3, 0], [3, 2], [3, 4], [3, 6], [3, 8],
@@ -345,6 +330,13 @@ const canvas = document.getElementById('goBoard');
             }
             ctx2d.restore();
 
+        }
+
+        function drawBoard() {
+            calcGeometry();
+            ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+            drawGrid(ctx2d);
+            drawCoordinates();
             drawFogLayer();
 
             if (ps.lastFrom && ps.lastTo) {
@@ -512,6 +504,8 @@ const canvas = document.getElementById('goBoard');
             else if (state.fogCleared) ps.maskedBoardHistory = null;
             if (state.fogMaskHistory) ps.fogMaskHistory = state.fogMaskHistory.map((m) => m.map((row) => row.slice()));
             else if (state.fogCleared) ps.fogMaskHistory = null;
+            if (state.action === 'move' && ps.liveFollowLatest && !ps.tryPlayMode && !ps.replayMode)
+                animateMask = ps.fogMask;
             if (state.showCheck) triggerCheckBanner();
             rebuildLiveSnapshots();
             if (!ps.replayMode && !ps.tryPlayMode && ps.liveFollowLatest) {
@@ -759,8 +753,8 @@ const canvas = document.getElementById('goBoard');
 
         function getRowColFromClient(clientX, clientY) {
             const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
+            const scaleX = BOARD_WIDTH / rect.width;
+            const scaleY = BOARD_HEIGHT / rect.height;
             const canvasX = (clientX - rect.left) * scaleX;
             const canvasY = (clientY - rect.top) * scaleY;
             let best = null, bestD = Infinity;
@@ -848,7 +842,7 @@ const canvas = document.getElementById('goBoard');
             recordPointToCanvas: (row, col) => {
                 const p = toDisplayCoord(row, col);
                 const xy = { x: offsetX + p.col * cellSize, y: offsetY + p.row * cellSize };
-                return { ...xy, cell: cellSize, size: canvas.width };
+                return { ...xy, cell: cellSize, size: BOARD_WIDTH };
             },
             // 试下虚着：快照型棋种要由棋种自己给出「另一方」的取值，才能生成跳过一手的快照
             tryPlayOppositeSide: (side) => R.oppositeSide(side),

@@ -359,16 +359,7 @@ return {
         const ctx2d = canvas.getContext('2d');
         const PAD = 0.6;
         const LOGICAL_SIZE = 560;
-        function applyHiDpiCanvas(redraw) {
-            if (typeof QiWeiqiSquarePageRuntime === 'undefined' || !QiWeiqiSquarePageRuntime.setupHiDpiCanvas) return;
-            QiWeiqiSquarePageRuntime.setupHiDpiCanvas(canvas, LOGICAL_SIZE);
-            if (redraw) drawBoard();
-        }
-        applyHiDpiCanvas(false);
-        if (typeof window !== 'undefined' && window.requestAnimationFrame) {
-            window.requestAnimationFrame(() => applyHiDpiCanvas(true));
-        }
-        window.addEventListener('resize', () => applyHiDpiCanvas(true));
+        QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard, LOGICAL_SIZE);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -523,51 +514,26 @@ return {
             ps.hopPath = [];
         }
 
-        /**
-         * 棋子贴图缓存：阴影 + 径向渐变很贵，逐子重画时 16 路 (112 子) 明显卡顿。
-         * 每种（颜色 × 兵/王 × 格子尺寸 × 像素比）只画一次小画布，之后 drawImage。
-         */
-        const pieceSprites = {};
         let boardLayer = null;
 
         function canvasScale() {
             return (canvas.width / LOGICAL_SIZE) || 1;
         }
 
-        function pieceSprite(piece) {
-            const isKing = R.isKing(piece);
+        const drawCachedPiece = QiSquareWeiqiCanvas.createCachedPieceDrawer(ctx2d, LOGICAL_SIZE, (g, cx, cy, radius, piece) => {
             const isWhite = piece[0] === 'w';
-            const scale = canvasScale();
-            const key = (isWhite ? 'w' : 'b') + (isKing ? 'k' : 'm') + '|' + cellSize.toFixed(2) + '|' + scale.toFixed(3);
-            const hit = pieceSprites[key];
-            if (hit) return hit;
-            const radius = cellSize * 0.42;
-            const pad = radius * 0.9;               // 给阴影留边
-            const size = radius * 2 + pad * 2;
-            const cv = document.createElement('canvas');
-            cv.width = Math.max(1, Math.ceil(size * scale));
-            cv.height = Math.max(1, Math.ceil(size * scale));
-            const g = cv.getContext('2d');
-            g.scale(scale, scale);
-            const cx = radius + pad;
-            const cy = radius + pad;
             QiSquareWeiqiCanvas.draw.stone(g, cx, cy, radius, isWhite ? 2 : 1);
-            if (isKing) {
+            if (R.isKing(piece)) {
                 g.font = `${radius * 1.3}px "Segoe UI Symbol", "Apple Color Emoji", "Noto Sans Symbols", sans-serif`;
                 g.textAlign = 'center';
                 g.textBaseline = 'middle';
                 g.fillStyle = isWhite ? '#1a1a1a' : '#f7f7f7';
                 g.fillText('♕', cx, cy + radius * 0.06);
             }
-            const sprite = { canvas: cv, size, half: radius + pad };
-            pieceSprites[key] = sprite;
-            return sprite;
-        }
+        });
 
-        /** 画一枚棋子：兵 = 围棋棋子；王 = 棋子 + ♕（黑棋白字、白棋黑字） */
         function drawPiece(x, y, piece) {
-            const s = pieceSprite(piece);
-            ctx2d.drawImage(s.canvas, x - s.half, y - s.half, s.size, s.size);
+            drawCachedPiece(x, y, cellSize * 0.42, piece);
         }
 
         /** 棋盘底图（格子 + 外框 + 坐标）缓存：只在路数/视角/像素比变化时重画 */
@@ -1265,10 +1231,7 @@ return {
             };
         }
 
-        window.addEventListener('qiStoneAppearanceChanged', () => {
-            for (const key of Object.keys(pieceSprites)) delete pieceSprites[key];
-            drawBoard();
-        });
+        window.addEventListener('qiStoneAppearanceChanged', drawBoard);
         connectWebSocket();
 
         canvas.addEventListener('click', (e) => handleBoardClick(e.clientX, e.clientY));

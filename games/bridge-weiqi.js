@@ -1,5 +1,8 @@
 const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
 const BRIDGE = -2;
+const STANDARD = 'bridge-weiqi';
+const FLYOVER = 'flyover-weiqi';
+const NAMES = new Map([[STANDARD, '桥围棋'], [FLYOVER, '立交桥围棋']]);
 
 function komiForSizeBridge(boardSize) {
 	return 4.5;
@@ -9,6 +12,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
         super(room);
+        this.subGameId = STANDARD;
         this.editBoardAllowedValues = [0, 1, 2, BRIDGE];
         this.afterEditBoard = function () {
             this.bridges = [];
@@ -96,30 +100,8 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         return r >= 0 && r < this.boardSize && c >= 0 && c < this.boardSize;
     }
 
-    resolveBridgeStep(board, row, col, dr, dc) {
-        let r = row + dr;
-        let c = col + dc;
-        while (this.inBounds(r, c) && board[r][c] === BRIDGE) {
-            r += dr;
-            c += dc;
-        }
-        if (!this.inBounds(r, c)) return null;
-        return [r, c];
-    }
-
     getBridgeNeighbors(board, row, col) {
-        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-        const out = [];
-        const seen = new Set();
-        for (const [dr, dc] of dirs) {
-            const p = this.resolveBridgeStep(board, row, col, dr, dc);
-            if (!p) continue;
-            const key = `${p[0]},${p[1]}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            out.push(p);
-        }
-        return out;
+        return gridGraphWeiqiRules.bridgeNeighbors(board, row, col, this.subGameId === FLYOVER);
     }
 
     isBoardConnected(board)
@@ -326,6 +308,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             board: this.board,
             initialBoard,
+            subGameId: this.subGameId,
             komi: qiEffectiveKomi(this, komiForSizeBridge(this.boardSize)),
             numberOfHands: 1 + this.historyBoards.length,
             currentPlayer: this.currentPlayer,
@@ -356,6 +339,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             board: this.board,
             initialBoard,
+            subGameId: this.subGameId,
             komi: qiEffectiveKomi(this, komiForSizeBridge(this.boardSize)),
             currentPlayer: this.currentPlayer,
             numberOfHands: 1,
@@ -453,6 +437,10 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
             case 'exportRecord': qiProtocol.exportRecord(this, ws); break;
             case 'importRecord': qiProtocol.importRecord(this, ws, msg, { importBlockedMsg: '已有玩家入座，无法导入棋谱' }); break;
             case 'resetRoom': qiProtocol.resetRoomToEmpty(this, ws); break;
+            case 'setSubGame':
+                if (!NAMES.has(msg.subGameId) || msg.subGameId === this.subGameId ||
+                    !this.setBoardSize(this.boardSize, ws, msg.subGameId)) this.sendState(ws);
+                break;
             case 'setBoardSize':
                 qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
@@ -526,8 +514,9 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         }
         return {
             format: 'muzei',
-            game: '桥围棋',
-            gameId: 'bridge-weiqi',
+            game: NAMES.get(this.subGameId),
+            gameId: STANDARD,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: qiEffectiveKomi(this, komiForSizeBridge(this.boardSize)),
             players: { player1: '', player2: '' },
@@ -581,7 +570,8 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     importRecord(data, requesterWs) {
-        if (!data || (data.gameId && data.gameId !== 'bridge-weiqi' && data.game !== '桥围棋')) {
+        const id = data?.subGameId ?? STANDARD;
+        if (!data || !NAMES.has(id) || (data.gameId && data.gameId !== STANDARD)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要桥围棋棋谱）。' }));
             return;
         }
@@ -589,6 +579,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
             this.boardSize = data.boardSize;
             this.BRIDGE_COUNT = Math.floor(0.083 * this.boardSize * this.boardSize);
         }
+        this.subGameId = id;
         this.resetToEmpty();
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
         this.bridges = [];
@@ -678,14 +669,16 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         return this.moveHistory.length;
     }
 
-    setBoardSize(newSize, requesterWs)
+    setBoardSize(newSize, requesterWs, subGameId = this.subGameId)
     {
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效' }));
             return false;
         }
         if (!qiProtocol.canChangeRoomSettings(this)) return false;
+        const ruleChanged = subGameId !== this.subGameId;
         qiProtocol.prepareRoomSettingsChange(this);
+        this.subGameId = subGameId;
         this.boardSize = newSize;
         this.BRIDGE_COUNT = Math.floor(0.083 * this.boardSize * this.boardSize);
         const { board, bridges } = this.generateBridgesAndBoard();
@@ -703,7 +696,7 @@ class BridgeWeiqiRoom extends QiTwoPlayerRoomBase
         this.passCounter = 0;
         this.gameOver = false;
         this.winner = null;
-        this.broadcast({ type: 'boardSizeChanged', ...this.getInitialState() });
+        this.broadcast({ type: ruleChanged ? 'subGameChanged' : 'boardSizeChanged', ...this.getState() });
         return true;
     }
 

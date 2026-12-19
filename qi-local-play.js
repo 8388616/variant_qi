@@ -104,6 +104,7 @@ class LocalPlay {
         this.dispatching = true;
         for (const slot of ['player1', 'player2']) room.setPlayerSlot(this.seats[slot], slot);
         const logic = room.gameLogic;
+        if (!logic.matchStarted) this.restoreSetup = logic.snapshotLocalSetup?.();
         logic.hostWs = this.seats.player1;
         if (logic.slotJoinedAt) logic.slotJoinedAt = { player1: Date.now(), player2: Date.now() };
         // 保留原有对局设置窗口、让子和特殊开局逻辑，当前页面替双方确认设置。
@@ -146,16 +147,25 @@ class LocalPlay {
 
     disconnect(client) {
         if (this.client === client) {
-            this.lastUser = client.auth?.user || null;
-            this.room.reserveSeat(client);
-            this.client = null;
+            const logic = this.room.gameLogic;
+            if (!logic.matchStarted && !logic.gameOver && logic.tcNego) {
+                // 设置中途断开或离座，不能把两个临时座位当作可续下的对局。
+                // 断开的连接不重新加入观战列表，主动离座由调用方转回观战。
+                this.send({ type: 'localGameEnded' });
+                this.client = null;
+                this.cancelSetup();
+            } else {
+                this.lastUser = client.auth?.user || null;
+                this.room.reserveSeat(client);
+                this.client = null;
+            }
         }
         client._qiLocalPlay = null;
         this.room.syncSoloSeatState();
         this.room.scheduleDestruction();
     }
 
-    stop() {
+    stop(cancelSetup = false) {
         if (!this.active) return;
         this.active = false;
         this.room.localPlay = null;
@@ -169,22 +179,27 @@ class LocalPlay {
             this.client._qiLocalPlay = null;
             this.room.addObserver(this.client);
             this.send({ type: 'localGameEnded' });
-            this.send({ type: 'seatLeft', localPlay: false });
+            const state = cancelSetup ? this.room.gameLogic.getState() : {};
+            this.send({ type: 'seatLeft', ...state, localPlay: false });
         }
         this.queue = [];
+    }
+
+    cancelSetup() {
+        const logic = this.room.gameLogic;
+        logic.tcNego = null;
+        logic.hostWs = null;
+        if (logic.slotJoinedAt) logic.slotJoinedAt = { player1: null, player2: null };
+        this.restoreSetup?.();
+        this.stop(true);
+        this.room.broadcast({ type: 'timeControlReset' });
+        this.room.broadcast({ type: 'gameState', ...logic.getState() }, this.client);
     }
 
     handleMessage(message) {
         const logic = this.room.gameLogic;
         if (message.type === 'timeControlSubmit') message = { ...message, colorChoice: 'player1' };
-        if (message.type === 'leaveSeat' && !logic.matchStarted) {
-            logic.tcNego = null;
-            logic.hostWs = null;
-            this.stop();
-            this.room.broadcast({ type: 'timeControlReset' });
-            this.room.broadcast({ type: 'gameState', ...logic.getState() });
-            return;
-        }
+        if (message.type === 'leaveSeat' && !logic.matchStarted) return this.cancelSetup();
         let slot = this.turnSlot();
         // 原协议的确认包仍由另一位棋手提交，避免把两方确认合并成同一个棋手。
         const requester = {
@@ -338,4 +353,14 @@ function start(room, client) {
     }
 }
 
-module.exports = { install, start, resume };
+// 重新挂载本地双方的虚拟座位，不能调用 start() 再次开局、随机摆盘或重置用时。
+function restore(room, saved) {
+    const session = room.localPlay = new LocalPlay(room, null);
+    session.lastUser = saved.user;
+    for (const [slot, seat] of Object.entries(session.seats)) room.setPlayerSlot(seat, slot);
+    const logic = room.gameLogic;
+    logic.hostWs = session.seats[saved.host] || session.seats.player1;
+    if (!logic.matchStarted) session.restoreSetup = logic.snapshotLocalSetup?.();
+}
+
+module.exports = { install, start, resume, restore };

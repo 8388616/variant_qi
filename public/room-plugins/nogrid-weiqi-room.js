@@ -106,7 +106,7 @@ window.RoomPlugins["nogrid-weiqi"] = {
     let lastMoveMarkers = [];
 
     let showEstimateActive = false;
-    let territoryImageData = null;
+    let territoryCanvas = null;
     let territoryStats = { blackPoints: 0, whitePoints: 0, totalPixels: 0 };
 
     let hoverIx = -1, hoverIy = -1;
@@ -173,7 +173,7 @@ window.RoomPlugins["nogrid-weiqi"] = {
     })();
 
     const canvas = document.getElementById('goBoard');
-    const ctx = canvas.getContext('2d');
+    const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
     const turnDisplay = document.getElementById('turnDisplay');
     const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');
@@ -442,7 +442,12 @@ const scoreTitle = document.getElementById('scoreTitle');
     function recomputeTerritory() {
         if (!showEstimateActive) return;
         const r = computeTerritory();
-        territoryImageData = r.imageData;
+        // 归属判定仍按原来的 600 × 600 采样，只在绘制时跟随棋盘缩放。
+        if (!territoryCanvas) {
+            territoryCanvas = document.createElement('canvas');
+            territoryCanvas.width = territoryCanvas.height = BOARD_SIZE_PX;
+        }
+        territoryCanvas.getContext('2d').putImageData(r.imageData, 0, 0);
         territoryStats = r.stats;
     }
 
@@ -470,8 +475,8 @@ const scoreTitle = document.getElementById('scoreTitle');
         const diameter = getDiameter();
         const radius = getRadius();
 
-        if (showEstimateActive && territoryImageData)
-            ctx.putImageData(territoryImageData, 0, 0);
+        if (showEstimateActive && territoryCanvas)
+            ctx.drawImage(territoryCanvas, 0, 0);
 
         let previewStone = null;
         if ((tryPlayMode || isMyTurn()) && isHoverValid) {
@@ -1043,7 +1048,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
     function clearEstimate() {
         showEstimateActive = false;
-        territoryImageData = null;
+        territoryCanvas = null;
         scoreTitle.innerText = '　';
         scoreBoard.innerText = '　';
         leadInfo.innerText = '　';
@@ -1348,7 +1353,7 @@ syncState,
     document.getElementById('estimateBtn').onclick = () => {
         showEstimateActive = !showEstimateActive;
         if (showEstimateActive) recomputeTerritory();
-        else { territoryImageData = null; scoreTitle.innerText = '　'; scoreBoard.innerText = '　'; leadInfo.innerText = '　'; }
+        else { territoryCanvas = null; scoreTitle.innerText = '　'; scoreBoard.innerText = '　'; leadInfo.innerText = '　'; }
         drawBoard();
         updateEstimate();
     };
@@ -1424,7 +1429,7 @@ syncState,
         waitingScoreConfirm = false;
         if (showEstimateActive) {
             showEstimateActive = false;
-            territoryImageData = null;
+            territoryCanvas = null;
             drawBoard();
         }
     };

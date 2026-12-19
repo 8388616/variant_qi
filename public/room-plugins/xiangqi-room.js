@@ -60,8 +60,9 @@ const canvas = document.getElementById('goBoard');
         const XQ_PAD_BOT = 0.9;
         const xqUnitsW = (R.BOARD_W - 1) + 2 * XQ_PAD_X;
         const xqUnitsH = (R.BOARD_H - 1) + XQ_PAD_TOP + XQ_PAD_BOT;
-        canvas.width = 560;
-        canvas.height = Math.round(560 * xqUnitsH / xqUnitsW);
+        const BOARD_WIDTH = 560;
+        const BOARD_HEIGHT = Math.round(BOARD_WIDTH * xqUnitsH / xqUnitsW);
+        QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard, BOARD_WIDTH, BOARD_HEIGHT);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -169,7 +170,7 @@ const canvas = document.getElementById('goBoard');
         }
 
         function calcGeometry() {
-            const w = canvas.width, h = canvas.height;
+            const w = BOARD_WIDTH, h = BOARD_HEIGHT;
             cellSize = Math.min(w / xqUnitsW, h / xqUnitsH);
             // 按设计边距落位（宽高比匹配时左右即为 padX，不再被正方形画布撑开）
             offsetX = (w - (R.BOARD_W - 1) * cellSize) / 2;
@@ -210,7 +211,7 @@ const canvas = document.getElementById('goBoard');
 
         function drawBoard() {
             calcGeometry();
-            ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+            ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
             ctx2d.lineWidth = 1.8;
             ctx2d.strokeStyle = '#3a281c';
 
@@ -668,8 +669,8 @@ const canvas = document.getElementById('goBoard');
 
         function getRowColFromClient(clientX, clientY) {
             const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
+            const scaleX = BOARD_WIDTH / rect.width;
+            const scaleY = BOARD_HEIGHT / rect.height;
             const canvasX = (clientX - rect.left) * scaleX;
             const canvasY = (clientY - rect.top) * scaleY;
             let best = null, bestD = Infinity;

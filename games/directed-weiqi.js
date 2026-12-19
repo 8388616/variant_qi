@@ -219,6 +219,7 @@ function createTopology(size, directedEdges, scoringOps, brokenEdges = []) {
     return {
         edges,
         cutEdges,
+        graph: { size, adjacent, outgoing, removeWithoutLiberties },
         tryPlaceStone,
         countLiberties: (board, r, c) => liberties(board.flat(), point(r, c)).size,
         removeDeadAndDying,
@@ -886,8 +887,12 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
             requesterWs.send(JSON.stringify({ type: 'error', message: error.message }));
             return;
         }
-        this.boardSize = newSize;
         this.subGameId = subGameId;
+        this.replayRecord(data, requesterWs, newSize, topology);
+    }
+
+    replayRecord(data, requesterWs, newSize, topology) {
+        this.boardSize = newSize;
         this.resetToEmpty(topology);
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
@@ -1005,6 +1010,8 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
 
 module.exports = {
     DirectedWeiqiRoom,
+    createTopology,
+    randomTopology,
     randomFullyDirectedTopology,
     initRoom(room, boardSize) {
         room.gameLogic = new DirectedWeiqiRoom(room, isBoardSize(boardSize) ? boardSize : 19);

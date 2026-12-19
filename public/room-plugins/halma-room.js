@@ -287,16 +287,7 @@ return {
         const ctx2d = canvas.getContext('2d');
         const PAD = 0.6;
         const LOGICAL_SIZE = 560;
-        function applyHiDpiCanvas(redraw) {
-            if (typeof QiWeiqiSquarePageRuntime === 'undefined' || !QiWeiqiSquarePageRuntime.setupHiDpiCanvas) return;
-            QiWeiqiSquarePageRuntime.setupHiDpiCanvas(canvas, LOGICAL_SIZE);
-            if (redraw) drawBoard();
-        }
-        applyHiDpiCanvas(false);
-        if (typeof window !== 'undefined' && window.requestAnimationFrame) {
-            window.requestAnimationFrame(() => applyHiDpiCanvas(true));
-        }
-        window.addEventListener('resize', () => applyHiDpiCanvas(true));
+        QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard, LOGICAL_SIZE);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -306,7 +297,7 @@ return {
 
         const START_SIZE = R.DEFAULT_N;
         const ps = {
-            board: R.createInitialBoard(START_SIZE),
+            board: ctx.createFog ? R.emptyBoard(START_SIZE) : R.createInitialBoard(START_SIZE),
             boardSize: START_SIZE,
             initialBoard: null,
             sideToMove: 'white',
@@ -347,6 +338,7 @@ return {
             pendingMoveMsg: null
         };
 
+        const fog = ctx.createFog?.(ps, R, canvas, drawBoard, LOGICAL_SIZE);
         let cellSize = 0, offsetX = 0, offsetY = 0;
 
         function sideOfSlot(slot) { return R.sideFromSlot(slot); }
@@ -421,10 +413,12 @@ return {
             if (ps.selectedRow < 0) return;
             const n = boardSize();
             const side = ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove;
-            const moves = R.movesFrom(ps.board, n, side, ps.selectedRow, ps.selectedCol);
+            const moves = fog?.active() ? fog.targets(ps.selectedRow, ps.selectedCol)
+                : R.movesFrom(ps.board, n, side, ps.selectedRow, ps.selectedCol);
             ps.candidateMoves = moves;
             const seenTo = {}, seenSwap = {};
             for (const m of moves) {
+                if (m.hidden) continue;
                 const k = m.to.row + ',' + m.to.col;
                 if (m.swap) {
                     if (seenSwap[k]) continue;
@@ -446,39 +440,17 @@ return {
             ps.candidateMoves = [];
         }
 
-        /** 棋子贴图缓存：阴影 + 径向渐变很贵，逐子重画时 19 路明显卡顿 */
-        const pieceSprites = {};
         let boardLayer = null;
 
         function canvasScale() {
             return (canvas.width / LOGICAL_SIZE) || 1;
         }
 
-        function pieceSprite(piece) {
-            const isWhite = R.pieceSide(piece, boardSize()) === 'white';
-            const scale = canvasScale();
-            const key = (isWhite ? 'w' : 'b') + '|' + cellSize.toFixed(2) + '|' + scale.toFixed(3);
-            const hit = pieceSprites[key];
-            if (hit) return hit;
-            const radius = cellSize * 0.42;
-            const pad = radius * 0.9;
-            const size = radius * 2 + pad * 2;
-            const cv = document.createElement('canvas');
-            cv.width = Math.max(1, Math.ceil(size * scale));
-            cv.height = Math.max(1, Math.ceil(size * scale));
-            const g = cv.getContext('2d');
-            g.scale(scale, scale);
-            const cx = radius + pad;
-            const cy = radius + pad;
-            QiSquareWeiqiCanvas.draw.stone(g, cx, cy, radius, isWhite ? 2 : 1);
-            const sprite = { canvas: cv, size, half: radius + pad };
-            pieceSprites[key] = sprite;
-            return sprite;
-        }
+        const drawCachedPiece = QiSquareWeiqiCanvas.createCachedPieceDrawer(ctx2d, LOGICAL_SIZE);
 
         function drawPiece(x, y, piece) {
-            const s = pieceSprite(piece);
-            ctx2d.drawImage(s.canvas, x - s.half, y - s.half, s.size, s.size);
+            const isWhite = R.pieceSide(piece, boardSize()) === 'white';
+            drawCachedPiece(x, y, cellSize * 0.42, isWhite ? 2 : 1);
         }
 
         /** 棋盘底图（纯色底 + 格线 + 双方初始区深色 + 坐标，同结子棋的画法）缓存 */
@@ -501,6 +473,14 @@ return {
                     g.fillRect(offsetX + d.col * cellSize, offsetY + d.row * cellSize, cellSize, cellSize);
                 }
             }
+            drawGrid(g);
+            drawCoordinatesOn(g);
+            boardLayer = { key, canvas: cv };
+            return cv;
+        }
+
+        function drawGrid(g) {
+            const n = boardSize();
             // 格线（同结子棋：纯色格子 + 格线）
             g.strokeStyle = '#3a281c';
             g.lineWidth = 1.5;
@@ -518,9 +498,6 @@ return {
             }
             g.lineWidth = 2;
             g.strokeRect(offsetX, offsetY, n * cellSize, n * cellSize);
-            drawCoordinatesOn(g);
-            boardLayer = { key, canvas: cv };
-            return cv;
         }
 
         function drawBoard() {
@@ -529,6 +506,7 @@ return {
             ctx2d.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
             ctx2d.drawImage(boardLayerCanvas(), 0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
 
+            fog?.paint(offsetX, offsetY, cellSize, boardFlipped(), drawGrid);
             // 上一手：起点 + 整条跳跃路线淡黄（交换时落点也标出来）
             const lm = ps.lastMove;
             if (lm && lm.fromRow != null) {
@@ -610,6 +588,10 @@ return {
                 turnDisplay.innerText = QiWeiqiSquarePageRuntime.waitingSeatTurnText(ps.slots, ps.mySlot);
                 return;
             }
+            if (fog?.jumping()) {
+                turnDisplay.innerText = '可继续跳，点击当前棋子结束连跳';
+                return;
+            }
             const side = ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove;
             if (!ps.tryPlayMode && !ps.replayMode) {
                 const moverLabel = side === 'white' ? '⚫' : '⚪';
@@ -653,7 +635,8 @@ return {
             if (!Number.isInteger(n) || n === ps.boardSize) return;
             ps.boardSize = n;
             ps.initialBoard = null;
-            ps.board = R.createInitialBoard(n);
+            ps.board = fog ? R.emptyBoard(n) : R.createInitialBoard(n);
+            if (fog) ps.fogMask = null;
             clearSelection();
             rebuildLiveSnapshots();
             syncSizeSelect();
@@ -688,11 +671,18 @@ return {
             if (state.moveHistory) ps.moveHistory = state.moveHistory.map(normalizeMoveEntry);
             else if (state.moveCoords) ps.moveHistory = state.moveCoords.map(normalizeMoveEntry);
             if (state.recordResultText) ps.recordResultText = state.recordResultText;
-            rebuildLiveSnapshots();
+            if (!fog?.sync(state)) rebuildLiveSnapshots();
+            if (fog && !ps.liveFollowLatest && !ps.replayMode && !ps.tryPlayMode && ps.liveSnapshots[ps.liveViewStep]) {
+                applySnapshot(ps.liveSnapshots[ps.liveViewStep]);
+                updateIsMyTurn();
+                updateReplayUI();
+                return;
+            }
             if (!ps.replayMode && !ps.tryPlayMode && ps.liveFollowLatest) {
                 ps.liveViewStep = Math.max(0, ps.liveSnapshots.length - 1);
             }
             clearSelection();
+            fog?.restoreChain(refreshLegalTargets);
             updateIsMyTurn();
             updateTurn();
             drawBoard();
@@ -718,6 +708,7 @@ return {
                 if (el) el.style.display = showMatch ? '' : 'none';
             });
             const passBtn = document.getElementById('passBtn');
+            if (fog && passBtn) passBtn.textContent = fog.jumping() ? '结束连跳' : '虚着';
             if (passBtn) passBtn.style.display = (showMatch && ps.isMyTurn && !ps.gameOver) ? '' : 'none';
             const tryPlayBtn = document.getElementById('tryPlayBtn');
             if (tryPlayBtn) {
@@ -776,7 +767,10 @@ return {
                     snaps.push(snapshotFrom(b, side, null));
                     continue;
                 }
-                const mv = R.findMoveTo(R.legalMoves(b, n, side), m.fromRow, m.fromCol, m.toRow, m.toCol);
+                const mv = fog && m.path.length ? {
+                    from: { row: m.fromRow, col: m.fromCol }, to: m.path[m.path.length - 1],
+                    path: m.path, swap: m.swap, jump: Math.max(Math.abs(m.fromRow - m.path[0].row), Math.abs(m.fromCol - m.path[0].col)) === 2
+                } : R.findMoveTo(R.legalMoves(b, n, side), m.fromRow, m.fromCol, m.toRow, m.toCol);
                 if (!mv) break;
                 b = R.applyMoveOnBoard(b, n, mv);
                 side = R.oppositeSide(side);
@@ -795,9 +789,10 @@ return {
 
         function applySnapshot(s) {
             ps.board = R.copyBoard(s.board);
+            if (fog) ps.fogMask = s.fogMask || null;
             ps.sideToMove = s.sideToMove;
             ps.currentPlayer = s.sideToMove === 'white' ? 1 : 2;
-            if (!s.lastFrom && !s.lastTo) {
+            if (!s.lastMove && !s.lastFrom && !s.lastTo) {
                 ps.lastMove = null;
             } else if (s.lastMove) {
                 ps.lastMove = normalizeMoveEntry(s.lastMove);
@@ -809,14 +804,16 @@ return {
                 });
             }
             clearSelection();
+            fog?.restoreChain(refreshLegalTargets);
             updateTurn();
             drawBoard();
         }
 
         function setLiveViewStep(step) {
-            if (!ps.liveSnapshots.length) return;
+            if (!ps.liveSnapshots.length || fog?.jumping()) return;
             const max = ps.liveSnapshots.length - 1;
             step = Math.max(0, Math.min(max, step));
+            if (!ps.liveSnapshots[step]) return;
             ps.liveViewStep = step;
             ps.liveFollowLatest = step >= max;
             if (!ps.replayMode && !ps.tryPlayMode) applySnapshot(ps.liveSnapshots[step]);
@@ -895,7 +892,7 @@ return {
 
         function enterTryPlay() {
             if (!ps.replayMode) {
-                rebuildLiveSnapshots();
+                if (!fog?.active()) rebuildLiveSnapshots();
                 ps.tryPlayBaseStep = ps.liveViewStep;
                 const base = ps.liveSnapshots[ps.liveViewStep];
                 ps.tryPlaySnapshots = [snapshotFrom(base.board, base.sideToMove, base.lastMove)];
@@ -1003,6 +1000,21 @@ return {
                     drawBoard();
                 }
                 return;
+            }
+
+            if (fog?.active()) {
+                if (row === ps.selectedRow && col === ps.selectedCol && fog.jumping()) {
+                    if (ps.ws?.readyState === 1) ps.ws.send(JSON.stringify({ type: 'pass' }));
+                    return;
+                }
+                const candidate = ps.candidateMoves.find(m => m.to.row === row && m.to.col === col);
+                if (candidate) {
+                    playMove(candidate);
+                    clearSelection();
+                    drawBoard();
+                    return;
+                }
+                if (fog.jumping()) return;
             }
 
             if (row === ps.selectedRow && col === ps.selectedCol) {
@@ -1140,7 +1152,7 @@ return {
                     updateTurn();
                     updateReplayUI();
                 }
-                if (msg.type === 'gameRecord') downloadRecord(msg.data);
+                if (!fog && msg.type === 'gameRecord') downloadRecord(msg.data);
             };
             ws.onclose = () => {
                 if (typeof window !== 'undefined' && window.__qiRoomLeaving) return;
@@ -1152,10 +1164,7 @@ return {
             };
         }
 
-        window.addEventListener('qiStoneAppearanceChanged', () => {
-            for (const key of Object.keys(pieceSprites)) delete pieceSprites[key];
-            drawBoard();
-        });
+        window.addEventListener('qiStoneAppearanceChanged', drawBoard);
         connectWebSocket();
 
         canvas.addEventListener('click', (e) => handleBoardClick(e.clientX, e.clientY));

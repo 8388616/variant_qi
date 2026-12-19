@@ -3,8 +3,11 @@ window.RoomPlugins['point-integration-weiqi'] = {
     shell: {
         "title": "点数积分围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />"
-		+ "每手棋落子后进行数点，双方各自累计点数；下满「路数²内最大的偶数」手时终局，按累计点数判定胜负。<br /><br />"
-		+ "两虚提前终局时，剩馀的手数按照最终局面累计点数。<br /><br />",
+            + "每手棋落子后进行数点，双方各自累计点数；下满「路数²内最大的偶数」手时终局，按累计点数判定胜负。<br /><br />"
+            + "两虚提前终局时，剩馀的手数按照最终局面累计点数。<br /><br />",
+        "noCaptureRulesHtml": "双方可以任意落子，无提子规则。<br /><br />"
+            + "每手棋落子后进行数点，双方各自累计点数；下满「路数²内最大的偶数」手时终局，按累计点数判定胜负。<br /><br />"
+            + "两虚提前终局时，剩馀的手数按照最终局面累计点数。<br /><br />",
         "defaultKomiText": "黑贴白1.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
@@ -47,11 +50,14 @@ window.RoomPlugins['point-integration-weiqi'] = {
 
         (function () {
 // ======================== 配置 ========================
+        const NO_CAPTURE_ID = 'no-capture-point-integration-weiqi';
+        const SUB_GAME_NAMES = new Map([[gameType, '点数积分围棋'], [NO_CAPTURE_ID, '无提子点数积分围棋']]);
         const initialBoardSize = config.defaultBoardSize ?? 19;
         const initialKomi = 1.5;
         const initialMoveCap = 2 * Math.floor(initialBoardSize ** 2 / 2);
         const initialPoints = initialKomi * initialMoveCap;
         const ps = {
+            subGameId: gameType,
             BOARD_SIZE: initialBoardSize,
             KOMI: initialKomi,
             /** 首次同步后以服务器下发的累计点数为准。 */
@@ -245,6 +251,14 @@ const BOARD_MARK_CHAR_LIST = (() => {
             minLib,
             maxWeakLiberties: 2,
             ...scoringHooks,
+            tryPlaceStone(board, row, col, color) {
+                const runtime = QiWeiqiSquarePageRuntime;
+                const copy = QiSquareWeiqiCanvas.deepCopyBoard;
+                // 复用五子棋的纯落子函数，只检查边界和空点，不做胜负判定。
+                if (ps.subGameId === NO_CAPTURE_ID)
+                    return runtime.tryPlaceStoneWuziqi(board, row, col, color, ps.BOARD_SIZE, copy);
+                return runtime.tryPlaceStoneNLiberty(board, row, col, color, ps.BOARD_SIZE, copy, minLib);
+            },
             estimateKomi: 0, // 形势判断只显示当前局面点数，贴点已经计入累计积分。
             assignTerritoryWithRange: (liveBoard) => assignTerritoryNearestUnlimited(liveBoard, ps.BOARD_SIZE),
             gameType,
@@ -260,7 +274,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             updateTurn,
             showEstimate,
             clearEstimate,
-            downloadRecord,
             showScoreConfirm,
             hideScoreConfirm,
             enterReplayMode,
@@ -333,7 +346,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord,
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, SUB_GAME_NAMES.get(ps.subGameId)),
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -370,6 +383,20 @@ const BOARD_MARK_CHAR_LIST = (() => {
             drawBoardCore();
         }
 
+        const subGameSelect = document.getElementById('subGameSelect');
+        let legacyRoom = false;
+        function syncSubGameControls() {
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher?.syncSettingsSelect(subGameSelect);
+            }
+            const title = document.getElementById('rulesTitle');
+            const body = document.getElementById('rulesBody');
+            if (title) title.textContent = SUB_GAME_NAMES.get(ps.subGameId);
+            const shell = window.RoomPlugins[gameType].shell;
+            if (body) body.innerHTML = ps.subGameId === NO_CAPTURE_ID ? shell.noCaptureRulesHtml : shell.rulesHtml;
+        }
+
         function handleMessage(msg) {
             // 累计点数随状态下发（服务端 pointTotals）。两种载荷都要认：
             //   ① 平铺：每一手的广播（move/pass/endAgreed…）；
@@ -377,6 +404,20 @@ const BOARD_MARK_CHAR_LIST = (() => {
             //      公共 syncState 只认已知字段，不会把 pointTotals 带进 ps。
             // 先收下来，公共层随后的重绘就会把点数写进 scoreBoard（见 updatePointBoard）。
             const st = (msg && msg.state && typeof msg.state === 'object') ? msg.state : msg;
+            // 已创建的房间可能仍运行更新前的规则，刷新页面不会替换服务端实例。
+            if (msg?.type === 'joined') legacyRoom = st?.subGameId == null;
+            if (SUB_GAME_NAMES.has(st?.subGameId) && st.subGameId !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                page.clearEditModeUi();
+                ps.liveOpeningBoard = null;
+                ps.liveReplayBoards = [];
+                ps.userBoardMarks = Object.create(null);
+                ps.userStoneMarks = Object.create(null);
+                clearMobileMovePreview();
+                ps.subGameId = st.subGameId;
+                syncSubGameControls();
+            }
             if (st && st.pointTotals) ps.pointTotals = st.pointTotals;
             const mkBefore = lastMoveMarkerKey();
             weiqiHandleMessageInner(msg);
@@ -768,6 +809,25 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 ps.waitingScoreConfirm = false;
             };
         }
+        if (subGameSelect) {
+            subGameSelect.replaceChildren(...Array.from(SUB_GAME_NAMES, ([id, name]) => new Option(name, id)));
+            subGameSelect.style.display = 'inline-block';
+            subGameSelect.addEventListener('change', () => {
+                const next = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (next === ps.subGameId || !SUB_GAME_NAMES.has(next)) return;
+                if (legacyRoom) {
+                    window.qiAlert('当前房间仍使用旧版规则，请从大厅新建点数积分围棋房间后再切换。');
+                    return;
+                }
+                if (ps.ws?.readyState !== 1) {
+                    window.qiAlert('连接已断开，请在重新连接后再切换。');
+                    return;
+                }
+                ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: next }));
+            });
+        }
+        syncSubGameControls();
         connectWebSocket(handleMessage);
         })();
     }

@@ -9,7 +9,7 @@ window.RoomPlugins["magnetism-wuziqi"] = {
             + "双方同时形成五连时，落子方判负。<br /><br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "磁性五子棋",

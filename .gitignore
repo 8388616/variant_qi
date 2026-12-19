@@ -2,6 +2,7 @@
 吃子围棋/
 node_modules/
 data/pending-matches.json*
+data/room-snapshots.json*
 katagos/
 output/
 tests/

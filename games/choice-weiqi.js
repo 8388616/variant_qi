@@ -822,14 +822,14 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
         this._warmAiCandidates(requester);
     }
 
-    _warmAiCandidates(requester) {
+    _warmAiCandidates(requester, preserveCandidates = false) {
         if (!this.aiCandidatesEnabled || this.boardSize > AI_MAX_BOARD_SIZE || this._aiSession) return;
         const gen = this._aiGen;
         if (this._aiAcquiring) {
             if (this._aiAcquiring.gen !== gen) {
                 // 路数切回时先等旧请求归还，避免旧的预热占住引擎池名额。
                 this._aiAcquiring.promise.then(() => {
-                    if (gen === this._aiGen) this._warmAiCandidates(requester);
+                    if (gen === this._aiGen) this._warmAiCandidates(requester, preserveCandidates);
                 });
             }
             return;
@@ -839,6 +839,8 @@ class ChoiceWeiqiRoom extends QiTwoPlayerRoomBase {
             this._aiSession = session;
             this._engineDirty = true;
             this._engineSyncedMoves = 0;
+            // 重启后沿用已发给玩家的候选点，引擎从下一手开始生成。
+            if (preserveCandidates && this.candidates.length) return;
             // 开局若早于预热完成，先提供随机候选，再按当前盘面生成 AI 候选。
             if (this.matchStarted && !this.gameOver) {
                 this.generateCandidates().then(() => {

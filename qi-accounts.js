@@ -59,7 +59,7 @@ async function session(req) {
 }
 async function sessionByHash(hash) {
   const result = await pool.query(
-    "SELECT s.token_hash,s.expires_at,u.id,u.username FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id NOT IN (9001,9002,9003,9004)",
+    "SELECT s.token_hash,s.expires_at,u.id,u.username FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id NOT IN (9000,9001,9002,9003)",
     [hash],
   );
   const row = result.rows[0];
@@ -368,7 +368,7 @@ function mount(app) {
           user = result.rows[0];
         } else {
           const result = await pool.query(
-            "SELECT id,username,password_hash FROM users WHERE username=$1 AND id NOT IN (9001,9002,9003,9004)",
+            "SELECT id,username,password_hash FROM users WHERE username=$1 AND id NOT IN (9000,9001,9002,9003)",
             [username],
           );
           const row = result.rows[0];

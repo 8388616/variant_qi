@@ -241,7 +241,7 @@ class SyncWuziqiRoom extends QiTwoPlayerRoomBase {
         const reject = message => requesterWs.send(JSON.stringify({ type: 'error', message }));
         if (data?.gameId !== GAME_ID) return reject('棋谱格式不匹配（需要同步五子棋棋谱）。');
         const size = data.boardSize ?? DEFAULT_SIZE;
-        if (!Number.isInteger(size) || size < 7 || size > 15) return reject('棋谱中棋盘大小无效。');
+        if (!Number.isInteger(size) || size < 7 || size > 21) return reject('棋谱中棋盘大小无效。');
         const opening = Array.from({ length: size }, () => Array(size).fill(0));
         applyInitialPositionCompact(opening, size, data.initialPosition);
         if (opening.some(row => row.some(value => !this.editBoardAllowedValues.includes(value)))) {
@@ -288,7 +288,7 @@ class SyncWuziqiRoom extends QiTwoPlayerRoomBase {
     }
 
     setBoardSize(newSize, requesterWs) {
-        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 15) {
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效。' }));
             return false;
         }

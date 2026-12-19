@@ -5,7 +5,7 @@ window.RoomPlugins["wuziqi"] = {
         "rulesHtml": "基本规则同五子棋。<br /><br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "五子棋",

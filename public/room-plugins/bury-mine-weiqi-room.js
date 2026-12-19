@@ -71,6 +71,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
             C.initBoardMarkSelectDom(boardMarkSelect, BOARD_MARK_CHAR_LIST, '🚩');
             C.initBoardMarkFoldDom(document.getElementById('boardMarkPanel'), document.getElementById('boardMarkFoldBtn'), document.getElementById('boardMarkExpandBtn'));
             const replayMinesRow = document.getElementById('replayMinesRow');
+            const endReqBtn = document.getElementById('endReqBtn');
             const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
             const domPage = { turnDisplay, scoreTitle, scoreBoard, leadInfo, scoreConfirmPanel, scoreConfirmText, komiInfo, canvas, ctx, boardMarkSelect, colorStatus };
 
@@ -254,6 +255,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
             function applyMineState(state) {
                 if (!state) return;
                 if (state.phase) ps.phase = state.phase;
+                if (endReqBtn) endReqBtn.disabled = ps.phase === 'burying';
                 if (state.buryDone) ps.buryDone = { player1: !!state.buryDone.player1, player2: !!state.buryDone.player2 };
                 if (state.mineQuota) ps.mineQuota = { player1: state.mineQuota.player1 | 0, player2: state.mineQuota.player2 | 0 };
                 if (state.myMines) ps.myMines = state.myMines.slice();
@@ -391,6 +393,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
             });
 
             function resetScoreBoardLayout() {
+                document.getElementById('buryMineFinishBtn')?.remove();
                 if (!scoreBoard) return;
                 scoreBoard.style.display = '';
                 scoreBoard.style.justifyContent = '';
@@ -399,6 +402,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
             }
 
             function refreshBuryUi() {
+                document.getElementById('buryMineFinishBtn')?.remove();
                 if (!turnDisplay || !scoreBoard) return;
                 if (ps.replayMode || ps.tryPlayMode || ps.waitingScoreConfirm || ps.showEstimateActive) return;
                 if (ps.phase !== 'burying' || ps.gameOver) {
@@ -409,9 +413,6 @@ window.RoomPlugins['bury-mine-weiqi'] = {
                 if (ps.mySlot && !ps.myBuryDone) {
                     turnDisplay.innerText = `埋雷中(${count}/${quota})`;
                     resetScoreBoardLayout();
-                    scoreBoard.style.display = 'flex';
-                    scoreBoard.style.justifyContent = 'center';
-                    scoreBoard.style.alignItems = 'center';
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'ctrl-btn';
@@ -423,7 +424,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
                         if (!canIBury()) return;
                         ps.ws.send(JSON.stringify({ type: 'buryFinish' }));
                     });
-                    scoreBoard.appendChild(btn);
+                    document.getElementById('gameActionTools').appendChild(btn);
                     if (scoreTitle) scoreTitle.innerText = '　';
                     if (leadInfo) leadInfo.innerText = '　';
                 } else if (ps.mySlot && ps.myBuryDone) {
@@ -483,7 +484,7 @@ window.RoomPlugins['bury-mine-weiqi'] = {
                 onNewGameStarted: () => {
                     clearEditModeUi();
                     ps.gameStarted = false;
-                    ps.phase = 'waiting';
+                    applyMineState({ phase: 'waiting' });
                     ps.myMines = [];
                     ps.myLockedMines = [];
                     ps.minesRevealedPublicly = false;

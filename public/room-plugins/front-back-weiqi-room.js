@@ -106,8 +106,8 @@ let boardA = initBoard(BOARD_SIZE);
 
         const canvasA = document.getElementById('boardA');
         const canvasB = document.getElementById('boardB');
-        const ctxA = canvasA.getContext('2d');
-        const ctxB = canvasB.getContext('2d');
+        const ctxA = C().bindHiDpiCanvas(canvasA, drawAllBoards, CANVAS_PX);
+        const ctxB = C().bindHiDpiCanvas(canvasB, drawAllBoards, CANVAS_PX);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');

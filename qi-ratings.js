@@ -73,7 +73,7 @@ function gameRatingForRoom(userId, subGameId, room) {
 }
 const COMPUTER_NAMES = Object.freeze({ entry: '电脑(入门)', novice: '电脑(新手)', basic: '电脑(初级)', intermediate: '电脑(中级)' });
 const COMPUTER_INITIAL = Object.freeze({ entry: 800, novice: 1000, basic: 1200, intermediate: 1500 });
-const COMPUTER_IDS = Object.freeze({ entry: 9004, novice: 9001, basic: 9002, intermediate: 9003 });
+const COMPUTER_IDS = Object.freeze({ entry: 9000, novice: 9001, basic: 9002, intermediate: 9003 });
 const MATCH_COLUMNS = new Set([
     'id', 'room_id', 'game_type', 'sub_game_id', 'player1_id', 'player2_id',
     'player1_username', 'player2_username', 'player1_role', 'player2_role',
@@ -149,7 +149,10 @@ async function writeMatch(database, record) {
         const keys = Object.keys(record).filter(key => MATCH_COLUMNS.has(key));
         const update = keys.filter(key => key !== 'id').map(key => `${key}=EXCLUDED.${key}`).join(',');
         await client.query(`INSERT INTO match_records(${keys.join(',')}) VALUES(${keys.map((_, i) => '$' + (i + 1)).join(',')})
-            ON CONFLICT(id) DO UPDATE SET ${update} WHERE match_records.status='in_progress'`, keys.map(key => record[key]));
+            ON CONFLICT(id) DO UPDATE SET ${update}
+            WHERE match_records.status='in_progress'
+               OR (match_records.status='abandoned' AND EXCLUDED.status='finished'
+                   AND match_records.rating_settled_at IS NULL)`, keys.map(key => record[key]));
         const result = await client.query('SELECT * FROM match_records WHERE id=$1 FOR UPDATE', [record.id]);
         const ratingUpdate = await settleRatings(client, result.rows[0]);
         await client.query('COMMIT');

@@ -65,6 +65,7 @@ function syncTurnAfterComputerAction(self) {
     self.currentPlayer = 3 - self.currentPlayer;
 }
 
+function isSonarWeiqi(self) { return engineGameId(self) === 'sonar-weiqi'; }
 function isSyncWeiqi(self) { return engineGameId(self) === 'sync-weiqi'; }
 function isPointIntegration(self) { return engineGameId(self) === 'point-integration-weiqi'; }
 
@@ -186,6 +187,7 @@ function buildKatagoBoardOpts(self) {
 }
 
 function buildKatagoSetupOpts(self, board) {
+    if (isSonarWeiqi(self)) return { boardSize: self.boardSize, komi: engineKomi(self) };
     const opts = {
         ...buildKatagoBoardOpts(self),
         komi: engineKomi(self),
@@ -838,7 +840,7 @@ async function requestRatedEnd(self, ws) {
     const token = {};
     self._qiKatagoEndCheck = token;
     const boardKey = boardToString(self, self.board);
-    const toMove = () => isSyncWeiqi(self) ? self.computerSlot : seatToMove(self);
+    const toMove = () => isSyncWeiqi(self) || isSonarWeiqi(self) ? self.computerSlot : seatToMove(self);
     const moveCount = () => isSyncWeiqi(self) ? self.moveCoords.length : (self.moveHistory || []).length;
     const moves = moveCount();
     const turn = toMove();
@@ -855,7 +857,8 @@ async function requestRatedEnd(self, ws) {
         if (isSyncWeiqi(self))
             await syncCompletedRounds(self, session, () => isCurrent() && positionUnchanged());
         const accepted = await session.canEndGame(colorOfSlot(turn), {
-            isCurrent, canSearch: positionUnchanged, symmetryAxis: self.getKatagoSymmetryAxis?.()
+            isCurrent, canSearch: positionUnchanged, symmetryAxis: self.getKatagoSymmetryAxis?.(),
+            sonarFrames: self.katagoSonarFrames?.()
         });
         if (!isCurrent()) return;
         if (!positionUnchanged()) {
@@ -1007,6 +1010,7 @@ function flattenWeightsForEngine(self, weights, width, height) {
  * @param {string} trigger 触发点说明（写进日志，便于定位是哪条路径之后不同步的）
  */
 async function verifyEngineState(self, session, gen, trigger) {
+    if (isSonarWeiqi(self)) return; // 视野与真实盘面本来就不同，禁止按完整盘面纠偏。
     if (!session || session.dead || typeof session.probeBoard !== 'function') return;
     if (gen !== self._qiKatagoGen || session !== self._qiKatago) return;
     const symmetry = typeof self.getKatagoSymmetryAxis === 'function';
@@ -1237,14 +1241,31 @@ function maybeScheduleKatago(self) {
         touchKatagoActivity(self);
 		
         const session = self._qiKatago;
-        session.genMove(colorOfSlot(self.computerSlot), {
-            symmetryAxis: self.getKatagoSymmetryAxis?.(),
-            isCurrent: () => gen === self._qiKatagoGen && self._qiKatago === session
-                && !!humanWs(self) && humanWs(self).readyState === 1
-        }).then((mv) => {
+        const isCurrent = () => gen === self._qiKatagoGen && self._qiKatago === session
+            && !!humanWs(self) && humanWs(self).readyState === 1;
+        const chooseMove = async (denied = '') => session.genMove(colorOfSlot(self.computerSlot), {
+            symmetryAxis: self.getKatagoSymmetryAxis?.(), isCurrent,
+            sonarFrames: isSonarWeiqi(self) ? self.katagoSonarFrames() + denied : undefined
+        });
+        chooseMove().then(async (mv) => {
             if (gen !== self._qiKatagoGen || self.gameOver || !self.computerSlot) return;
             if (!humanWs(self) || humanWs(self).readyState !== 1) {
                 stopKatago(self); // genmove 已改变引擎盘面，续坐时重新同步服务端盘面。
+                return;
+            }
+            if (isSonarWeiqi(self)) {
+                // 命中隐身子已经完成一手。只有被裁判否决的尝试才报 d<索引> 重新选点。
+                const denied = new Set();
+                while (mv && !mv.pass && Number.isInteger(mv.row) && Number.isInteger(mv.col)) {
+                    if (applyComputerMove(self, mv.row, mv.col)) return;
+                    const index = mv.row * self.boardSize + mv.col;
+                    if (denied.has(index) || denied.size >= 8) break;
+                    denied.add(index);
+                    mv = await chooseMove(' d' + [...denied].join(' d'));
+                    if (!isCurrent() || self.gameOver || seatToMove(self) !== self.computerSlot) return;
+                }
+                if (!mv?.pass) logComputerPassFallback(self, '声呐选点无效', mv);
+                applyComputerPass(self);
                 return;
             }
             if (mv && mv.pass) {
@@ -1393,10 +1414,10 @@ async function ensureKatagoEngine(self, opts) {
         const trackMoveCount = primeBeforeCheck || isSyncWeiqi(self) || engineDirId(self) === 'directed-weiqi';
         // 唤醒期间人类可能虚着，棋子位置不变，但轮次和着法历史仍须同步。
         for (let attempt = 0; attempt < 4; attempt++) {
-            const snap = typeof self.copyBoard === 'function'
+            const snap = isSonarWeiqi(self) ? null : typeof self.copyBoard === 'function'
                 ? self.copyBoard(self.board)
                 : self.board.map((row) => row.slice());
-            const snapKey = boardToString(self, snap);
+            const snapKey = snap && boardToString(self, snap);
             let syncOpts;
             try {
                 syncOpts = buildKatagoSetupOpts(self, snap);
@@ -1410,6 +1431,7 @@ async function ensureKatagoEngine(self, opts) {
                 releaseSessionToPool(session);
                 return null;
             }
+            if (!snap) break; // 声呐围棋在每次搜索前才读取最新视野。
             if (boardToString(self, self.board) === snapKey
                 && (!trackMoveCount || syncOpts.moveCount === self.moveCoords.length)
                 && (!symmetry || syncOpts.symmetryAxis === self.getKatagoSymmetryAxis())) break;
@@ -1459,7 +1481,7 @@ function startKatagoEngineInBackground(self, ws, opts) {
     const generation = self._qiKatagoGen;
     pending.then(session => {
         if (session && self._qiKatago === session) maybeScheduleKatago(self);
-        else if (isSyncWeiqi(self) && generation !== self._qiKatagoGen) maybeScheduleKatago(self);
+        else if ((isSyncWeiqi(self) || isSonarWeiqi(self)) && generation !== self._qiKatagoGen) maybeScheduleKatago(self);
     }).catch((err) => {
         if (generation !== self._qiKatagoGen || !humanWs(self) || humanWs(self).readyState !== 1) return;
         console.error('启动 KataGo 失败', err);
@@ -1800,6 +1822,15 @@ function install(self, gameId) {
                 return;
             }
 
+            if (isSonarWeiqi(this) && (msg.type === 'move' || msg.type === 'pass')) {
+                if (!slot || slot === this.computerSlot || !this._timeAllowsPlay(slot)) return;
+                // 不把人类着法直接发给引擎。搜索时按电脑座位生成观察历史。
+                if (msg.type === 'pass') this._resolvePass(slot, () => startScoreVsComputer(this));
+                else origHM(ws, msg);
+                if (!this.pendingScore) maybeScheduleKatago(this);
+                return;
+            }
+
             if (isSyncWeiqi(this) && (msg.type === 'move' || msg.type === 'pass')) {
                 if (!slot || slot === this.computerSlot) return;
                 if (origHM) origHM(ws, msg);
@@ -1915,7 +1946,7 @@ function install(self, gameId) {
                 if (typeof this.performUndo === 'function') this.performUndo(steps, ws);
                 if ((this.moveHistory || []).length >= beforeUndo) return;
                 if (rated) this._qiRatedUndoCount = (this._qiRatedUndoCount || 0) + 1;
-                if (typeof this.getKatagoSymmetryAxis === 'function' || isPointIntegration(this)) {
+                if (typeof this.getKatagoSymmetryAxis === 'function' || isPointIntegration(this) || isSonarWeiqi(this)) {
                     const waking = this._qiKatagoWakePromise;
                     stopKatago(this);
                     const gen = this._qiKatagoGen;

@@ -2,6 +2,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 /* 棋子标记基于当前视角的可见盘面。 */
 window.RoomPlugins["fog-weiqi"] = {
     shell: {
+        scripts: ["/qi/assets/board/fog.js"],
         "title": "迷雾围棋",
         "rulesHtml": "基本规则同围棋。<br /><br /><strong>棋盘笼罩迷雾</strong>：每个棋子可以提供3×3范围内的视野。<br /><br />在迷雾中点到对方子则落子失败，可另选点。<br /><br />棋子被提时失去视野。<br /><br />观战者仅能看到双方视野的交集。<br />",
         "defaultKomiText": "黑贴白3.5点",
@@ -379,33 +380,23 @@ const scoreTitle = document.getElementById('scoreTitle');
             scoreBoard.innerText = `未知棋子数量　黑:${c.black} 白:${c.white}`;
         }
 
-        /** 半透明黑雾；必须「合并为一条 path 一次 fill」，勿逐格 fill rgba（共边会叠两次产生暗缝） */
-        const FOG_DRAW_ALPHA = 0.5;
-
-        /**
-         * 以交叉点为格心、边长 cellSize 的方格；多格合并填充，与网格/棋子坐标一致。
-         * 先 clip 棋盘矩形，避免边线半格溢出。
-         */
-        function drawFogLayerUnion(ctx, padding, boardSize, cellSize, fogMask) {
-            if (!fogMask) return;
-            const boardSpan = (boardSize - 1) * cellSize;
-            const half = cellSize / 2;
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(padding, padding, boardSpan, boardSpan);
-            ctx.clip();
-            ctx.beginPath();
-            for (let r = 0; r < boardSize; r++) {
-                for (let c = 0; c < boardSize; c++) {
-                    if (!fogMask[r][c]) continue;
-                    const cx = padding + c * cellSize;
-                    const cy = padding + (boardSize - 1 - r) * cellSize;
-                    ctx.rect(cx - half, cy - half, cellSize, cellSize);
+        const fog = QiBoardFog.create(canvas, () => fogOpts.drawBoard());
+        let animateMask = null;
+        function drawFogLayer() {
+            const { BOARD_SIZE: n, CELL_SIZE: cell, PADDING: pad } = ps;
+            const width = C.DEFAULT_CANVAS_SIZE;
+            const margin = pad * .885;
+            const mask = !ps.fogCleared && ps.fogMask?.length === n ? ps.fogMask : null;
+            fog(mask, {
+                width, left: pad - cell / 2, top: pad - cell / 2, cell, slot: ps.mySlot,
+                animate: animateMask === mask && !ps.editModeEnabled,
+                clip: [margin, margin, width - 2 * margin, width - 2 * margin],
+                grid(g) {
+                    C.draw.grid(g, n, pad, cell, width);
+                    C.draw.starPoints(g, n, pad, cell);
                 }
-            }
-            ctx.fillStyle = `rgba(0,0,0,${FOG_DRAW_ALPHA})`;
-            ctx.fill();
-            ctx.restore();
+            });
+            animateMask = null;
         }
 
         function parseRecordMoveFog(entry) {
@@ -820,9 +811,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (!lowerLastMoveMarker) {
                     d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
                 }
-                if (!ps.fogCleared && ps.fogMask) {
-                    drawFogLayerUnion(ctx, ps.PADDING, ps.BOARD_SIZE, cellSize, ps.fogMask);
-                }
+                drawFogLayer();
                 const stoneMarks = C.stoneMarksForView(ps);
                 if (ps.showMoveNumbers) {
                     const nums = computeStoneNumbersFog();
@@ -939,7 +928,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     }
                     applyLiveViewBoardFog();
                     updateLiveReplayPanelUIFog();
-                    recomputeFogMaskForCurrentView();
+                    if (state.action === 'move' && wasAtEnd && newTotal === prevTotal + 1) animateMask = ps.fogMask;
                 } else if (!ps.tryPlayMode) {
                 ps.board = state.board;
                     ps.lastMoveMarkers = state.lastMoveMarkers || [];
@@ -1203,6 +1192,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 slider.max = ps.tryPlayTotalSteps;
                 slider.value = ps.tryPlayStep;
                 applyTryPlayDisplayBoardFog();
+                animateMask = ps.fogMask;
                 page.updateTryPlayDisplay();
                 refreshUnknownFogScoreLine();
                 if (ps.showEstimateActive) showEstimateFog();

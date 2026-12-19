@@ -14,6 +14,7 @@ window.RoomPlugins["sonar-weiqi"] = {
         "standardWeiqiMatchTime": true,
         "features": {
             "handicap": true,
+            "showEstimate": true,
             "woodTexture": true,
             "editBoard": false,
             "replayPerspective": true
@@ -78,7 +79,7 @@ const ps = {
             hoverRow: -1,
             hoverCol: -1,
             isHoverValid: false,
-            invisibleTintKeys: new Set(),
+            invisibleTintKeys: [],
             plainWeiqiStartHand: null,
             serverInvisibleStoneCounts: null,
             invisibleStoneCountsTimeline: null,
@@ -270,42 +271,12 @@ const scoreTitle = document.getElementById('scoreTitle');
         function buildReplayView(step) {
             const truth = ps.replayTruthBoards[step];
             const inv = ps.replayInvisibleGrids[step];
-            const display = page.initBoardArray(ps.BOARD_SIZE);
-            const tint = new Set();
-            const persp = ps.replayPerspective;
-            for (let r = 0; r < ps.BOARD_SIZE; r++) {
-                for (let c = 0; c < ps.BOARD_SIZE; c++) {
-                    const v = truth[r][c];
-                    if (v === 0) continue;
-                    const isInv = inv[r][c];
-                    if (persp === 'both') {
-                        display[r][c] = v;
-                        if (isInv) tint.add(`${r},${c}`);
-                    } else if (persp === 'black') {
-                        if (v === 1) {
-                            display[r][c] = 1;
-                            if (isInv) tint.add(`${r},${c}`);
-                        } else {
-                            if (isInv) display[r][c] = 0;
-                            else display[r][c] = 2;
-                        }
-                    } else {
-                        if (v === 2) {
-                            display[r][c] = 2;
-                            if (isInv) tint.add(`${r},${c}`);
-                        } else {
-                            if (isInv) display[r][c] = 0;
-                            else display[r][c] = 1;
-                        }
-                    }
-                }
-            }
-            if (persp === 'black') applySonarRevealToDisplay(display, truth, 1);
-            else if (persp === 'white') applySonarRevealToDisplay(display, truth, 2);
-            return { display, tint };
+            const slot = ps.replayPerspective === 'black' ? 'player1' : 'player2';
+            const display = ps.replayPerspective === 'both'
+                ? page.deepCopyBoard(truth) : buildClientViewBoard(truth, inv, slot);
+            return { display, tint: buildClientInvisibleTintKeysList(display, inv) };
         }
 
-        /** 与服务器 InvisibleStoneWeiqiRoom.buildViewBoard 一致（当前座位的可见棋盘）。 */
         function buildClientViewBoard(truthBoard, inv, slot) {
             const size = truthBoard.length;
             const out = page.initBoardArray(size);
@@ -331,26 +302,19 @@ const scoreTitle = document.getElementById('scoreTitle');
             return out;
         }
 
-        /** 与服务器 buildInvisibleTint 一致，返回 "row,col" 字符串列表（便于逐步恢复 Set）。 */
-        function buildClientInvisibleTintKeysList(truthBoard, inv, slot) {
+        // 先应用声呐视野，再标记仍处于隐身状态的黑白棋子。
+        function buildClientInvisibleTintKeysList(view, inv) {
             const list = [];
-            if (slot !== 'player1' && slot !== 'player2') return list;
-            const size = truthBoard.length;
-            for (let r = 0; r < size; r++) {
-                for (let c = 0; c < size; c++) {
-                    if (truthBoard[r][c] === 0) continue;
-                    if (!inv[r][c]) continue;
-                    if (slot === 'player1' && truthBoard[r][c] === 1) list.push(`${r},${c}`);
-                    else if (slot === 'player2' && truthBoard[r][c] === 2) list.push(`${r},${c}`);
+            for (let r = 0; r < view.length; r++) {
+                for (let c = 0; c < view.length; c++) {
+                    if (view[r][c] && inv[r][c]) list.push(r + ',' + c);
                 }
             }
             return list;
         }
 
-        /** 与服务器 filterLastMoveMarkers 一致（inv 为当前局面隐身子网格）。 */
-        function filterLiveLastMoveMarkers(markers, truthBoard, inv, slot) {
+        function filterLiveLastMoveMarkers(markers, view) {
             if (!markers || !markers.length) return [];
-            const view = buildClientViewBoard(truthBoard, inv, slot);
             return markers.filter(m => {
                 const { row, col } = m;
                 if (row < 0 || row >= ps.BOARD_SIZE || col < 0 || col >= ps.BOARD_SIZE) return true;
@@ -378,9 +342,10 @@ const scoreTitle = document.getElementById('scoreTitle');
 
             function pushStep(lastMarkersRaw) {
                 liveReplayTruthBoards.push(page.deepCopyBoard(curBoard));
-                liveReplayBoards.push(page.deepCopyBoard(buildClientViewBoard(curBoard, curInv, slot)));
-                liveReplayMarkers.push(filterLiveLastMoveMarkers(lastMarkersRaw, curBoard, curInv, slot).map(m => ({ ...m })));
-                liveReplayInvisibleTints.push(buildClientInvisibleTintKeysList(curBoard, curInv, slot));
+                const view = buildClientViewBoard(curBoard, curInv, slot);
+                liveReplayBoards.push(view);
+                liveReplayMarkers.push(filterLiveLastMoveMarkers(lastMarkersRaw, view));
+                liveReplayInvisibleTints.push(buildClientInvisibleTintKeysList(view, curInv));
             }
 
             pushStep([]);
@@ -453,9 +418,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             const slot = ps.mySlot;
             function pushStep(lastMarkersRaw) {
                 ps.liveReplayTruthBoards.push(page.deepCopyBoard(curBoard));
-                ps.liveReplayBoards.push(page.deepCopyBoard(buildClientViewBoard(curBoard, curInv, slot)));
-                ps.liveReplayMarkers.push(filterLiveLastMoveMarkers(lastMarkersRaw, curBoard, curInv, slot).map(m => ({ ...m })));
-                ps.liveReplayInvisibleTints.push(buildClientInvisibleTintKeysList(curBoard, curInv, slot));
+                const view = buildClientViewBoard(curBoard, curInv, slot);
+                ps.liveReplayBoards.push(view);
+                ps.liveReplayMarkers.push(filterLiveLastMoveMarkers(lastMarkersRaw, view));
+                ps.liveReplayInvisibleTints.push(buildClientInvisibleTintKeysList(view, curInv));
             }
             let plyIndex = startLen;
             for (let i = startLen; i < moves.length; i++) {
@@ -519,18 +485,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (row < 0 || row >= ps.BOARD_SIZE || col < 0 || col >= ps.BOARD_SIZE) return true;
                 return display[row][col] !== 0;
             }).map(m => ({ ...m }));
-        }
-
-        /** 绘制隐身子 tint 时取子色：本地棋谱回放有 truth；联网时仅为己方隐子，用座位判定。 */
-        function getStoneColorForInvisibleTintAt(rr, cc) {
-            if (ps.replayMode && ps.replayTruthBoards && ps.replayTruthBoards.length > 0) {
-                const step = Math.min(ps.replayStep, ps.replayTruthBoards.length - 1);
-                const v = ps.replayTruthBoards[step][rr][cc];
-                if (v === 1 || v === 2) return v;
-            }
-            if (ps.mySlot === 'player1') return 1;
-            if (ps.mySlot === 'player2') return 2;
-            return 0;
         }
 
         function syncLiveReplayFromServerState(state) {
@@ -654,19 +608,22 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (lowerLastMoveMarker) {
                     d.lastMoveMarkersLower(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, stoneRadius, ps.BOARD_SIZE);
                 }
+                // 拖动进度条时使用对应手数的可见隐身子，不能沿用最新一手。
+                const stepTints = !ps.replayMode && ps.liveReplayInvisibleTints[ps.liveViewStep];
+                const tintKeys = Array.isArray(stepTints) ? stepTints : ps.invisibleTintKeys;
                 let baseBoard = ps.board;
-                if (ps.invisibleTintKeys.size) {
+                if (tintKeys.length) {
                     baseBoard = page.deepCopyBoard(ps.board);
-                    for (const key of ps.invisibleTintKeys) {
+                    for (const key of tintKeys) {
                         const [rr, cc] = key.split(',').map(Number);
                         baseBoard[rr][cc] = 0;
                     }
                 }
                 d.stonesBlackWhite(ctx, baseBoard, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers);
-                if (ps.invisibleTintKeys.size) {
-                    for (const key of ps.invisibleTintKeys) {
+                if (tintKeys.length) {
+                    for (const key of tintKeys) {
                         const [rr, cc] = key.split(',').map(Number);
-                        const v = getStoneColorForInvisibleTintAt(rr, cc);
+                        const v = ps.board[rr][cc];
                         if (v !== 1 && v !== 2) continue;
                         const cx = ps.PADDING + cc * cellSize;
                         const cy = ps.PADDING + (ps.BOARD_SIZE - 1 - rr) * cellSize;
@@ -741,7 +698,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (state.useServerBoard && !ps.replayMode) {
                     ps.board = page.deepCopyBoard(state.board);
                     ps.lastMoveMarkers = state.lastMoveMarkers || [];
-                    ps.invisibleTintKeys = new Set((state.invisibleTint || []).map(p => p.row + ',' + p.col));
+                    ps.invisibleTintKeys = (state.invisibleTint || []).map(p => p.row + ',' + p.col);
                     const prevTotal = Math.max(0, ps.liveReplayBoards.length - 1);
                     const wasAtEnd = ps.liveFollowLatest || ps.liveViewStep >= prevTotal;
                     syncLiveReplayFromServerState(state);
@@ -777,11 +734,11 @@ const scoreTitle = document.getElementById('scoreTitle');
                     }
                     page.applyLiveViewBoard();
                     page.updateLiveReplayPanelUI();
-                    ps.invisibleTintKeys = new Set();
+                    ps.invisibleTintKeys = [];
                 } else {
                     ps.board = page.deepCopyBoard(state.board || ps.board);
                     ps.lastMoveMarkers = state.lastMoveMarkers || [];
-                    ps.invisibleTintKeys = new Set();
+                    ps.invisibleTintKeys = [];
                 }
 
                 const hasAnyStone = ps.board.some(row => row.some(v => v !== 0));
@@ -909,7 +866,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ps.invisibleTintKeys = tint;
                 } else {
                     ps.board = page.deepCopyBoard(ps.replayBoards[step]);
-                    ps.invisibleTintKeys = new Set();
+                    ps.invisibleTintKeys = [];
                 }
                 ps.lastMoveMarkers = filterReplayLastMoveMarkers(ps.replayMarkers[step], step);
 
@@ -938,14 +895,6 @@ const scoreTitle = document.getElementById('scoreTitle');
         };
 
         page = QiWeiqiSquarePageRuntime.create(ps, domPage, variantOpts);
-
-        const origApplyLiveViewBoard = page.applyLiveViewBoard;
-        page.applyLiveViewBoard = function () {
-            origApplyLiveViewBoard();
-            const row = ps.liveReplayInvisibleTints && ps.liveReplayInvisibleTints[ps.liveViewStep];
-            if (!ps.replayMode && Array.isArray(row))
-                ps.invisibleTintKeys = new Set(row);
-        };
 
         (function wrapInvisibleStoneScoreRefresh() {
             const wrap = (name) => {

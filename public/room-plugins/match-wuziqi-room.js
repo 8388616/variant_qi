@@ -5,7 +5,7 @@ window.RoomPlugins["match-wuziqi"] = {
         "rulesHtml": "基本规则同五子棋。<br /><br />落子后，若形成连五，则可以任选一枚对手的棋子移除，同时获得形成连五数量的分数（连六算2分，依次类推），然后消除所有形成的连五；移除完成后由己方继续落子。<br /><br />黑方积22分胜或白方积20分胜。达到制胜分数后，仍须完成本回合内所有消除、移除与继续落子；轮到对方行棋时再判定是否因积分获胜。",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "消除五子棋",
@@ -531,7 +531,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             },
             enterReplayMode(data) {
                 const bs = data.boardSize != null ? Number(data.boardSize) : ps.BOARD_SIZE;
-                if (!Number.isFinite(bs) || bs < 7 || bs > 15) return;
+                if (!Number.isFinite(bs) || bs < 7 || bs > 21) return;
                 if (!Array.isArray(data.moves)) return;
                 const snapshots = buildReplaySnapshotsFromRecordMoves(data.moves, bs);
                 if (!snapshots || snapshots.length === 0) return;

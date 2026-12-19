@@ -3,7 +3,9 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins["radar-weiqi"] = {
     shell: {
         "title": "雷达围棋",
-        "rulesHtml": "基本规则同围棋，但每手棋为隐身子，仅己方可见。<br /><br />隐身子在参与提子时显形。<br /><br />落子在对方隐身子上时无效，该隐身子显形，此手视为虚着。<br /><br />每枚棋子上会显示距离最近的对方棋子的距离（曼哈顿距离）。<br /><br />",
+        rulesIntro: "基本规则同围棋，但每手棋为隐身子，仅己方可见。<br /><br />隐身子在参与提子时显形。<br /><br />落子在对方隐身子上时无效，该隐身子显形，此手视为虚着。<br /><br />",
+        get rulesHtml() { return this.rulesIntro + "每枚棋子上会显示距离最近的对方棋子的距离（曼哈顿距离）。<br /><br />"; },
+        get countingRulesHtml() { return this.rulesIntro + "每枚棋子上的数字表示周围八格内对方棋子的数量（周围没有对方棋子时不显示数字）。<br /><br />"; },
         "defaultKomiText": "黑贴白4.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
@@ -22,16 +24,18 @@ window.RoomPlugins["radar-weiqi"] = {
     },
     mount: function (ctx) {
         var gameType = ctx.gameType;
+        const COUNTING_ID = 'counting-radar-weiqi';
+        const SUB_GAME_NAMES = new Map([[gameType, '雷达围棋'], [COUNTING_ID, '测数雷达围棋']]);
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
         var config = ctx.config || {};
-        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "雷达围棋";
         var minLib = config.minLib != null ? config.minLib : 1;
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
 
         (function () {
 const ps = {
+            subGameId: gameType,
             BOARD_SIZE: 9,
             KOMI: 4.5,
             PADDING: 0,
@@ -85,7 +89,7 @@ const ps = {
             invisibleStoneCountsTimeline: null,
             replayInvisibleCounts: null,
             liveReplayTruthBoards: [],
-            /** 服务端下发的曼哈顿距离；联网局面浏览用 liveReplayOpponentDistanceGrids；导入棋谱打谱用 replayTruthBoards 本地计算 */
+            /** 服务端下发的雷达读数；联网局面浏览用 liveReplayOpponentDistanceGrids；导入棋谱打谱用 replayTruthBoards 本地计算 */
             serverOpponentDistanceGrid: null,
             liveReplayOpponentDistanceGrids: []
         };
@@ -440,11 +444,20 @@ const scoreTitle = document.getElementById('scoreTitle');
             }).map(m => ({ ...m }));
         }
 
-        /** 基于完整局面：到最近一枚对方棋子的曼哈顿距离；无对方棋子时为 null。 */
-        function nearestOpponentManhattanFromTruth(truthBoard, size, row, col) {
+        /** 打谱和试下时，按完整局面计算与服务端一致的读数。 */
+        function radarReadingFromTruth(truthBoard, size, row, col) {
             const my = truthBoard[row][col];
             if (my !== 1 && my !== 2) return null;
             const opp = 3 - my;
+            if (ps.subGameId === COUNTING_ID) {
+                let count = 0;
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) {
+                        if ((dr || dc) && truthBoard[row + dr]?.[col + dc] === opp) count++;
+                    }
+                }
+                return count || null;
+            }
             let best = Infinity;
             for (let r = 0; r < size; r++) {
                 for (let c = 0; c < size; c++) {
@@ -467,7 +480,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         /**
-         * 联网局面浏览：仅当「完整局面」与「本座可见局面」在任一格不同时，才可用 truth 回退算曼哈顿距离；
+         * 联网局面浏览：仅当「完整局面」与「本座可见局面」在任一格不同时，才可用 truth 回退算雷达读数；
          * 二者始终相同则说明未持有完整局面，避免误算。
          */
         function liveReplayTruthBoardForDistanceIfFull(step) {
@@ -482,11 +495,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             return null;
         }
 
-        /**
-         * 当前格到最近对方子的曼哈顿距离（与对弈时服务端网格语义一致：对方含盘上全部对方子，含隐身子）。
-         * 打谱：用本地完整局面计算；联网：优先服务端下发的距离网格。
-         */
-        function resolveOpponentManhattanDistance(row, col) {
+        /** 联网时优先使用服务端按当前视角计算的读数，包含隐身敌子。 */
+        function resolveRadarReading(row, col) {
             const size = ps.BOARD_SIZE;
             if (ps.replayMode && !ps.tryPlayMode) {
                 const n = ps.replayTruthBoards.length;
@@ -496,22 +506,21 @@ const scoreTitle = document.getElementById('scoreTitle');
                         ? ps.replayBoards[Math.min(ps.replayStep, ps.replayBoards.length - 1)]
                         : null);
                 if (!truth) return null;
-                return nearestOpponentManhattanFromTruth(truth, size, row, col);
+                return radarReadingFromTruth(truth, size, row, col);
             }
             if (ps.replayMode && ps.tryPlayMode)
-                return nearestOpponentManhattanFromTruth(ps.board, size, row, col);
+                return radarReadingFromTruth(ps.board, size, row, col);
             if (ps.liveReplayOpponentDistanceGrids && ps.liveReplayOpponentDistanceGrids.length > 0
                 && ps.liveViewStep >= 0 && ps.liveViewStep < ps.liveReplayOpponentDistanceGrids.length) {
                 const g = ps.liveReplayOpponentDistanceGrids[ps.liveViewStep];
-                if (g && g[row] && g[row][col] != null)
-                    return g[row][col];
+                // 历史读数为空时不能用最新一手的读数补上。
+                if (g?.[row]) return g[row][col];
             }
-            if (ps.serverOpponentDistanceGrid && ps.serverOpponentDistanceGrid[row]
-                && ps.serverOpponentDistanceGrid[row][col] != null)
+            if (ps.liveViewStep === ps.liveReplayBoards.length - 1 && ps.serverOpponentDistanceGrid?.[row])
                 return ps.serverOpponentDistanceGrid[row][col];
             const lt = liveReplayTruthBoardForDistanceIfFull(ps.liveViewStep);
             if (lt)
-                return nearestOpponentManhattanFromTruth(lt, size, row, col);
+                return radarReadingFromTruth(lt, size, row, col);
             return null;
         }
 
@@ -527,7 +536,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             return 0;
         }
 
-        function drawOpponentDistanceLabels(ctx) {
+        function drawRadarLabels(ctx) {
             if (ps.showMoveNumbers || ps.showEstimateActive) return;
             const size = ps.BOARD_SIZE;
             const displayBoard = ps.board;
@@ -537,8 +546,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             for (let row = 0; row < size; row++) {
                 for (let col = 0; col < size; col++) {
                     if (displayBoard[row][col] === 0) continue;
-                    const dist = resolveOpponentManhattanDistance(row, col);
-                    if (dist == null) continue;
+                    const reading = resolveRadarReading(row, col);
+                    if (!reading) continue;
                     const cx = padding + col * cellSize;
                     const cy = padding + (size - 1 - row) * cellSize;
                     const val = displayBoard[row][col];
@@ -554,13 +563,15 @@ const scoreTitle = document.getElementById('scoreTitle');
                         textColor = '#000000';
                     ctx.fillStyle = textColor;
                     ctx.shadowBlur = 0;
-                    ctx.fillText(String(dist), textX, textY);
+                    ctx.fillText(String(reading), textX, textY);
                 }
             }
         }
 
         function syncLiveReplayFromServerState(state) {
             const nh = state.numberOfHands || 1;
+            ps.liveViewHistoryLoaded = Array.isArray(state.replayViewBoards) && state.replayViewBoards.length === nh;
+            if (ps.liveViewHistoryLoaded) ps.liveViewHistoryRequested = false;
             const coords = state.moveCoords || [];
             const boardEmpty = !(state.board || []).some(row => row.some(v => v === 1 || v === 2));
 
@@ -582,9 +593,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
 
             const rvb = state.replayViewBoards;
-            if (Array.isArray(rvb) && rvb.length === nh) {
-                ps.liveViewHistoryLoaded = true;      // 逐手视图历史已拿到（翻看时不用再要）
-                ps.liveViewHistoryRequested = false;
+            if (ps.liveViewHistoryLoaded) {
                 ps.liveReplayBoards = rvb.map(b => page.deepCopyBoard(b));
                 ps.liveReplayTruthBoards = ps.liveReplayBoards.map(b => page.deepCopyBoard(b));
                 ps.liveReplayStepPlayers = [0];
@@ -667,13 +676,9 @@ const scoreTitle = document.getElementById('scoreTitle');
                 ps.liveReplayMarkers[li] = (state.lastMoveMarkers || []).map(m => ({ ...m }));
             }
             ps.liveReplayInvisibleTints = new Array(ps.liveReplayBoards.length).fill(null);
-            // 逐手视图历史（含距离网格、隐身染色）不在每手广播里：最新一手的隐身染色直接用
-            // state.invisibleTint（每条状态的赋值处已设好 ps.invisibleTintKeys），距离网格同旧版留空，
-            // 翻看历史时再向服务端要一份全量（requestLiveViewHistory）
-            if (Array.isArray(state.replayOpponentDistanceGrids) && state.replayOpponentDistanceGrids.length === nh)
-                ps.liveReplayOpponentDistanceGrids = cloneOpponentDistanceGrids(state.replayOpponentDistanceGrids);
-            else
-                ps.liveReplayOpponentDistanceGrids = [];
+            // 每手广播只带最新读数。保留正在浏览的历史，悔棋时截去后续手数。
+            ps.liveReplayOpponentDistanceGrids.length = nh;
+            ps.liveReplayOpponentDistanceGrids[nh - 1] = ps.serverOpponentDistanceGrid;
         }
 
         // 变体：形势判断/数点只用最近归属档（公共钩子；档位见 shell.useBenson）
@@ -683,7 +688,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         });
 
         const variantOpts = {
-            recordDownloadPrefix,
+            get recordDownloadPrefix() { return SUB_GAME_NAMES.get(ps.subGameId); },
             minLib,
             maxWeakLiberties: 2,
             ...scoringHooks,
@@ -724,7 +729,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                         QiWeiqiSquarePageRuntime.invisibleDrawStone(ctx, cx, cy, stoneRadius, v === 1, 0.6);
                     }
                 }
-                drawOpponentDistanceLabels(ctx);
+                drawRadarLabels(ctx);
                 if (!lowerLastMoveMarker) {
                     d.lastMoveMarkersUpper(ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
                 }
@@ -793,8 +798,6 @@ const scoreTitle = document.getElementById('scoreTitle');
                     ps.invisibleStoneCountsTimeline = state.invisibleStoneCountsTimeline;
                 if (state.opponentDistanceGrid)
                     ps.serverOpponentDistanceGrid = cloneOpponentDistanceGrid(state.opponentDistanceGrid);
-                if (state.replayOpponentDistanceGrids && state.replayOpponentDistanceGrids.length)
-                    ps.liveReplayOpponentDistanceGrids = cloneOpponentDistanceGrids(state.replayOpponentDistanceGrids);
 
                 if (state.useServerBoard && !ps.replayMode) {
                     ps.board = page.deepCopyBoard(state.board);
@@ -1060,7 +1063,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             updateTurn,
             showEstimate,
             clearEstimate,
-            downloadRecord,
             showScoreConfirm,
             hideScoreConfirm,
             enterReplayMode,
@@ -1129,7 +1131,7 @@ syncState,
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord,
+            downloadRecord: page.downloadRecord,
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -1151,7 +1153,34 @@ syncState,
             },
             isMouseDevice
         });
-        const handleMessage = _weiqiBindings.handleMessage;
+        const subGameSelect = document.getElementById('subGameSelect');
+        function syncSubGameControls() {
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher?.syncSettingsSelect(subGameSelect);
+            }
+            const title = document.getElementById('rulesTitle');
+            const body = document.getElementById('rulesBody');
+            if (title) title.textContent = SUB_GAME_NAMES.get(ps.subGameId);
+            const shell = window.RoomPlugins[gameType].shell;
+            if (body) body.innerHTML = ps.subGameId === COUNTING_ID ? shell.countingRulesHtml : shell.rulesHtml;
+        }
+
+        function handleMessage(msg) {
+            const next = (msg.state || msg).subGameId;
+            if (SUB_GAME_NAMES.has(next) && next !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                ps.subGameId = next;
+                ps.liveReplayBoards = [];
+                ps.liveReplayOpponentDistanceGrids = [];
+                ps.serverOpponentDistanceGrid = null;
+                ps.userBoardMarks = Object.create(null);
+                ps.userStoneMarks = Object.create(null);
+                syncSubGameControls();
+            }
+            _weiqiBindings.handleMessage(msg);
+        }
         const updateRecordButtons = _weiqiBindings.updateRecordButtons;
         const updateRadioStyles = _weiqiBindings.updateRadioStyles;
 
@@ -1316,6 +1345,16 @@ syncState,
                 if (ps.replayMode && !ps.tryPlayMode) setReplayStep(ps.replayStep);
             });
         });
+        if (subGameSelect) {
+            subGameSelect.replaceChildren(...Array.from(SUB_GAME_NAMES, ([id, name]) => new Option(name, id)));
+            subGameSelect.addEventListener('change', () => {
+                const next = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (next !== ps.subGameId && SUB_GAME_NAMES.has(next) && ps.ws?.readyState === 1)
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: next }));
+            });
+        }
+        syncSubGameControls();
         connectWebSocket(handleMessage);
         })();
     }

@@ -345,8 +345,9 @@ return {
         const ctx2d = canvas.getContext('2d');
         const PAD = 0.55;
         const units = R.BOARD_W + 2 * PAD;
-        canvas.width = 560;
-        canvas.height = 560;
+        const BOARD_WIDTH = 560;
+        const BOARD_HEIGHT = 560;
+        QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard, BOARD_WIDTH, BOARD_HEIGHT);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -453,7 +454,7 @@ return {
         }
 
         function calcGeometry() {
-            const w = canvas.width, h = canvas.height;
+            const w = BOARD_WIDTH, h = BOARD_HEIGHT;
             cellSize = Math.min(w / units, h / units);
             offsetX = (w - R.BOARD_W * cellSize) / 2;
             offsetY = (h - R.BOARD_H * cellSize) / 2;
@@ -508,7 +509,7 @@ return {
 
         function drawBoard() {
             calcGeometry();
-            ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+            ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 
             // 不铺盘底：直接用画布自身的底色（--qi-room-board），与象棋等其它棋种一致
             ctx2d.strokeStyle = '#3a281c';
@@ -883,8 +884,8 @@ return {
 
         function getRowColFromClient(clientX, clientY) {
             const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
+            const scaleX = BOARD_WIDTH / rect.width;
+            const scaleY = BOARD_HEIGHT / rect.height;
             const canvasX = (clientX - rect.left) * scaleX;
             const canvasY = (clientY - rect.top) * scaleY;
             const dispCol = Math.floor((canvasX - offsetX) / cellSize);
@@ -964,7 +965,7 @@ return {
             recordPointToCanvas: (row, col) => {
                 const p = toDisplayCoord(row, col);
                 const xy = squareCenter(p.row, p.col);
-                return { ...xy, cell: cellSize, size: canvas.width };
+                return { ...xy, cell: cellSize, size: BOARD_WIDTH };
             },
             // 试下虚着：快照型棋种要由棋种自己给出「另一方」的取值，才能生成跳过一手的快照
             tryPlayOppositeSide: (side) => R.oppositeSide(side),

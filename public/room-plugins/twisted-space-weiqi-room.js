@@ -255,11 +255,7 @@ let ROWS = 9; // 扭曲空间路数（比三角围棋少一路）
         }
 
         const canvas = document.getElementById('goBoard');
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = 600 * dpr;
-        canvas.height = 600 * dpr;
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoardWithOverlay);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');

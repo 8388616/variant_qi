@@ -137,12 +137,11 @@ const BOARD_MARK_CHAR_LIST = (() => {
         traitorBtn.id = 'traitorBtn';
         traitorBtn.type = 'button';
         traitorBtn.className = 'qi-traitor-btn qi-seat-overlay-btn';
-        document.querySelector('.main-area-right .score-box').appendChild(traitorBtn);
+        document.getElementById('gameActionTools').appendChild(traitorBtn);
         function updateTraitorButton() {
             const remaining = ps.traitor ? ps.traitor.remaining : Math.ceil(0.02 * ps.BOARD_SIZE * ps.BOARD_SIZE);
             traitorBtn.textContent = `内奸(${remaining})`;
-            const scoreHasContent = [scoreTitle, scoreBoard, leadInfo].some(el => el && el.textContent.trim());
-            traitorBtn.hidden = !ps.mySlot || !!window.__qiTsumego || scoreHasContent;
+            traitorBtn.hidden = !ps.mySlot || !!window.__qiTsumego || ps.gameOver;
             traitorBtn.disabled = !ps.ws || ps.ws.readyState !== 1 || !ps.matchStarted || ps.gameOver
                 || ps.replayMode || ps.tryPlayMode || ps.waitingScoreConfirm
                 || !ps.traitor || ps.traitor.armed || remaining <= 0;
@@ -155,10 +154,6 @@ const BOARD_MARK_CHAR_LIST = (() => {
             ps.ws.send(JSON.stringify({ type: 'armTraitor' }));
         };
         updateTraitorButton();
-        const scoreObserver = new MutationObserver(updateTraitorButton);
-        for (const el of [scoreTitle, scoreBoard, leadInfo]) {
-            if (el) scoreObserver.observe(el, { childList: true, characterData: true, subtree: true });
-        }
 
         const BOARD_VIEW_CS = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
         let boardScrollbarProgrammatic = false;

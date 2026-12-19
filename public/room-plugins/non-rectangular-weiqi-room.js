@@ -457,11 +457,10 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
 
         let floretGridLayer = null;
         function floretDrawSkeleton(c2, view) {
-            if (!floretGridLayer) {
-                const dpr = window.devicePixelRatio || 1;
+            if (!floretGridLayer || floretGridLayer.width !== c2.canvas.width) {
+                const dpr = c2.canvas.width / CANVAS_SIZE;
                 const c = document.createElement('canvas');
-                c.width = CANVAS_SIZE * dpr;
-                c.height = CANVAS_SIZE * dpr;
+                c.width = c.height = c2.canvas.width;
                 const g = c.getContext('2d');
                 g.setTransform(dpr, 0, 0, dpr, 0, 0);
                 g.lineWidth = 1.5;
@@ -599,11 +598,10 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
 
         let cairoGridLayer = null;
         function cairoDrawSkeleton(c2, view) {
-            if (!cairoGridLayer || cairoGridLayer.__lanes !== LANES) {
-                const dpr = window.devicePixelRatio || 1;
+            if (!cairoGridLayer || cairoGridLayer.width !== c2.canvas.width || cairoGridLayer.__lanes !== LANES) {
+                const dpr = c2.canvas.width / CANVAS_SIZE;
                 const c = document.createElement('canvas');
-                c.width = CANVAS_SIZE * dpr;
-                c.height = CANVAS_SIZE * dpr;
+                c.width = c.height = c2.canvas.width;
                 const g = c.getContext('2d');
                 g.setTransform(dpr, 0, 0, dpr, 0, 0);
                 g.lineWidth = 1.5;
@@ -818,11 +816,10 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
 
         let snubGridLayer = null;
         function snubDrawSkeleton(c2, view) {
-            if (!snubGridLayer || snubGridLayer.__lanes !== LANES) {
-                const dpr = window.devicePixelRatio || 1;
+            if (!snubGridLayer || snubGridLayer.width !== c2.canvas.width || snubGridLayer.__lanes !== LANES) {
+                const dpr = c2.canvas.width / CANVAS_SIZE;
                 const c = document.createElement('canvas');
-                c.width = CANVAS_SIZE * dpr;
-                c.height = CANVAS_SIZE * dpr;
+                c.width = c.height = c2.canvas.width;
                 const g = c.getContext('2d');
                 g.setTransform(dpr, 0, 0, dpr, 0, 0);
                 g.lineWidth = 1.5;
@@ -1613,11 +1610,7 @@ window.RoomPlugins['non-rectangular-weiqi'] = {
 
         // DOM
         const canvas = document.getElementById('goBoard');
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = 600 * dpr;
-        canvas.height = 600 * dpr;
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoardWithOverlay);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');

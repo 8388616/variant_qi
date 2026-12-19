@@ -8,24 +8,52 @@ const ratings = require('./qi-ratings');
 const { games } = require('./public/game-catalog');
 const enabledGameIds = new Set(games.filter(game => game.enabled).map(game => game.id));
 const pending = new Map();
+const retryAfter = new Map();
 const spoolPath = path.resolve(
   process.env.MATCH_RECORD_SPOOL ||
     path.join(__dirname, "data", "pending-matches.json"),
 );
 const bootTime = new Date();
 let recovered = false;
-try {
-  if (fs.existsSync(spoolPath))
-    for (const record of JSON.parse(fs.readFileSync(spoolPath, "utf8"))) {
-      if (record.status === "in_progress") {
-        record.status = "abandoned";
-        record.ended_at = bootTime;
-        record.winner_id = null;
-        record.winner_role = null;
-        record.winner_slot = null;
-      }
-      pending.set(record.id, record);
+// 仅修复升级前已落盘、且 ID 与署名均能确认的入门电脑。新对局只使用当前 ID。
+function repairSpoolComputerIds(records, original) {
+  const entry = ratings.computerIdentity('entry');
+  const legacy = (row, slot) => String(row[slot + '_id']) === '9004'
+    && row[slot + '_username'] === entry.username;
+  const slots = ['player1', 'player2'];
+  const affected = records.filter(row => slots.some(slot => legacy(row, slot)));
+  if (!affected.length || entry.id !== 9000) return;
+  const backup = spoolPath + '.before-entry-' + Date.now() + '.bak';
+  try {
+    fs.writeFileSync(backup, original, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    console.error('[matches] 无法备份待写记录，暂缓修正旧电脑 ID:', error.message);
+    return;
+  }
+  for (const row of affected) {
+    for (const slot of slots) {
+      if (legacy(row, slot)) row[slot + '_id'] = entry.id;
     }
+    if (String(row.winner_id) === '9004') row.winner_id = entry.id;
+  }
+  console.info('[matches] 已修正 ' + affected.length + ' 条入门电脑待写记录，原队列备份在 ' + backup);
+}
+
+// 先按意外中断处理，正常重启时由实际恢复的房间按原 ID 覆盖。
+function recoveredRecord(record) {
+  if (record.status !== 'in_progress') return record;
+  return { ...record, status: 'abandoned', ended_at: bootTime, winner_id: null, winner_role: null, winner_slot: null };
+}
+
+try {
+  if (fs.existsSync(spoolPath)) {
+    const original = fs.readFileSync(spoolPath, "utf8");
+    const records = JSON.parse(original);
+    repairSpoolComputerIds(records, original);
+    for (const record of records) {
+      pending.set(record.id, recoveredRecord(record));
+    }
+  }
 } catch (e) {
   console.error("[matches] 恢复待写记录失败:", e.message);
 }
@@ -116,14 +144,35 @@ async function flush() {
     await fs.promises.rename(spoolPath + ".tmp", spoolPath);
     if (!recovered) {
       await pool.query(
-        "UPDATE match_records SET status='abandoned',ended_at=$1,winner_id=NULL,winner_role=NULL WHERE status='in_progress' AND started_at<$1",
-        [bootTime],
+        // 待写记录可能已有最终结果，由下方逐条提交。不能在提交前统一判为未完成。
+        "UPDATE match_records SET status='abandoned',ended_at=$1,winner_id=NULL,winner_role=NULL WHERE status='in_progress' AND started_at<$1 AND id::text <> ALL($2::text[])",
+        [bootTime, [...pending.keys()]],
       );
       recovered = true;
     }
-    for (const [id, record] of [...pending].slice(0, 100)) {
-      await ratings.writeMatch(pool, record);
-      if (pending.get(id) === record) pending.delete(id);
+    const now = Date.now();
+    let attempts = 0;
+    for (const [id, record] of [...pending]) {
+      if (attempts >= 100) break;
+      if (retryAfter.get(id) > now) continue;
+      attempts++;
+      try {
+        await ratings.writeMatch(pool, record);
+        retryAfter.delete(id);
+        if (pending.get(id) === record) pending.delete(id);
+      } catch (error) {
+        // 单条外键错误已由 writeMatch 回滚，保留记录并让后续对局继续写入。
+        // 连接异常等全局错误仍停止本批，避免对故障数据库连续发起请求。
+        if (error.code !== '23503') throw error;
+        retryAfter.set(id, now + 60000);
+        const latest = pending.get(id);
+        pending.delete(id);
+        pending.set(id, latest);
+        console.error('[matches] 外键错误，1 分钟后重试:', JSON.stringify({
+          constraint: error.constraint, match: id, room: record.room_id, game: record.game_type,
+          player1_id: record.player1_id, player2_id: record.player2_id
+        }));
+      }
     }
     await fs.promises.writeFile(
       spoolPath + ".tmp",
@@ -344,4 +393,17 @@ function install(room) {
 function refreshIdentity(room, client) {
   syncMatchPlayers(room, client);
 }
-module.exports = { install, inspect, close, identities, flush, refreshIdentity, readRecentGames };
+// 正常停服时可能正处于异步落盘/写库中。按原 UUID 补回队列，先前未恢复的对局仍按原逻辑处理。
+function snapshotPending() {
+  return [...pending.values()];
+}
+function restorePending(records) {
+  for (const row of records) enqueue(recoveredRecord(row));
+}
+function resume(room) {
+  const data = room._match?.data;
+  // 在首次 flush 清理遗留对局之前覆盖启动时的 abandoned，并将此 ID 排除在清理之外。
+  if (data?.status === 'in_progress') enqueue(data);
+}
+module.exports = { install, inspect, close, identities, flush, refreshIdentity, readRecentGames,
+  snapshotPending, restorePending, resume };

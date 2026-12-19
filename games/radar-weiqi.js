@@ -1,7 +1,13 @@
 const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, qiMatchTimeControl, qiProtocol, squareWeiqiRules , computeNearestWeiqiLead, squareWeiqiScoringOps } = require('../common');
+
+const GAME_ID = 'radar-weiqi';
+const COUNTING_ID = 'counting-radar-weiqi';
+const SUB_GAME_NAMES = new Map([[GAME_ID, '雷达围棋'], [COUNTING_ID, '测数雷达围棋']]);
+
 class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
     constructor(room, initialSize = 9) {
         super(room);
+        this.subGameId = GAME_ID;
         this.boardSize = initialSize;
         this.board = this.emptyBoard();
         this.openingBoard = this.copyBoard(this.board);
@@ -405,8 +411,8 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     /**
-     * 在服务端用完整局面计算：对每个「本座位可见」的棋子，到最近一枚对方棋子（含对方隐身子）的曼哈顿距离。
-     * 只下发距离网格，不下发对方隐身子坐标。
+     * 用完整局面计算可见棋子的雷达读数（最近距离或周围八格的敌子数）。
+     * 两种读数沿用同一网格，不下发对方隐身子坐标。
      */
     buildOpponentDistanceGridFromState(board, inv, slot, gameOver) {
         const viewBoard = this.buildViewBoardFromState(board, inv, slot, gameOver);
@@ -416,6 +422,16 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
                 if (viewBoard[r][c] === 0) continue;
                 const my = viewBoard[r][c];
                 const opp = 3 - my;
+                if (this.subGameId === COUNTING_ID) {
+                    let count = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if ((dr || dc) && board[r + dr]?.[c + dc] === opp) count++;
+                        }
+                    }
+                    out[r][c] = count || null;
+                    continue;
+                }
                 let best = Infinity;
                 for (let r2 = 0; r2 < this.boardSize; r2++) {
                     for (let c2 = 0; c2 < this.boardSize; c2++) {
@@ -533,6 +549,7 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
     getStateForSlot(slot, opts = {}) {
         const full = opts.full !== false;
         return {
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             board: this.buildViewBoard(slot),
             invisibleTint: this.buildInvisibleTint(slot),
@@ -641,6 +658,10 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
 
             case 'timeControlAccept':
                 this._handleTimeControlAccept(ws, msg);
+                break;
+
+            case 'setSubGame':
+                this.setSubGame(msg.subGameId, ws);
                 break;
 
             case 'setBoardSize':
@@ -905,11 +926,11 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
         }
     }
 
-    broadcastPerClientReset() {
+    broadcastPerClientReset(type = 'roomReset') {
         const allClients = [...this.room.players.keys(), ...this.room.observers];
         for (const client of allClients) {
             if (client.readyState !== 1) continue;
-            client.send(JSON.stringify({ type: 'roomReset', ...this.getStateForClient(client) }));
+            client.send(JSON.stringify({ type, ...this.getStateForClient(client) }));
         }
     }
 
@@ -982,6 +1003,23 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
         this.broadcastFlat({ type: 'timeControlReset', reason: 'resetRoom' });
     }
 
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAME_NAMES.has(subGameId)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
+            return false;
+        }
+        if (!qiProtocol.canChangeRoomSettings(this)) {
+            this.sendState(requesterWs);
+            return false;
+        }
+        if (this.subGameId === subGameId) return false;
+        qiProtocol.prepareRoomSettingsChange(this);
+        this.subGameId = subGameId;
+        this.openingBoard = this.copyBoard(this.board);
+        this.broadcastPerClientReset('subGameChanged');
+        return true;
+    }
+
     setBoardSize(newSize, requesterWs) {
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效' }));
@@ -1018,8 +1056,9 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
         return {
             format: 'muzei',
             version: 1,
-            gameType: '雷达围棋',
-            gameId: 'radar-weiqi',
+            gameType: SUB_GAME_NAMES.get(this.subGameId),
+            gameId: GAME_ID,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: qiEffectiveKomi(this, 4.5),
             players: { player1: null, player2: null },
@@ -1102,7 +1141,8 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     importRecord(data, requesterWs) {
-        if (!data || (data.gameId !== 'radar-weiqi')) {
+        const subGameId = data?.subGameId ?? GAME_ID;
+        if (data?.gameId !== GAME_ID || !SUB_GAME_NAMES.has(subGameId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要雷达围棋棋谱）。' }));
             return;
         }
@@ -1112,6 +1152,7 @@ class InvisibleStone2WeiqiRoom extends QiTwoPlayerRoomBase {
             return;
         }
 
+        this.subGameId = subGameId;
         this.boardSize = newSize;
         this.resetToEmpty();
         this.plainWeiqiStartHand = data.plainWeiqiStartHand != null ? data.plainWeiqiStartHand : null;

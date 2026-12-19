@@ -10,7 +10,7 @@ window.RoomPlugins['weiqi'] = {
 			+ "无另外说明时，本网站的变体围棋默认采用上述规则。<br /><br />",
         "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
-        "boardSizeMax": 21,
+        "boardSizeMax": 99,
         "defaultBoardSize": 19,
         "minLib": 1,
         "recordDownloadPrefix": "围棋",
@@ -40,6 +40,7 @@ window.RoomPlugins['weiqi'] = {
         ]
     },
     mount: function (ctx) {
+        const createVariant = ctx.createVariant;
         var gameType = ctx.gameType;
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
@@ -231,7 +232,10 @@ const BOARD_MARK_CHAR_LIST = (() => {
             maxWeakLiberties: 2
         });
 
+        const variant = createVariant?.(ps);
+        const canPlaceAt = variant?.runtime.canPlaceAt || ((row, col) => ps.board[row][col] === 0);
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
+            ...variant?.runtime,
             enableEditBoard: true,
             recordDownloadPrefix,
             minLib,
@@ -323,7 +327,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord,
+            downloadRecord: variant?.downloadRecord || downloadRecord,
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -355,12 +359,13 @@ const BOARD_MARK_CHAR_LIST = (() => {
             const oppColor = ps.mySlot === 'player1' ? 2 : 1;
             if (m.color !== oppColor) return;
             ps.viewCenterX = ps.PADDING + m.col * ps.CELL_SIZE;
-            ps.viewCenterY = ps.PADDING + m.row * ps.CELL_SIZE;
+            ps.viewCenterY = ps.PADDING + (ps.BOARD_SIZE - 1 - m.row) * ps.CELL_SIZE;
             clampBoardView();
             drawBoardCore();
         }
 
         function handleMessage(msg) {
+            variant?.beforeMessage(msg.state || msg, page);
             const mkBefore = lastMoveMarkerKey();
             weiqiHandleMessageInner(msg);
             maybeCenterViewOnOpponentMove(msg, mkBefore);
@@ -569,7 +574,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                     drawBoardCore();
                     return;
                 }
-                if (ps.board[row][col] !== 0) return;
+                if (!canPlaceAt(row, col)) return;
                 if (mobileTwoStepPlacing()) {
                     if (ps.hoverRow === row && ps.hoverCol === col && ps.isHoverValid) {
                         clearMobileMovePreview();
@@ -594,7 +599,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 drawBoardCore();
                 return;
             }
-            if (ps.board[row][col] !== 0) return;
+            if (!canPlaceAt(row, col)) return;
 
             if (mobileTwoStepPlacing()) {
                 if (ps.hoverRow === row && ps.hoverCol === col && ps.isHoverValid) {
@@ -623,7 +628,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
                 const { x, y } = canvasCoordsFromClient(e.clientX, e.clientY);
                 const { row, col } = getClosestIntersection(x, y);
                 ps.hoverRow = row; ps.hoverCol = col;
-                ps.isHoverValid = (row >= 0 && col >= 0 && ps.board[row][col] === 0);
+                ps.isHoverValid = (row >= 0 && col >= 0 && canPlaceAt(row, col));
                 boardUpdateGrabCursor();
                 drawBoardCore();
             });

@@ -423,9 +423,14 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         this.broadcast({ type: 'newGameStarted', ...this.getState(), slots: { player1: false, player2: false } });
     }
 
+    // 复用本类的变体仍按原来的 21 路上限校验。
+    get maxBoardSize() {
+        return this.constructor === WeiqiRoom ? 99 : 21;
+    }
+
     setBoardSize(newSize, requesterWs)
     {
-        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > this.maxBoardSize) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效' }));
             return false;
         }
@@ -511,8 +516,8 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要围棋棋谱）。' }));
             return;
         }
-        const newSize = data.boardSize || 19;
-        if (!Number.isInteger(newSize) || newSize > 21) {
+        const newSize = data.boardSize ?? 19;
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > this.maxBoardSize) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中棋盘大小无效' }));
             return;
         }
@@ -521,6 +526,7 @@ class WeiqiRoom extends QiTwoPlayerRoomBase
         this.resetToEmpty();
 
         applyInitialPositionCompact(this.board, this.boardSize, data.initialPosition);
+        this.openingBoard = this.copyBoard(this.board);  // 禁全同、悔棋和首手提子都要使用实际开局盘面。
 
         const rawMoves = data.moves || [];
         const moves = rawMoves.map(WeiqiRoom.parseMove);

@@ -157,8 +157,24 @@
     }
 
     // 在棋种插件创建连接前安装，使独立页面和自建 WebSocket 的插件也能同步切换。
+    // 单个页面内跨重连复用，刷新/另开标签页不会继承游客的座位。
+    const reconnectKey = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
     const NativeWebSocket = window.WebSocket;
     window.WebSocket = class RoomSwitchWebSocket extends NativeWebSocket {
+        send(raw) {
+            if (this._qiRoomConnection && !this._qiSentJoin && typeof raw === 'string') {
+                try {
+                    const msg = JSON.parse(raw);
+                    if (msg.type === 'join') {
+                        raw = JSON.stringify({ ...msg, reconnectKey });
+                        this._qiSentJoin = true;
+                    }
+                } catch (_) { /* 非 JSON 原样发送 */ }
+            }
+            return super.send(raw);
+        }
+
         constructor(url, protocols) {
             if (protocols === undefined) super(url);
             else super(url, protocols);

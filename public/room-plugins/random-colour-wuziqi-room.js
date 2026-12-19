@@ -7,7 +7,7 @@ window.RoomPlugins["random-colour-wuziqi"] = {
             + "棋盘下满仍没有出现上述情况则和棋。<br /><br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "随机色五子棋",

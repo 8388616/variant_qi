@@ -211,11 +211,7 @@ let board = initBoardArray(ROWS);
         let hoverR = -1, hoverC = -1, isHoverValid = false;
 
         const canvas = document.getElementById('goBoard');
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = 600 * dpr;
-        canvas.height = 600 * dpr;
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');
@@ -1061,7 +1057,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                     if (typeof pickIntersectionAtCanvas === 'function') {
                         const canvasEl = document.getElementById('goBoard');
                         const rect = canvasEl.getBoundingClientRect();
-                        const scale = canvasEl.width / rect.width;
+                        const scale = 600 / rect.width;
                         return pickIntersectionAtCanvas((clientX - rect.left) * scale, (clientY - rect.top) * scale);
                     }
                     return null;

@@ -2,7 +2,11 @@ const crypto = require('crypto');
 
 const { WeiqiSuperkoHistory, qiBoardSeatOverlay, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, encodeOpeningPositionCompact } = require('../common');
 
-// 每手对应 3 点贴点，开局直接从黑方扣除并加给白方。
+const GAME_ID = 'point-integration-weiqi';
+const NO_CAPTURE_ID = 'no-capture-point-integration-weiqi';
+const SUB_GAME_NAMES = new Map([[GAME_ID, '点数积分围棋'], [NO_CAPTURE_ID, '无提子点数积分围棋']]);
+
+// 每手贴点在开局一次性计入双方积分。
 const KOMI_PER_MOVE = 1.5;
 
 /** 点数文案：整数不带小数点，平分产生的 .5 保留一位（如 123.5） */
@@ -72,6 +76,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
         super(room);
+        this.subGameId = GAME_ID;
         this.boardSize = initialSize;
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.openingBoard = this.copyBoard(this.board);
@@ -203,6 +208,12 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     tryPlaceStone(boardBefore, row, col, playerVal) {
+        if (this.subGameId === NO_CAPTURE_ID) {
+            if (!Number.isInteger(row) || !Number.isInteger(col) || boardBefore[row]?.[col] !== 0) return null;
+            const board = this.copyBoard(boardBefore);
+            board[row][col] = playerVal;
+            return board;
+        }
         return squareWeiqiRules.tryPlaceStoneNLiberty(
             boardBefore, row, col, playerVal, this.boardSize, (b) => this.copyBoard(b), 1
         );
@@ -215,6 +226,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     removeDeadAndDying(srcBoard) {
+        if (this.subGameId === NO_CAPTURE_ID) return this.copyBoard(srcBoard);
         return squareWeiqiRules.removeDeadAndDying(srcBoard, this.boardSize, (b) => this.copyBoard(b));
     }
 
@@ -342,6 +354,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             boardSize: this.boardSize,
             komi: KOMI_PER_MOVE,
+            subGameId: this.subGameId,
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -390,6 +403,10 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
 
         switch (msg.type)
         {
+            case 'setSubGame':
+                this.setSubGame(msg.subGameId, ws);
+                break;
+
             case 'setBoardSize':
                 qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
@@ -552,6 +569,23 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         this.broadcast({ type: 'newGameStarted', ...this.getState(), slots: { player1: false, player2: false } });
     }
 
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAME_NAMES.has(subGameId)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
+            return false;
+        }
+        if (!qiProtocol.canChangeRoomSettings(this)) {
+            this.sendState(requesterWs);
+            return false;
+        }
+        if (this.subGameId === subGameId) return false;
+        this.subGameId = subGameId;
+        qiProtocol.prepareRoomSettingsChange(this);
+        this.openingBoard = this.copyBoard(this.board);
+        this.broadcast({ type: 'subGameChanged', ...this.getState() });
+        return true;
+    }
+
     setBoardSize(newSize, requesterWs)
     {
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
@@ -581,8 +615,9 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
         return {
             format: 'muzei',
             version: 1,
-            gameType: '点数积分围棋',
-            gameId: 'point-integration-weiqi',
+            gameType: SUB_GAME_NAMES.get(this.subGameId),
+            gameId: GAME_ID,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: KOMI_PER_MOVE,
             players: { player1: null, player2: null },
@@ -637,7 +672,8 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     importRecord(data, requesterWs) {
-        if (!data || data.gameId !== 'point-integration-weiqi') {
+        const subGameId = data?.subGameId ?? GAME_ID;
+        if (!data || data.gameId !== GAME_ID || !SUB_GAME_NAMES.has(subGameId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要点数积分围棋棋谱）。' }));
             return;
         }
@@ -647,6 +683,7 @@ class PointIntegrationWeiqiRoom extends QiTwoPlayerRoomBase
             return;
         }
 
+        this.subGameId = subGameId;
         this.boardSize = newSize;
         this.resetToEmpty();
 

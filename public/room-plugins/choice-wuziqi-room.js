@@ -5,7 +5,7 @@ window.RoomPlugins["choice-wuziqi"] = {
         "rulesHtml": "基本规则同五子棋。\n<br /><br />每手棋只能落子在系统随机生成的三个候选点上。<br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "选点五子棋",
@@ -112,7 +112,7 @@ let BOARD_SIZE = 13;
 
         // DOM
         const canvas = document.getElementById('goBoard');
-        const ctx = canvas.getContext('2d');
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');
@@ -567,7 +567,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function normalizeClientBoardSize(raw) {
             const n = parseInt(raw, 10);
-            return Number.isFinite(n) && n >= 7 && n <= 15 ? n : null;
+            return Number.isFinite(n) && n >= 7 && n <= 21 ? n : null;
         }
 
         const psBindings = {
@@ -1229,7 +1229,7 @@ syncState,
                     if (typeof pickIntersectionAtCanvas === 'function') {
                         const canvasEl = document.getElementById('goBoard');
                         const rect = canvasEl.getBoundingClientRect();
-                        const scale = canvasEl.width / rect.width;
+                        const scale = 600 / rect.width;
                         return pickIntersectionAtCanvas((clientX - rect.left) * scale, (clientY - rect.top) * scale);
                     }
                     return null;

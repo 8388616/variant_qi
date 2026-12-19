@@ -106,7 +106,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['torus-fill-weiqi'] = {
     shell: {
         "title": "环面填满围棋",
-        "rulesHtml": "基本规则同围棋，采用环面棋盘。<br /><br />落子后，填满被己方围成圆盘、仅含对方棋子和空点的区域。<br /><br />",
+        "rulesHtml": "基本规则同围棋，采用环面棋盘。<br /><br />落子后填满所有围成的只包含对方棋子和空点的区域。<br /><br /><strong>设计者：@null</strong>。<br /><br />",
         "defaultKomiText": "黑贴白2.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,

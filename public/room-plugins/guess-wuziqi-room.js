@@ -5,7 +5,7 @@ window.RoomPlugins["guess-wuziqi"] = {
         "rulesHtml": "<strong>猜中哪个点是对方的选点，并且让对方猜错！</strong>\n<br /><br />基本规则同五子棋。每手棋分为「选点」和「猜点」两个阶段，由行棋方选点，等待方猜点。<br /><br /><strong>选点：</strong> 系统随机生成三个迷惑点展示给当前行棋方，行棋方另外选择想要落子的点（也可以从迷惑点中选），迷惑点和行棋方选择的落子点合称为候选点。<br><br /><strong>猜点：</strong> 将所有候选点展示给等待方（但不区分是迷惑点还是行棋方选择的落子点）。等待方需要从候选点中猜出哪个是行棋方选择的落子点。<br />&nbsp;&nbsp;• 若猜中，则该落子无效。<br />&nbsp;&nbsp;• 若猜错，则该落子有效。<br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "猜点五子棋",
@@ -108,7 +108,7 @@ let BOARD_SIZE = 13;
 
         // DOM
         const canvas = document.getElementById('goBoard');
-        const ctx = canvas.getContext('2d');
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');
@@ -1425,7 +1425,7 @@ syncState,
                     if (typeof pickIntersectionAtCanvas === 'function') {
                         const canvasEl = document.getElementById('goBoard');
                         const rect = canvasEl.getBoundingClientRect();
-                        const scale = canvasEl.width / rect.width;
+                        const scale = 600 / rect.width;
                         return pickIntersectionAtCanvas((clientX - rect.left) * scale, (clientY - rect.top) * scale);
                     }
                     return null;

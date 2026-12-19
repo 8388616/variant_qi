@@ -3,10 +3,6 @@
   const roomSockets = new Set();
   let user = null;
   let currentSubGameId = window.__qiRoomRoute?.gameType || null;
-  const roomSlots = { player1: null, player2: null };
-  let soloMode = null;
-  let soloOccupied = false;
-  let roomMatchStarted = false;
   const login = document.getElementById("lobbyLoginBtn") || document.getElementById("roomLoginBtn");
   const isRoom = !!window.__qiRoomRoute && !window.__qiTsumego;
 
@@ -257,30 +253,6 @@
       let rankSpan = title.querySelector('.qi-player-rank');
       const username = window.__qiPlayerIdentities[slot]?.username;
       title.classList.toggle("qi-timer-has-username", !!username);
-      let leftStatus = title.querySelector(".qi-player-left-status");
-      if (username) {
-        // 只处理执方标签的文字，用户名本身可能也包含“(已退出)”。
-        const labelNodes = [...title.childNodes].filter(node => node.nodeType === Node.TEXT_NODE);
-        const labelHasLeft = labelNodes.some(node => node.textContent.includes('(已退出)'));
-        const hasLeft = soloMode === "local" ? roomMatchStarted && !soloOccupied
-          : roomSlots[slot] === null ? labelHasLeft || !!leftStatus : roomMatchStarted && !roomSlots[slot];
-        for (const node of labelNodes) {
-          if (node.textContent.includes('(已退出)')) node.textContent = node.textContent.replace('(已退出)', '');
-        }
-        if (hasLeft) {
-          if (!leftStatus) {
-            leftStatus = document.createElement("span");
-            leftStatus.className = "qi-player-left-status";
-            leftStatus.textContent = '\u00a0(已退出)';
-          }
-        } else if (leftStatus) {
-          leftStatus.remove();
-          leftStatus = null;
-        }
-      } else if (leftStatus) {
-        leftStatus.replaceWith(document.createTextNode("(已退出)"));
-        leftStatus = null;
-      }
       // 不换行空格在 inline-block 开头仍保留宽度，避免普通空格被折叠。
       const unchanged = !!username && previous && previous.textContent === "\u00a0" + username;
       if (previous && !unchanged) previous.remove();
@@ -301,9 +273,7 @@
         const rankText = '\u00a0' + playerRankLabel(window.__qiPlayerIdentities[slot]?.rank);
         if (rankSpan.textContent !== rankText) rankSpan.textContent = rankText;
         if (nameSpan.nextSibling !== rankSpan) nameSpan.after(rankSpan);
-        if (leftStatus && leftStatus.textContent !== '\u00a0(已退出)') leftStatus.textContent = '\u00a0(已退出)';
       } else if (rankSpan) rankSpan.remove();
-      if (leftStatus && title.lastChild !== leftStatus) title.append(leftStatus);
     }
   }
   const Native = window.WebSocket;
@@ -325,23 +295,13 @@
           currentSubGameId = subGameId;
           window.dispatchEvent(new CustomEvent("qiRoomSubGameChanged", { detail: subGameId }));
         }
-        if (state.soloMode !== undefined) soloMode = state.soloMode;
-        if (state.soloOccupied !== undefined) soloOccupied = !!state.soloOccupied;
-        if (state.slots) {
-          for (const slot of ['player1', 'player2'])
-            if (state.slots[slot] !== undefined) roomSlots[slot] = !!state.slots[slot];
-        }
-        if (msg.type === 'slotReleased' && Object.hasOwn(roomSlots, msg.slot)) roomSlots[msg.slot] = false;
-        if (msg.type === 'slotOccupied' && Object.hasOwn(roomSlots, msg.slot)) roomSlots[msg.slot] = true;
-        if (state.matchStarted !== undefined) roomMatchStarted = !!state.matchStarted;
-        else if (msg.type === 'timeControlAgreed') roomMatchStarted = true;
         if (msg.type === "joined") {
           this._qiJoined = true;
           if (this._qiAuthRefreshPending) void refreshSocket(this);
         }
         const identities = msg.playerIdentities || state.playerIdentities;
         if (identities) window.__qiPlayerIdentities = identities;
-        if (identities || state.soloOccupied !== undefined) queueMicrotask(updateTitles);
+        if (identities) queueMicrotask(updateTitles);
         if (msg.type === "accountAuthenticated" || msg.type === "playerIdentities") e.stopImmediatePropagation();
       });
     }

@@ -8,7 +8,7 @@ const KATAGOS_ROOT = path.join(__dirname, 'katagos');
 const SITUATIONAL_SUPERKO_GAMES = new Set([
     'weiqi', 'biliberty-weiqi', 'bridge-weiqi', 'broken-line-weiqi',
     'cairo-pentagon-weiqi', 'directed-weiqi', 'fotte-weiqi', 'greedy-weiqi',
-    'hexagon-weiqi', 'hole-weiqi', 'rus-weiqi', 'snub-quadrangle-weiqi',
+    'hexagon-weiqi', 'hole-weiqi', 'rus-weiqi', 'snub-quadrangle-weiqi', 'sonar-weiqi',
     'symmetry-weiqi', 'torus-weiqi', 'translocation-weiqi', 'triliberty-weiqi',
     'twisted-space-weiqi', 'weak-magnetism-weiqi', 'weight-weiqi'
 ]);
@@ -950,6 +950,12 @@ class KatagoGtpSession {
                 throw new Error('点数积分围棋每手贴点与网站不一致，请检查 ignoreGTPAndForceKomi');
         }
         await this.disableResignation();
+        if (this.gameId === 'sonar-weiqi') {
+            // 绝不能继续执行下面的 set_position 或重放完整着法。
+            if ((await this.command('known_command sonar_observe')).trim() !== 'true')
+                throw new Error('声呐围棋需要支持 sonar_observe 的引擎');
+            return;
+        }
 
         // 权重围棋：kata-set-weights w0 w1 … w(N-1)——引擎要求盘上无子，故须在 clear_board
         // 之后、set_position 之前发送。展开顺序与棋子天然一致（2026-09 对引擎源码核实）：
@@ -1337,6 +1343,13 @@ class KatagoGtpSession {
         if (this._pendingTemperatureRestore === saved) this._pendingTemperatureRestore = null;
     }
 
+    // 每次搜索前原子替换一方的完整观察历史，不复用上局、上一手或悔棋前的视野。
+    async observeSonar(slot, frames) {
+        if (!['black', 'white'].includes(slot) || !frames?.startsWith('s:-1:'))
+            throw new Error('声呐围棋缺少有效的座位视野');
+        await this.command('sonar_observe ' + slotToGtpColor(slot) + ' ' + frames);
+    }
+
     /** 以零温度查询当前行棋方是否推荐虚着；kata-search 不写入着法。 */
     async canEndGame(slot, opts = {}) {
         const isCurrent = () => !this.dead && (!opts.isCurrent || opts.isCurrent());
@@ -1365,6 +1378,8 @@ class KatagoGtpSession {
             if (!canSearch()) return false;
             if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts.symmetryAxis);
             if (!canSearch()) return false;
+            if (this.gameId === 'sonar-weiqi') await this.observeSonar(slot, opts.sonarFrames);
+            if (!canSearch()) return false;
             const raw = await this.command(`kata-search ${slotToGtpColor(slot)}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
             return canSearch() && /^pass$/i.test(String(raw).trim());
         } finally {
@@ -1384,7 +1399,11 @@ class KatagoGtpSession {
         if (!isCurrent()) return null;
         if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts?.symmetryAxis);
         if (!isCurrent()) return null;
-        const raw = await this.command(`genmove ${color}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
+        // 声呐引擎只负责选点，命中隐身子、提子和禁全同由服务器的真实局面裁定。
+        const sonar = this.gameId === 'sonar-weiqi';
+        if (sonar) await this.observeSonar(slot, opts?.sonarFrames);
+        if (!isCurrent()) return null;
+        const raw = await this.command((sonar ? 'kata-search ' : 'genmove ') + color, { timeoutMs: GENMOVE_TIMEOUT_MS });
         const bs = this.boardWidth || (this.boardSize | 0);
         const bh = this.boardHeight || bs;
         const mv = fromGtpMove(raw, bs, bh);

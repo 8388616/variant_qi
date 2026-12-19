@@ -5,7 +5,7 @@ window.RoomPlugins["nowuziqi"] = {
         "rulesHtml": "不允许连五，不允许虚着，不允许自尽，欠行落败。<br /><br />",
         "defaultKomiText": "",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 13,
         "minLib": 1,
         "recordDownloadPrefix": "不五子棋",

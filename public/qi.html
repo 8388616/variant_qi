@@ -12,800 +12,139 @@
     <link rel="stylesheet" href="https://cdn.jsdmirror.com/npm/lxgw-wenkai-gb-web@1.522.0/lxgwwenkaigb-bold/result.css">
     <style>
         :root {
-            --bg: #f6f0e3;
-            --bg-deep: #eadcc2;
-            --paper: rgba(255, 250, 241, 0.84);
-            --ink: #4e3219;
-            --muted: #806350;
-            --line: rgba(108, 76, 46, 0.16);
-            --accent: #b86e34;
-            --accent-strong: #8e4a1a;
-            --forest: #3e7053;
-            --shadow-soft: 0 22px 44px rgba(94, 68, 38, 0.12);
-            --shadow-strong: 0 30px 70px rgba(87, 58, 28, 0.16);
-            --radius-xl: 34px;
-            --radius-lg: 24px;
-            /* 霞鹜文楷不可用时退回系统楷体（勿用黑体） */
+            --bg: #f6f6ef;
+            --paper: #fffef9;
+            --ink: #193e33;
+            --muted: #566c60;
+            --line: #d9e1d6;
+            --accent: #23634f;
+            --accent-strong: #174c3c;
+            --soft: #e2eee5;
+            --shadow-soft: 0 2px 5px #223d2610;
+            --shadow-strong: 0 18px 56px #172f2833;
+            --radius-xl: 16px;
+            --radius-lg: 12px;
+            /* 保留大厅的霞鹜文楷与楷体回退。 */
             --body-font: "LXGW WenKai GB", "Kaiti SC", "STKaiti", "KaiTi", "KaiTi_GB2312", "BiauKai", serif;
-            --serif-font: "LXGW WenKai GB", "Kaiti SC", "STKaiti", "KaiTi", "KaiTi_GB2312", "BiauKai", serif;
-        }
-
-        * {
-            box-sizing: border-box;
-            user-select: none;
-            -webkit-tap-highlight-color: transparent;
-        }
-
-        html {
-            scroll-behavior: smooth;
-        }
-
-        body.platform-home {
-            margin: 0;
-            min-height: 100vh;
-            font-family: var(--body-font);
-            color: var(--ink);
-            background:
-                radial-gradient(circle at 14% 18%, rgba(171, 212, 189, 0.38), transparent 0 24rem),
-                radial-gradient(circle at 84% 12%, rgba(248, 206, 145, 0.44), transparent 0 26rem),
-                radial-gradient(circle at 50% 78%, rgba(255, 236, 202, 0.52), transparent 0 28rem),
-                linear-gradient(180deg, #fcf8f1 0%, var(--bg) 46%, var(--bg-deep) 100%);
-            overflow-x: hidden;
-        }
-
-        body.platform-home::before,
-        body.platform-home::after {
-            content: "";
-            position: fixed;
-            inset: auto;
-            z-index: 0;
-            pointer-events: none;
-            filter: blur(12px);
-        }
-
-        body.platform-home::before {
-            top: -8rem;
-            right: -5rem;
-            width: 24rem;
-            height: 24rem;
-            border-radius: 50%;
-            background: radial-gradient(circle, rgba(255, 219, 165, 0.7) 0%, rgba(255, 219, 165, 0) 72%);
-        }
-
-        body.platform-home::after {
-            left: -9rem;
-            bottom: -10rem;
-            width: 26rem;
-            height: 26rem;
-            border-radius: 40%;
-            background: radial-gradient(circle, rgba(133, 187, 160, 0.5) 0%, rgba(133, 187, 160, 0) 74%);
-        }
-
-        body.platform-home a {
-            color: inherit;
-            text-decoration: none;
-        }
-
-        body.platform-home button {
-            font: inherit;
-        }
-
-        .home-shell {
-            position: relative;
-            z-index: 1;
-            width: min(1480px, calc(100% - 32px));
-            margin: 0 auto;
-            padding: 14px 0 18px;
-        }
-
-        .site-header {
-            display: grid;
-            grid-template-columns: auto 1fr auto;
-            gap: 14px;
-            align-items: center;
-            padding: 12px 18px;
-            border: 1px solid var(--line);
-            border-radius: 999px;
-            background: rgba(255, 250, 241, 0.7);
-            backdrop-filter: blur(12px);
-            box-shadow: var(--shadow-soft);
-        }
-
-        .brand-lockup {
-            display: inline-flex;
-            align-items: center;
-            gap: 14px;
-            min-width: 0;
-        }
-
-        .brand-emblem {
-            width: 48px;
-            height: 48px;
-            display: block;
-            flex-shrink: 0;
-            object-fit: contain;
-        }
-
-        .brand-copy {
-            display: grid;
-            gap: 4px;
-        }
-
-        .brand-title {
-            font-size: 23px;
-            font-weight: 700;
-            letter-spacing: 0.01em;
-        }
-
-        .brand-subtitle {
-            color: var(--muted);
-            font-size: 12px;
-        }
-
-        .site-nav {
-            display: none;
-        }
-
-        .header-actions {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: flex-end;
-            gap: 8px;
-        }
-
-        .header-action-btn {
-            min-height: 38px;
-            padding: 0 14px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border: none;
-            border-radius: 999px;
-            background: transparent;
-            color: var(--muted);
-            cursor: pointer;
-            transition:
-                transform 0.16s ease,
-                background 0.16s ease,
-                color 0.16s ease;
-        }
-
-        .header-action-btn:hover,
-        .header-action-btn:focus-visible {
-            background: rgba(184, 110, 52, 0.12);
-            color: var(--accent-strong);
-        }
-
-        .landing-main {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
-            gap: 16px;
-            align-items: start;
-            margin-top: 14px;
-        }
-
-        .matrix-section,
-        .rooms-panel {
-            border: 1px solid var(--line);
-            border-radius: var(--radius-xl);
-            background: linear-gradient(180deg, rgba(255, 251, 244, 0.88), rgba(255, 246, 233, 0.74));
-            box-shadow: var(--shadow-soft);
-            backdrop-filter: blur(10px);
-        }
-
-        .matrix-section {
-            position: relative;
-            padding: 18px;
-            min-width: 0;
-        }
-
-        .game-category-head-tools {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex: 0 0 auto;
-            margin-left: auto;
-            min-width: 0;
-        }
-
-        .game-view-mode {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            flex: 0 0 auto;
-            white-space: nowrap;
-        }
-
-        .game-view-mode-option {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            margin: 0;
-            color: var(--muted);
-            font: 400 13px/1 var(--body-font);
-            cursor: pointer;
-            user-select: none;
-        }
-
-        .game-view-mode-option input {
-            margin: 0;
-            accent-color: var(--accent-strong);
-            cursor: pointer;
-        }
-
-        .game-view-mode-option:hover {
-            color: var(--accent-strong);
-        }
-
-        .game-category-head .game-search-input {
-            flex: 0 1 auto;
-            width: min(220px, 36vw);
-            height: 24px; /* 与 .game-category-title 行高一致，不抬高分类头 */
-            margin: 0;
-            padding: 0 12px;
-            border: 1px solid rgba(108, 76, 46, 0.18);
-            border-radius: 999px;
-            background: rgba(255, 251, 244, 0.92);
-            color: var(--ink);
-            font-family: var(--body-font);
-            font-size: 13px;
-            font-weight: 400;
-            line-height: 22px;
-            outline: none;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
-            user-select: text;
-            -webkit-user-select: text;
-        }
-
-        .game-category-head .game-search-input::placeholder {
-            color: rgba(128, 99, 80, 0.7);
-        }
-
-        .game-category-head .game-search-input:focus {
-            border-color: rgba(184, 110, 52, 0.45);
-            box-shadow: 0 0 0 3px rgba(184, 110, 52, 0.12);
-        }
-
-        .game-category-head.is-first-category .game-category-divider {
-            flex: 1 1 auto;
-            min-width: 12px;
-        }
-
-        .matrix-grid {
-            display: grid;
-            gap: 22px;
-        }
-
-        .game-category-row.is-search-hidden,
-        .game-card.is-search-hidden {
-            display: none !important;
-        }
-
-        .game-category-row {
-            display: grid;
-            gap: 12px;
-            margin-bottom: 28px;
-        }
-
-        .game-category-row:last-child {
-            margin-bottom: 0;
-        }
-
-        .game-category-head {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-            padding: 0 4px;
-        }
-
-        .game-category-title {
-            margin: 0;
-            flex: 0 0 auto;
-            color: var(--ink);
-            font-family: var(--body-font);
-            font-size: 20px;
-            font-weight: 700;
-            line-height: 1.2;
-        }
-
-        .game-category-divider {
-            display: block;
-            height: 1px;
-            flex: 1 1 auto;
-            background: linear-gradient(90deg, rgba(108, 76, 46, 0.32), rgba(108, 76, 46, 0.06));
-        }
-
-        .game-category-cards {
-            display: grid;
-            gap: 12px;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-            grid-auto-rows: 150px;
-        }
-
-        .game-card {
-            position: relative;
-            height: 100%;
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            align-items: stretch;
-            gap: 8px;
-            border: 1px solid rgba(108, 76, 46, 0.12);
-            border-radius: 24px;
-            background: linear-gradient(180deg, rgba(255, 252, 247, 0.95), rgba(247, 238, 223, 0.82));
-            box-shadow: none;
-            overflow: hidden;
-            transition:
-                transform 0.14s ease,
-                box-shadow 0.14s ease,
-                border-color 0.14s ease,
-                background 0.14s ease;
-        }
-
-        .game-card.is-live {
-            border-color: rgba(108, 76, 46, 0.12);
-            box-shadow: none;
-        }
-
-        .game-card.is-disabled {
-            opacity: 1;
-            cursor: default;
-            pointer-events: none;
-            border-color: rgba(108, 76, 46, 0.1);
-            box-shadow: none;
-            background: linear-gradient(180deg, rgba(245, 240, 232, 0.9), rgba(236, 230, 220, 0.82));
-            color: #9a8b7a;
-        }
-
-        .game-card.is-not-recommended .game-name-pill {
-            font-weight: 700;
-        }
-
-        .game-card.has-recommend-badge .game-name-pill {
-            color: #492e17;
-            font-weight: 700;
-        }
-
-        .game-card.has-recommend-badge.is-disabled .game-name-pill {
-            color: #9a8b7a;
-        }
-
-        .game-card.has-recommend-badge .random-level {
-            background: rgba(58, 109, 80, 0.135);
-            color: #2b5c40;
-        }
-
-        .game-card.has-recommend-badge.is-disabled .random-level {
-            background: rgba(154, 139, 122, 0.14);
-            color: #9a8b7a;
-        }
-
-        .game-card.has-recommend-badge .game-intro {
-            color: #7b5c48;
-        }
-
-        .game-card.has-recommend-badge .game-create-hint {
-            color: rgba(132, 93, 67, 0.79);
-        }
-
-        .game-card.has-recommend-badge.is-disabled .game-intro,
-        .game-card.has-recommend-badge.is-disabled .game-create-hint {
-            color: #9a8b7a;
-        }
-
-        /* 推荐：右上角 ✨（文本呈现以便套用丝带色） */
-        .game-card.has-recommend-badge::after {
-            content: '✨';
-            position: absolute;
-            top: 12px;
-            right: 10px;
-            color: rgb(142, 74, 26);
-            font-size: 1.3rem;
-            line-height: 1;
-            font-variant-emoji: text;
-            pointer-events: none;
-            z-index: 2;
-        }
-
-        .game-card.has-recommend-badge.is-disabled::after {
-            color: #9a8b7a;
-            opacity: 0.7;
-        }
-
-        .game-card-linkable {
-            cursor: pointer;
-        }
-
-        .game-card-linkable:hover,
-        .game-card-linkable:focus-visible {
-            transform: translateY(-2px);
-            border-color: rgba(138, 75, 28, 0.22);
-            box-shadow: 0 10px 18px rgba(97, 71, 39, 0.08);
-        }
-
-        .game-card-linkable:active {
-            transform: translateY(1px) scale(0.986);
-            border-color: rgba(138, 75, 28, 0.22);
-            box-shadow: 0 10px 18px rgba(97, 71, 39, 0.08);
-            background: linear-gradient(180deg, rgba(251, 243, 229, 0.98), rgba(240, 226, 202, 0.9));
-        }
-
-        .game-card-linkable:focus-visible {
-            outline: 2px solid rgba(138, 75, 28, 0.26);
-            outline-offset: 3px;
-        }
-
-        .game-card-head {
-            display: flex;
-            justify-content: flex-start;
-            align-items: flex-end;
-            gap: 4px;
-        }
-
-        .game-name-pill,
-        .game-series-label {
-            font-family: var(--body-font);
-            font-size: 1em;
-            line-height: 1.3;
-            letter-spacing: 0.01em;
-            color: #492e17;
-            white-space: nowrap;
-        }
-
-        .game-name-pill {
-            margin: 0;
-            padding: 0;
-            border: none;
-            border-radius: 0;
-            background: none;
-            font-weight: 700;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .game-series-label {
-            flex: none;
-            font-size: 0.8em;
-            font-weight: 700;
-        }
-
-        .game-card.is-disabled :is(.game-name-pill, .game-series-label) {
-            color: #9a8b7a;
-        }
-
-        .random-level {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex: 0 0 auto;
-            min-height: 22px;
-            padding: 0 10px;
-            border-radius: 999px;
-            background: rgba(62, 112, 83, 0.12);
-            color: #2f6044;
-            font-size: 11px;
-            font-weight: 500;
-            letter-spacing: 0.02em;
-            line-height: 1;
-            white-space: nowrap;
-            margin-left: auto;
-        }
-
-        .game-card.is-disabled .random-level {
-            background: rgba(154, 139, 122, 0.14);
-            color: #9a8b7a;
-        }
-
+            --serif-font: var(--body-font);
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        [hidden] { display: none !important; }
+        body.platform-home { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body-font); }
+        a { text-decoration: none; color: inherit; }
+        button, input { font: inherit; color: inherit; min-width: 0; }
+        button { background: none; border: 0; cursor: pointer; padding: 0; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .site-header { background: var(--paper); border-bottom: 1px solid var(--line); }
+        .home-shell { width: min(1380px, 95%); margin: auto; }
+        .header-inner, .header-actions, .brand-lockup, .header-action-btn, .tools, .search-field,
+        .toolbar-btn, .recent-games, .categories, .game-category-head, .room-item, .rooms-header,
+        .feature-title, .feature .primary, .practice a, .refresh-btn { display: flex; align-items: center; gap: 9px; }
+        .header-inner { min-height: 72px; justify-content: space-between; }
+        .brand-lockup { font-size: 23px; font-weight: 700; letter-spacing: .035em; white-space: nowrap; }
+        .brand-emblem { width: 40px; height: 40px; }
+        .header-action-btn, .toolbar-btn, .categories button, .refresh-btn, .recent-games button,
+        .enter-btn, .primary, .practice a { padding: 7px 13px; border-radius: 8px; white-space: nowrap; }
+        .header-action-btn:hover, .refresh-btn:hover, .categories button:hover,
+        .recent-games button:hover, .practice a:hover, .toolbar-btn:hover {
+            background: var(--soft); color: var(--accent-strong);
+        }
+        .header-actions #lobbyLoginBtn:not(.qi-account-name), .primary, .categories button[aria-pressed=true],
+        .enter-btn:hover { color: #fff; background: var(--accent); }
+        .header-actions #lobbyLoginBtn:not(.qi-account-name):hover, .primary:hover { background: var(--accent-strong); }
+        .header-actions #lobbyLoginBtn { padding: 7px 17px; }
+        .icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        .landing-main { display: grid; grid-template-columns: minmax(0,1fr) clamp(252px,23vw,300px); gap: 24px; margin: 22px auto 40px; align-items: start; }
+        #platform-games, .sidebar, .matrix-grid, .game-category-row { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0,1fr); }
+        .feature {
+            position: relative; isolation: isolate; overflow: hidden; padding: 22px 30px;
+            background: #e4eddd; border-radius: var(--radius-xl); min-height: 185px;
+            display: grid; align-content: center; justify-items: start; gap: 17px;
+        }
+        .feature canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+        .feature-title { font-size: clamp(27px,2.65vw,38px); line-height: 1.2; font-weight: 700; }
+        .feature-title svg { width: .86em; height: .86em; transform: rotate(-13deg); color: var(--accent); }
+        .primary { padding: 9px 18px; font-weight: 700; }
+        .recent-games, .categories { flex-wrap: wrap; gap: 6px; font-size: 15px; }
+        .recent-games { color: var(--muted); }
+        .recent-games button, .toolbar-btn, .search-field, .practice a { border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+        .recent-games button { font-size: 14px; padding: 5px 10px; }
+        .tools { font-size: 15px; }
+        .search-field, .toolbar-btn { border-radius: 9px; height: 42px; }
+        .search-field { flex: 1; min-width: 0; padding: 0 13px; color: var(--muted); }
+        .search-field:focus-within { border-color: var(--accent); }
+        .game-search-input { background: transparent; color: var(--ink); border: none; outline: none; flex: 1; padding: 0; font-size: 16px; }
+        .game-search-input::placeholder { color: var(--muted); }
+        .game-ai-badge { display: inline-flex; align-items: center; gap: 3px; font: 600 12px/1 Arial,sans-serif; }
+        .game-ai-badge .icon { width: 16px; height: 16px; stroke-width: 2; }
+        #roomsToggle, #roomsClose { display: none; }
+        .categories button { padding: 6px 12px; }
+        .game-category-head { gap: 14px; }
+        h2 { margin: 0; font-size: 21px; }
+        .game-category-divider { height: 1px; flex: 1; background: var(--line); }
+        .matrix-grid { gap: 30px; }
+        .game-category-row { gap: 10px; }
+        .game-category-cards { display: grid; gap: 15px; grid-template-columns: repeat(auto-fill,minmax(min(212px,100%),1fr)); }
+        .game-card, .rooms-panel, .practice {
+            position: relative; border-radius: var(--radius-lg); border: 1px solid var(--line);
+            background: var(--paper); box-shadow: var(--shadow-soft); overflow: hidden; min-width: 0;
+        }
+        .game-card { display: flex; flex-direction: column; gap: 5px; padding: 0 14px 12px; transition: transform .15s, border-color .15s, box-shadow .15s; }
+        .game-card-linkable { cursor: pointer; }
+        .game-card-linkable:is(:hover, :focus-visible) { border-color: #6d9d86; box-shadow: 0 5px 14px #284f371a; transform: translateY(-2px); }
+        .game-card.is-disabled { filter: grayscale(.85); opacity: .62; }
+        .game-art { display: block; width: calc(100% + 28px); height: clamp(90px,7.4vw,108px); object-fit: cover; margin: 0 -14px 6px; background: #f1d6ac; }
+        .game-card .game-ai-badge {
+            position: absolute; top: 8px; right: 8px; padding: 3px 7px;
+            border-radius: 7px; color: var(--accent-strong); background: var(--paper); box-shadow: var(--shadow-soft);
+        }
+        .game-card-head { display: flex; align-items: baseline; gap: 5px; font-weight: 700; }
+        #platform-games:not(.games-view-list) .game-card-head { height: 24px; }
+        .game-name-pill { font-size: 18px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .game-series-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
         .game-intro {
-            margin: 0px 0 0;
-            color: #7b5c48;
-            font-family: var(--body-font);
-            font-size: 12px;
-            font-weight: 500;
-            line-height: 1.2;
-            min-height: 1.2em;
-        }
-
-        .game-card.is-disabled .game-intro,
-        .game-card.is-disabled .game-create-hint {
-            color: #9a8b7a;
-        }
-
-        .game-card-foot {
-            margin-top: auto;
-            display: flex;
-            align-items: center;
-            justify-content: flex-start;
-            gap: 8px;
-            min-width: 0;
-        }
-
-        .game-create-hint {
             margin: 0;
-            flex: 1 1 auto;
-            min-width: 0;
-            color: rgba(132, 93, 67, 0.79);
-            font-size: 12px;
-            line-height: 1.2;
-            font-weight: 500;
-        }
-
-        .random-level-num {
-            display: none;
-        }
-
-        /* —— 列表视图：名称 + 右侧数字等级，纵向滚动 —— */
-        #platform-games.games-view-list .game-category-row {
-            gap: 8px;
-            margin-bottom: 18px;
-        }
-
-        #platform-games.games-view-list .game-category-cards {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, 148px);
-            grid-auto-rows: auto;
-            justify-content: start;
-            gap: 6px 10px;
-        }
-
-        #platform-games.games-view-list .game-card {
-            width: 148px;
-            height: auto;
-            min-height: 0;
-            min-width: 0;
-            padding: 7px 22px 7px 10px;
-            gap: 0;
-            border-radius: 14px;
-            box-shadow: none;
-            background: rgba(255, 251, 244, 0.55);
-            display: block;
-        }
-
-        #platform-games.games-view-list .game-card.is-live {
-            box-shadow: none;
-            border-color: rgba(108, 76, 46, 0.12);
-            background: rgba(255, 251, 244, 0.72);
-        }
-
-        #platform-games.games-view-list .game-card-linkable:hover,
-        #platform-games.games-view-list .game-card-linkable:focus-visible {
-            transform: none;
-            border-color: rgba(138, 75, 28, 0.22);
-            background: rgba(255, 246, 230, 0.95);
-            box-shadow: 0 10px 18px rgba(97, 71, 39, 0.08);
-        }
-
-        #platform-games.games-view-list .game-card.has-recommend-badge .game-name-pill {
-            color: #492e17;
-            font-weight: 500;
-        }
-
-        #platform-games.games-view-list .game-card.has-recommend-badge .random-level {
-            color: #2b5c40;
-        }
-
-        #platform-games.games-view-list .game-card.has-recommend-badge.is-disabled .random-level {
-            color: #9a8b7a;
-        }
-
-        #platform-games.games-view-list .game-card.is-not-recommended .game-name-pill {
-            font-weight: 500;
-        }
-
-        #platform-games.games-view-list .game-card-linkable:active {
-            transform: scale(0.99);
-            box-shadow: none;
-        }
-
-        #platform-games.games-view-list .game-card-head {
-            min-width: 0;
-            font-size: 0.98rem;
-        }
-
-        #platform-games.games-view-list :is(.game-name-pill, .game-series-label) {
-            font-weight: 500;
-            line-height: 1.35;
-        }
-
-        #platform-games.games-view-list .game-card-foot {
-            position: absolute;
-            right: 8px;
-            bottom: 7px;
-            margin-top: 0;
-            padding-right: 0;
-            z-index: 1;
-        }
-
-        #platform-games.games-view-list .game-card.has-recommend-badge::after {
-            top: 4px;
-            right: 5px;
-            font-size: 0.64rem;
-        }
-
-        #platform-games.games-view-list .random-level {
-            min-height: 0;
-            padding: 0;
-            border-radius: 0;
-            background: none;
-            color: #2f6044;
-            font-size: 0.68rem;
-            font-weight: 500;
-            line-height: 1;
-            margin: 0;
-        }
-
-        #platform-games.games-view-list .game-card.is-disabled .random-level {
-            background: none;
-            color: #9a8b7a;
-        }
-
-        #platform-games.games-view-list .random-level-full {
-            display: none;
-        }
-
-        #platform-games.games-view-list .random-level-num {
-            display: inline;
-        }
-
-        #platform-games.games-view-list .game-intro,
-        #platform-games.games-view-list .game-create-hint {
-            display: none;
-        }
-
-        .rooms-panel {
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            min-height: 420px;
-            max-height: calc(100vh - 120px);
-            position: sticky;
-            top: 14px;
-        }
-
-        .rooms-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 10px;
-            padding: 0 4px 10px;
-            border-bottom: 1px solid var(--line);
-            margin-bottom: 10px;
-        }
-
-        .rooms-title {
-            margin: 0;
-            font-family: var(--body-font);
-            font-size: 20px;
-            font-weight: 700;
-        }
-
-        .refresh-btn {
-            min-height: 34px;
-            padding: 0 12px;
-            border: none;
-            border-radius: 999px;
-            background: rgba(184, 110, 52, 0.12);
-            color: var(--accent-strong);
-            font-weight: 800;
-            cursor: pointer;
-            transition: background 0.16s ease, transform 0.16s ease;
-        }
-
-        .refresh-btn:hover {
-            background: rgba(184, 110, 52, 0.2);
-            transform: translateY(-1px);
-        }
-
-        .rooms-list-container {
-            flex: 1;
-            overflow-y: auto;
-            padding-right: 4px;
-            min-height: 0;
-        }
-
-        .rooms-list-container::-webkit-scrollbar {
-            width: 8px;
-        }
-
-        .rooms-list-container::-webkit-scrollbar-track {
-            background: rgba(108, 76, 46, 0.06);
-            border-radius: 10px;
-        }
-
-        .rooms-list-container::-webkit-scrollbar-thumb {
-            background: rgba(184, 110, 52, 0.45);
-            border-radius: 10px;
-        }
-
-        .room-item {
-            background: rgba(255, 251, 244, 0.9);
-            margin: 0 0 10px;
-            padding: 12px 14px;
-            border-radius: 18px;
-            border: 1px solid rgba(108, 76, 46, 0.12);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-            transition: border-color 0.14s ease, box-shadow 0.14s ease;
-        }
-
-        .room-item:hover {
-            border-color: rgba(138, 75, 28, 0.22);
-            box-shadow: 0 10px 18px rgba(97, 71, 39, 0.08);
-        }
-
-        .room-info {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-            font-weight: 600;
-            color: var(--ink);
-        }
-
-        .room-id,
-        .game-badge,
-        .player-count {
-            display: inline-flex;
-            align-items: center;
-            min-height: 28px;
-            padding: 0 10px;
-            border-radius: 999px;
-            font-size: 0.85rem;
-        }
-
-        .room-id {
-            background: rgba(78, 50, 25, 0.08);
-            letter-spacing: 1px;
-        }
-
-        .game-badge,
-        .player-count {
-            background: rgba(62, 112, 83, 0.12);
-            color: #2f6044;
-        }
-
-        .enter-btn {
-            background: linear-gradient(135deg, #edac70, #dd8c50);
-            border: none;
-            color: #fff8ef;
-            font-weight: 800;
-            padding: 6px 16px;
-            border-radius: 999px;
-            cursor: pointer;
-            font-size: 0.9rem;
-            box-shadow: 0 10px 18px rgba(133, 73, 25, 0.16);
-            transition: transform 0.14s ease, box-shadow 0.14s ease;
-        }
-
-        .enter-btn:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 14px 22px rgba(133, 73, 25, 0.2);
-        }
-
-        .enter-btn:active {
-            transform: translateY(1px);
-        }
-
-        .empty-rooms {
-            text-align: center;
+            font-size: 14px;
             color: var(--muted);
-            padding: 28px 12px;
-            font-style: italic;
+            line-height: 1.4;
+            /* 固定两行，空简介也保留同样的版面。 */
+            height: 2.8em;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
         }
-
-        .random-level-hint {
-            margin-top: 12px;
-            padding: 0 6px;
-            font-size: 0.8rem;
-            color: var(--muted);
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
+        .game-card-foot { margin-top: auto; font-size: 13px; color: var(--accent); }
+        .random-level-num { display: none; }
+        .games-view-list .game-category-cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
+        .games-view-list .game-card { flex-direction: row; align-items: center; gap: 4px; padding: 8px; }
+        .games-view-list .game-card-head { min-width: 0; font-weight: 400; gap: 2px; }
+        .games-view-list .game-name-pill { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; }
+        .games-view-list .game-series-label { font-size: 12px; }
+        .games-view-list .game-card .game-ai-badge { position: static; flex: none; font-size: 11px; gap: 1px; padding: 0; box-shadow: none; }
+        .games-view-list .game-ai-badge .icon { width: 13px; height: 13px; }
+        .games-view-list .game-card-foot { margin: 0 0 0 auto; }
+        .games-view-list :is(.game-intro, .game-art, .random-level-full) { display: none; }
+        .games-view-list .random-level-num { display: inline; }
+        .sidebar { position: sticky; top: 14px; }
+        .rooms-panel, .practice { padding: 16px 18px; }
+        .rooms-panel { padding-bottom: 6px; }
+        .rooms-header, .room-item { justify-content: space-between; }
+        .refresh-btn { font-size: 14px; color: var(--muted); padding: 6px; }
+        .rooms-list-container { max-height: max(145px,calc(100dvh - 325px)); overflow-y: auto; scrollbar-width: thin; }
+        .room-item { padding: 14px 0; border-bottom: 1px solid var(--line); }
+        .room-item:last-child { border: 0; }
+        .room-info { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; font-size: 14px; color: var(--muted); }
+        .game-badge { width: 100%; font-size: 17px; font-weight: 700; color: var(--ink); }
+        .available .game-badge::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ba5530; margin: 0 7px 2px 0; }
+        .room-id::before { content: "#"; }
+        .enter-btn { font-size: 15px; color: var(--accent-strong); padding: 6px 10px; }
+        .available .enter-btn:not(:hover) { background: var(--soft); }
+        .practice a { justify-content: center; }
+        .practice p, .empty-rooms { font-size: 15px; color: var(--muted); }
+        .empty-rooms { padding: 24px 0; text-align: center; }
+        .random-level-hint { color: var(--muted); font-size: 14px; }
+        .games-view-list #toggleView svg:first-child, #platform-games:not(.games-view-list) #toggleView svg:last-of-type { display: none; }
 
         .help-icon {
             display: inline-grid;
@@ -813,7 +152,7 @@
             width: 18px;
             height: 18px;
             border: 1px solid rgba(108, 76, 46, 0.16);
-            background: rgba(184, 110, 52, 0.12);
+            background: rgba(35, 99, 79, 0.12);
             color: var(--accent-strong);
             border-radius: 50%;
             font-weight: 700;
@@ -826,8 +165,8 @@
 
         .help-icon:hover,
         .help-icon:focus-visible {
-            background: rgba(184, 110, 52, 0.2);
-            border-color: rgba(184, 110, 52, 0.28);
+            background: rgba(35, 99, 79, 0.2);
+            border-color: rgba(35, 99, 79, 0.28);
             color: var(--accent-strong);
         }
 
@@ -838,7 +177,7 @@
             padding: 14px 16px 12px;
             border: 1px solid var(--line);
             border-radius: 22px;
-            background: linear-gradient(180deg, rgba(255, 251, 244, 0.98), rgba(255, 245, 230, 0.94));
+            background: var(--paper);
             color: var(--ink);
             font-family: var(--body-font);
             font-size: 0.88rem;
@@ -914,7 +253,7 @@
             padding: 22px 24px 20px;
             border: 1px solid var(--line);
             border-radius: var(--radius-xl);
-            background: linear-gradient(180deg, rgba(255, 251, 244, 0.98), rgba(255, 245, 230, 0.94));
+            background: var(--paper);
             box-shadow: var(--shadow-strong);
             color: var(--ink);
             text-align: center;
@@ -970,8 +309,8 @@
 
         .lobby-qr-textarea:focus,
         .modal-panel input:focus {
-            border-color: rgba(184, 110, 52, 0.45);
-            box-shadow: 0 0 0 3px rgba(184, 110, 52, 0.12);
+            border-color: rgba(35, 99, 79, 0.45);
+            box-shadow: 0 0 0 3px rgba(35, 99, 79, 0.12);
         }
 
         .qi-time-control-hint {
@@ -997,7 +336,7 @@
             padding: 0 22px;
             border: none;
             border-radius: 999px;
-            background: linear-gradient(135deg, #b76e34, #8e4a1a);
+            background: var(--accent);
             color: #fff8ef;
             font: inherit;
             font-weight: 500;
@@ -1066,156 +405,140 @@
             margin-top: 16px;
         }
 
-        @media (max-width: 1220px) {
-            .game-category-cards {
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-            }
-
-            .landing-main {
-                grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
-            }
-
-            .site-header {
-                grid-template-columns: 1fr;
-                justify-items: start;
-                border-radius: 30px;
-            }
-
-            .header-actions {
-                justify-content: flex-start;
-            }
+        @media (max-width: 1050px) {
+            .landing-main { gap: 16px; }
+            .game-category-cards { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+            .header-actions { gap: 3px; }
+            .header-action-btn { padding: 7px 8px; }
+            .categories button { padding: 6px 9px; }
         }
-
-        @media (max-width: 900px) {
-            .landing-main {
-                grid-template-columns: 1fr;
-            }
-
-            .rooms-panel {
-                position: static;
-                max-height: 360px;
-                min-height: 260px;
-                order: -1;
-            }
-
-            .game-category-cards {
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-            }
+        @media (min-width: 851px) and (max-width: 925px) {
+            .game-category-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
         }
-
-        @media (max-width: 760px) {
-            .home-shell {
-                width: min(100%, calc(100vw - 20px));
-                padding-top: 12px;
-            }
-
-            .site-header,
-            .matrix-section,
-            .rooms-panel {
-                padding: 18px;
-                border-radius: 28px;
-            }
-
-            .brand-title {
-                font-size: 22px;
-            }
-
-            .room-item {
-                margin-bottom: 8px;
-                padding: 10px 12px;
-                gap: 8px;
-            }
-
-            .room-id,
-            .game-badge,
-            .player-count {
-                min-height: 24px;
-                padding: 0 8px;
-                font-size: 0.75rem;
-            }
-
-            .enter-btn {
-                padding: 5px 12px;
-                font-size: 0.8rem;
-            }
+        @media (max-width: 850px) {
+            .landing-main { display: flex; flex-direction: column; margin-top: 14px; }
+            #platform-games { width: 100%; }
+            .sidebar { display: none; position: static; width: 100%; order: -1; }
+            .sidebar.open, #roomsToggle, #roomsClose { display: flex; }
+            .practice { display: none; }
+            .rooms-panel { width: 100%; }
+            .rooms-list-container { max-height: 45dvh; }
+            .rooms-title { margin-right: auto; }
+            .header-inner { min-height: 60px; }
+            .brand-lockup { font-size: 19px; gap: 6px; }
+            .brand-emblem { width: 32px; height: 32px; }
+            .header-action-btn span { display: none; }
+            .header-action-btn { min-height: 40px; padding: 8px 10px; }
+            .header-actions #lobbyLoginBtn { max-width: 9em; padding: 5px 12px; }
+            .header-actions #lobbyLoginBtn.qi-account-name { padding: 4px; overflow: hidden; display: block; text-overflow: ellipsis; }
         }
-
-        @media (max-width: 560px) {
-            .game-category-cards {
-                grid-template-columns: 1fr;
-            }
-
-            .game-view-mode-option {
-                font-size: 12px;
-                gap: 3px;
-            }
-
-            .game-view-mode {
-                gap: 8px;
-            }
-
-            .game-category-head .game-search-input {
-                width: min(120px, 34vw);
-                font-size: 12px;
-                padding: 0 10px;
-            }
-
-            #platform-games.games-view-list .game-category-cards {
-                grid-template-columns: repeat(auto-fill, 132px);
-            }
-
-            #platform-games.games-view-list .game-card {
-                width: 132px;
-            }
+        @media (max-width: 600px) {
+            .home-shell { width: calc(100% - 24px); }
+            .header-inner { flex-wrap: wrap; padding: 8px 0; gap: 4px; }
+            .brand-lockup { font-size: 17px; letter-spacing: 0; }
+            .header-actions { margin-left: auto; gap: 2px; font-size: 15px; }
+            .header-action-btn { padding: 8px; }
+            .tools { grid-row: 1; gap: 6px; }
+            .toolbar-btn, .search-field { padding: 0 9px; gap: 5px; }
+            .feature { padding: 15px; min-height: 142px; }
+            .feature-title { font-size: 24px; max-width: 75%; }
+            .primary { padding: 7px 12px; font-size: 15px; }
+            .categories, .recent-games { gap: 3px; font-size: 14px; }
+            .recent-games button { padding: 5px 6px; }
+            .categories button { padding: 7px; }
+            .game-category-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+            .games-view-list .game-category-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+            #platform-games { gap: 11px; }
+            .game-card { padding: 0 9px 9px; gap: 4px; }
+            .game-art { width: calc(100% + 18px); height: clamp(62px,19.4vw,108px); margin: 0 -9px 4px; }
+            .game-card .game-ai-badge { font-size: 11px; padding: 2px 5px; top: 5px; right: 5px; }
+            .game-card .game-ai-badge .icon { width: 14px; height: 14px; }
+            #platform-games:not(.games-view-list) .game-card-head { height: 21px; }
+            .game-name-pill { font-size: 16px; }
+            .game-series-label, .game-card-foot { font-size: 12px; }
+            .game-intro { font-size: 13px; }
+            h2 { font-size: 18px; }
+        }
+        @media (max-width: 374px) {
+            .game-name-pill { font-size: 14px; }
+            .game-series-label { font-size: 11px; }
+            .game-intro { font-size: 12px; letter-spacing: -.04em; text-wrap: pretty; }
+            .game-card { padding-inline: 5px; }
+            .game-art { width: calc(100% + 10px); margin-inline: -5px; }
+            .brand-emblem { width: 26px; height: 26px; }
+            .header-action-btn { padding: 6px; }
+            .header-actions #lobbyLoginBtn { padding: 5px 8px; }
+            .brand-lockup { font-size: 15px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .game-card-linkable:is(:hover, :focus-visible) { transform: none; }
         }
     </style>
     <link rel="stylesheet" href="/qi/auth-client.css">
 </head>
 <body class="platform-home">
-    <div class="home-shell">
-        <header class="site-header">
-            <a class="brand-lockup" href="/qi" aria-label="变体棋类研究中心">
-                <img class="brand-emblem" src="/qi/assets/brand/logo.png" alt="" width="48" height="48" aria-hidden="true">
-                <div class="brand-copy">
-                    <div class="brand-title">变体棋类研究中心</div>
-                    <div class="brand-subtitle">变体棋类在线对弈入口</div>
-                </div>
+    <header class="site-header">
+        <div class="header-inner home-shell">
+            <a class="brand-lockup" href="/qi">
+                <img class="brand-emblem" src="/qi/assets/brand/logo.png" alt="" width="40" height="40">
+                变体棋类研究中心
             </a>
-
-            <nav class="site-nav" aria-hidden="true">
-                <button type="button" class="site-nav-btn" hidden>公告</button>
-                <a href="#" hidden>进入大厅</a>
-                <button type="button" class="site-nav-btn" hidden>设定</button>
-            </nav>
-
             <div class="header-actions">
-                <button type="button" class="header-action-btn qi-account-control" id="lobbyLoginBtn">登入</button>
-                <button type="button" class="header-action-btn" id="lobbyTsumegoBtn" onclick="location.href='/qi/tsumego'">死活题</button>
-                <button type="button" class="header-action-btn" id="lobbyQrCodeBtn" title="根据文本生成二维码局面">生成二维码</button>
-                <button type="button" class="header-action-btn" id="lobbyImportRecordBtn" title="导入棋谱">导入棋谱</button>
+                <a class="header-action-btn" id="lobbyTsumegoBtn" aria-label="死活题" href="/qi/tsumego"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6a2.5 2.5 0 1 1 5 0h5v6a2.5 2.5 0 1 0 0 5v5h-6a2.5 2.5 0 1 0-5 0H4v-5a2.5 2.5 0 1 1 0-5Z"/></svg><span>死活题</span></a>
+                <button class="header-action-btn" id="lobbyImportRecordBtn" aria-label="导入棋谱"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7L14 2v5h5M12 18v-7m-3 3 3-3 3 3"/></svg><span>导入棋谱</span></button>
+                <button class="header-action-btn" id="lobbyQrCodeBtn" aria-label="生成二维码" title="根据文本生成二维码局面"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4m-7-1v1m7-7v.1"/></svg><span>生成二维码</span></button>
+                <button class="header-action-btn qi-account-control" id="lobbyLoginBtn">登入</button>
             </div>
-        </header>
-
-        <main class="landing-main">
-            <section id="platform-games" class="matrix-section matrix-section-minimal">
-                <div id="platform-games-grid" class="matrix-grid"></div>
-                <div class="random-level-hint">
-                    右上角标签代表随机级别
-                    <span class="help-icon">?</span>
+        </div>
+    </header>
+    <main class="home-shell landing-main">
+        <section id="platform-games" aria-label="棋类大厅">
+            <div class="feature">
+                <canvas id="landscape" aria-hidden="true"></canvas>
+                <div class="feature-title">
+                    随机棋类
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+                        <rect x="2" y="2" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                        <circle cx="7" cy="7" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="17" cy="17" r="1.8"/>
+                    </svg>
                 </div>
-            </section>
-
-            <aside class="rooms-panel" aria-label="房间列表">
+                <button class="primary" id="featureCreate"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>创建房间</button>
+            </div>
+            <div class="recent-games" hidden id="recent-games-category">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h5m4-4v6l4 2"/></svg>最近游玩
+            </div>
+            <div class="tools">
+                <label class="search-field"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5"/></svg><input type="search" id="gameSearchInput" class="game-search-input" placeholder="搜索棋类…" autocomplete="off" enterkeyhint="search" aria-label="搜索棋类"></label>
+                <button class="toolbar-btn" id="toggleView" title="显示列表">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h.5M4 12h.5M4 19h.5M9 5h12M9 12h12M9 19h12"/></svg>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+                    <span>显示列表</span>
+                </button>
+                <button class="toolbar-btn" id="roomsToggle" aria-expanded="false" aria-controls="roomsPanel">房间</button>
+            </div>
+            <nav class="categories" aria-label="按棋类筛选"></nav>
+            <div id="platform-games-grid" class="matrix-grid"></div>
+            <div class="empty-rooms" id="noResults" hidden>没有匹配的棋类</div>
+            <div class="random-level-hint">随机级别说明 <button class="help-icon" aria-label="随机级别说明">?</button></div>
+        </section>
+        <aside class="sidebar" id="roomsPanel" aria-label="房间列表">
+            <div class="rooms-panel">
                 <div class="rooms-header">
                     <h2 class="rooms-title">房间列表</h2>
-                    <button class="refresh-btn" id="refreshRoomsBtn" type="button">刷新</button>
+                    <button class="refresh-btn" id="refreshRoomsBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 3M20 5v5h-5M20 14a8 8 0 0 1-14 3l-2-3m0 5v-5h5"/></svg>刷新</button>
+                    <button class="refresh-btn" id="roomsClose" aria-label="关闭房间列表"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
                 </div>
                 <div class="rooms-list-container" id="roomsListContainer">
                     <div class="empty-rooms">暂无房间</div>
                 </div>
-            </aside>
-        </main>
-    </div>
+            </div>
+            <div class="practice">
+                <h2>死活题</h2>
+                <p>从一道死活题开始练习。</p>
+                <a href="/qi/tsumego">进入题库 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+            </div>
+        </aside>
+    </main>
 
     <input type="file" id="lobbyImportFileInput" accept=".json,.sgf,application/json" style="display:none;" aria-hidden="true">
 
@@ -1243,6 +566,18 @@
         </div>
     </div>
 
+    <template id="gameAiBadge">
+        <span class="game-ai-badge" role="img">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 8V4H8M2 14h2m16 0h2"/>
+                <rect x="4" y="8" width="16" height="12" rx="2"/>
+                <path d="M9 13v2m6-2v2"/>
+            </svg>
+            AI
+        </span>
+    </template>
+
+    <script defer src="/qi/assets/board/lobby-art.js?v=7"></script>
     <script src="/qi/sgf.js"></script>
     <script src="/qi/qi.js"></script>
     <script src="/qi/auth-client.js"></script>
@@ -1461,14 +796,14 @@
                 return a.roomId - b.roomId;
             });
             const html = rooms.map(room => `
-                            <div class="room-item" data-room-id="${room.roomId}" data-game-id="${room.gameId}" data-game-path="${room.gamePath}" data-has-password="${room.hasPassword}">
+                            <div class="room-item${room.playerCount < (room.maxPlayers || 2) ? ' available' : ''}" data-room-id="${room.roomId}" data-game-id="${room.gameId}" data-game-path="${room.gamePath}" data-has-password="${room.hasPassword}">
                                 <div class="room-info">
-                                    <span class="room-id">${room.roomId}</span>
                                     <span class="game-badge">${room.gameName}</span>
+                                    <span class="room-id">${room.roomId}</span>
                                     <span class="player-count">${room.playerCount || 0}/${room.maxPlayers || 2}</span>
                                     ${room.hasPassword ? '<span class="player-count">私密</span>' : '<span class="player-count">公开</span>'}
                                 </div>
-                                <button class="enter-btn" type="button" data-room-id="${room.roomId}" data-game-id="${room.gameId}" data-game-path="${room.gamePath}" data-has-password="${room.hasPassword}">进入房间</button>
+                                <button class="enter-btn" type="button" data-room-id="${room.roomId}" data-game-id="${room.gameId}" data-game-path="${room.gamePath}" data-has-password="${room.hasPassword}">${room.playerCount >= (room.maxPlayers || 2) ? '观战' : '进入'}</button>
                             </div>
                         `).join('');
             container.innerHTML = html;
@@ -1539,10 +874,12 @@
                 card.classList.add('is-disabled');
                 card.setAttribute('aria-disabled', 'true');
             }
-            if (game.recommended) {
-                card.classList.add('has-recommend-badge');
-            } else {
-                card.classList.add('is-not-recommended');
+            if (game.supportsAI) {
+                const label = game.hasSubGames ? '系列中有棋类支持 AI 对弈' : '支持 AI 对弈';
+                const badge = document.getElementById('gameAiBadge').content.firstElementChild.cloneNode(true);
+                badge.setAttribute('aria-label', label);
+                card.title += ' · ' + label;
+                card.append(badge);
             }
 
             const head = document.createElement('div');
@@ -1566,13 +903,6 @@
             const foot = document.createElement('div');
             foot.className = 'game-card-foot';
 
-            if (game.enabled) {
-                const hint = document.createElement('p');
-                hint.className = 'game-create-hint';
-                hint.textContent = '点击创建房间';
-                foot.append(hint);
-            }
-
             const level = document.createElement('span');
             level.className = 'random-level';
             const levelFull = document.createElement('span');
@@ -1584,40 +914,24 @@
             level.append(levelFull, levelNum);
             foot.append(level);
 
-            card.append(head, intro, foot);
-
+            const art = document.createElement('canvas');
+            art.width = 0;
+            art.height = 200;
+            art.className = 'game-art';
+            art.setAttribute('aria-hidden', 'true');
+            card.append(art, head, intro, foot);
+            if (game.intro) card.title += ' · ' + game.intro;
             if (game.enabled) {
-                const openCreate = () => {
-                    if (roomCreationPending) return;
-                    pendingGame = game;
-                    document.getElementById('modalGameName').innerText = `创建「${game.name}」房间`;
-                    document.getElementById('roomPasswordInput').value = '';
-                    document.getElementById('createModal').style.display = 'flex';
-                };
-
-                card.addEventListener('click', openCreate);
-                card.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openCreate();
+                card.setAttribute('role', 'button');
+                card.addEventListener('click', () => openCreate(game));
+                card.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        openCreate(game);
                     }
                 });
             }
-
             return card;
-        }
-
-        let gamesViewMode = 'card'; // 'card' | 'list'
-
-        function syncGamesViewMode() {
-            const section = document.getElementById('platform-games');
-            if (section) {
-                section.classList.toggle('games-view-list', gamesViewMode === 'list');
-            }
-            const radios = document.querySelectorAll('input[name="gameViewMode"]');
-            radios.forEach((radio) => {
-                radio.checked = radio.value === gamesViewMode;
-            });
         }
 
         function createGameCategory(label, games, titleId) {
@@ -1643,24 +957,37 @@
             return { section, head };
         }
 
+        function openCreate(game) {
+            if (!game?.enabled || roomCreationPending) return;
+            pendingGame = game;
+            document.getElementById('modalGameName').innerText = `创建「${game.name}」房间`;
+            document.getElementById('roomPasswordInput').value = '';
+            document.getElementById('createModal').style.display = 'flex';
+            document.getElementById('roomPasswordInput').focus();
+        }
+
+        const platform = document.getElementById('platform-games');
+        const search = document.getElementById('gameSearchInput');
+        const viewButton = document.getElementById('toggleView');
+        const categories = document.querySelector('.categories');
+        let selectedCategory = '';
+
         function renderRecentGames(gameIds) {
             const games = [...new Set(gameIds)]
                 .map(id => GAMES_DATA.find(game => game.enabled && game.id === id))
-                .filter(Boolean)
-                .slice(0, 5);
-            const previous = document.getElementById('recent-games-category');
-            if (!games.length) {
-                previous?.remove();
-                return;
-            }
+                .filter(Boolean).slice(0, 5);
+            const recent = document.getElementById('recent-games-category');
             const key = games.map(game => game.id).join(',');
-            if (previous?.dataset.gameIds === key) return;
-            const { section } = createGameCategory('最近游玩', games, 'recent-games-title');
-            section.id = 'recent-games-category';
-            section.dataset.gameIds = key;
-            if (previous) previous.replaceWith(section);
-            else document.getElementById('platform-games-grid').prepend(section);
-            applyGameSearchFilter();
+            if (recent.dataset.gameIds === key) return;
+            recent.dataset.gameIds = key;
+            recent.hidden = !games.length;
+            recent.querySelectorAll('button').forEach(button => button.remove());
+            for (const game of games) {
+                const button = document.createElement('button');
+                button.textContent = game.name;
+                button.onclick = () => openCreate(game);
+                recent.append(button);
+            }
         }
 
         let recentAccountId = null;
@@ -1690,108 +1017,68 @@
         }
 
         function renderGamesCatalog() {
-            const gridContainer = document.getElementById('platform-games-grid');
-            const prevQuery = document.getElementById('gameSearchInput')?.value || '';
-            gridContainer.innerHTML = '';
-
-            const categories = window.QiGameCatalog.categories;
-            const fragment = document.createDocumentFragment();
-            let firstCategoryRendered = false;
-
-            for (let catIdx = 0; catIdx < categories.length; catIdx++) {
-                const cat = categories[catIdx];
-                const catGames = GAMES_DATA.filter(g => g.category === cat);
-                if (!catGames.length) continue;
-
-                const { section, head } = createGameCategory(cat, catGames, `game-category-title-${catIdx}`);
-
-                if (!firstCategoryRendered) {
-                    firstCategoryRendered = true;
-                    head.classList.add('is-first-category');
-
-                    const tools = document.createElement('div');
-                    tools.className = 'game-category-head-tools';
-
-                    const viewMode = document.createElement('div');
-                    viewMode.className = 'game-view-mode';
-                    viewMode.setAttribute('role', 'radiogroup');
-                    viewMode.setAttribute('aria-label', '棋类展示方式');
-
-                    const makeOption = (value, labelText) => {
-                        const label = document.createElement('label');
-                        label.className = 'game-view-mode-option';
-                        const radio = document.createElement('input');
-                        radio.type = 'radio';
-                        radio.name = 'gameViewMode';
-                        radio.value = value;
-                        radio.checked = gamesViewMode === value;
-                        radio.addEventListener('change', () => {
-                            if (!radio.checked) return;
-                            gamesViewMode = value;
-                            syncGamesViewMode();
-                        });
-                        label.append(radio, document.createTextNode(labelText));
-                        return label;
-                    };
-
-                    viewMode.append(
-                        makeOption('card', '显示卡片'),
-                        makeOption('list', '显示列表')
-                    );
-
-                    const search = document.createElement('input');
-                    search.type = 'search';
-                    search.id = 'gameSearchInput';
-                    search.className = 'game-search-input';
-                    search.placeholder = '搜索棋类…';
-                    search.autocomplete = 'off';
-                    search.setAttribute('enterkeyhint', 'search');
-                    search.setAttribute('aria-label', '搜索棋类');
-                    search.value = prevQuery;
-                    search.addEventListener('input', applyGameSearchFilter);
-                    search.addEventListener('search', applyGameSearchFilter);
-
-                    tools.append(viewMode, search);
-                    head.appendChild(tools);
-                }
-
-                fragment.appendChild(section);
+            const grid = document.getElementById('platform-games-grid');
+            const gamesByCategory = new Map();
+            for (const label of window.QiGameCatalog.categories) {
+                const games = GAMES_DATA.filter(game => game.category === label);
+                if (games.length) gamesByCategory.set(label, games);
             }
-
-            gridContainer.appendChild(fragment);
-            syncGamesViewMode();
+            for (const label of ['', ...gamesByCategory.keys()]) {
+                const button = document.createElement('button');
+                button.textContent = label.split('/')[0] || '全部';
+                button.title = label || '全部棋类';
+                button.setAttribute('aria-pressed', String(!label));
+                button.onclick = () => {
+                    selectedCategory = label;
+                    for (const item of categories.children) item.setAttribute('aria-pressed', String(item === button));
+                    applyGameSearchFilter();
+                };
+                categories.append(button);
+                if (label) {
+                    const { section } = createGameCategory(label, gamesByCategory.get(label), 'game-category-title-' + grid.childElementCount);
+                    section.dataset.category = label;
+                    grid.append(section);
+                }
+            }
             applyGameSearchFilter();
         }
 
         function applyGameSearchFilter() {
-            const input = document.getElementById('gameSearchInput');
-            const query = (input && input.value ? String(input.value) : '').trim().toLowerCase();
-            const rows = document.querySelectorAll('#platform-games-grid .game-category-row');
-
-            rows.forEach((row) => {
-                const cards = row.querySelectorAll('.game-card');
-                const keepHead = !!row.querySelector('#gameSearchInput');
-                let visibleCount = 0;
-                cards.forEach((card) => {
-                    if (!query) {
-                        card.classList.remove('is-search-hidden');
-                        visibleCount += 1;
-                        return;
+            const query = search.value.trim().toLowerCase();
+            let any = false;
+            for (const row of document.querySelectorAll('.game-category-row')) {
+                let visible = false;
+                if (!selectedCategory || row.dataset.category === selectedCategory) {
+                    for (const card of row.querySelectorAll('.game-card')) {
+                        const data = card.dataset;
+                        const match = !query || [data.gameName, data.gameId, data.gameIntro, data.gameCategory]
+                            .some(value => value.toLowerCase().includes(query));
+                        card.hidden = !match;
+                        if (match) visible = true;
                     }
-                    const haystack = [
-                        card.dataset.gameName || '',
-                        card.dataset.gameId || '',
-                        card.dataset.gameIntro || '',
-                        card.dataset.gameCategory || ''
-                    ].join(' ').toLowerCase();
-                    const matched = haystack.includes(query);
-                    card.classList.toggle('is-search-hidden', !matched);
-                    if (matched) visibleCount += 1;
-                });
-                // 首个分类头含搜索框，即使无匹配也不隐藏整行
-                row.classList.toggle('is-search-hidden', visibleCount === 0 && !keepHead);
-            });
+                }
+                row.hidden = !visible;
+                if (visible) any = true;
+            }
+            document.getElementById('noResults').hidden = any;
         }
+
+        search.addEventListener('input', applyGameSearchFilter);
+        viewButton.onclick = () => {
+            const list = platform.classList.toggle('games-view-list');
+            viewButton.title = list ? '显示卡片' : '显示列表';
+            viewButton.querySelector('span').textContent = viewButton.title;
+        };
+        document.getElementById('featureCreate').onclick = () => openCreate({id: 'random', name: '随机棋类', enabled: true});
+        const roomsToggle = document.getElementById('roomsToggle');
+        function toggleRooms() {
+            const open = document.getElementById('roomsPanel').classList.toggle('open');
+            roomsToggle.setAttribute('aria-expanded', String(open));
+            if (open) document.getElementById('roomsClose').focus();
+            else roomsToggle.focus();
+        }
+        roomsToggle.onclick = toggleRooms;
+        document.getElementById('roomsClose').onclick = toggleRooms;
 
         async function createRoom(game, password) {
             try {
@@ -1806,7 +1093,7 @@
                     try {
                         sessionStorage.setItem('qiLobbyFreshRoom', JSON.stringify({
                             roomId: String(data.roomId),
-                            gameId: game.id
+                            gameId: data.gameId || game.id
                         }));
                     } catch (e) {}
                     window.location.href = `${ROOM_URL_BASE}/${data.roomId}`;

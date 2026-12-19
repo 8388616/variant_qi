@@ -1,11 +1,15 @@
 const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
 const NEUTRAL = 10000;
+const GAME_ID = 'neutral-stone-weiqi';
+const SHARED_ID = 'shared-stone-weiqi';
+const SUB_GAME_NAMES = new Map([[GAME_ID, '中立子围棋'], [SHARED_ID, '公共子围棋']]);
 
 class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
 {
     constructor(room, initialSize = 19) {
         super(room);
+        this.subGameId = GAME_ID;
         this.editBoardAllowedValues = [0, 1, 2, NEUTRAL];
         this.afterEditBoard = function () {
             this.initialNeutralStones = [];
@@ -157,25 +161,20 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
 
     tryPlaceStone(boardBefore, row, col, playerVal)
     {
-        if (boardBefore[row][col] !== 0)
-             return null;
+        if (boardBefore[row]?.[col] !== 0) return null;
         const newBoard = this.copyBoard(boardBefore);
         newBoard[row][col] = playerVal;
-
+        // 两种子规则共用同一盘面编码。前一轮提掉的棋子可以给下一轮的棋串供气。
+        const opponent = 3 - playerVal;
+        const order = this.subGameId === SHARED_ID ? [opponent, NEUTRAL] : [NEUTRAL, opponent];
         const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-        const toRemove = [];
-        for (let [dr, dc] of dirs)
-        {
-            const nr = row + dr, nc = col + dc;
-            if (nr < 0 || nr >= this.boardSize || nc < 0 || nc >= this.boardSize)
-                continue;
-            const v = newBoard[nr][nc];
-            if ((v === NEUTRAL || v === 3 - playerVal) && !this.hasLiberty(newBoard, nr, nc))
-                toRemove.push({ row: nr, col: nc, color: v });
+        for (const color of order) {
+            for (const [dr, dc] of dirs) {
+                const nr = row + dr, nc = col + dc;
+                if (newBoard[nr]?.[nc] === color && !this.hasLiberty(newBoard, nr, nc))
+                    this.removeGroup(newBoard, nr, nc, color);
+            }
         }
-        for (const stone of toRemove)
-            if (newBoard[stone.row][stone.col] === stone.color)
-                this.removeGroup(newBoard, stone.row, stone.col, stone.color);
         if (!this.hasLiberty(newBoard, row, col))
             this.removeGroup(newBoard, row, col, playerVal);
         return newBoard;
@@ -185,7 +184,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
         if (self.gameOver) return;
         if (!slot || slot !== (self.currentPlayer === 1 ? 'player1' : 'player2')) return;
         const { row, col } = msg;
-        if (row < 0 || row >= self.boardSize || col < 0 || col >= self.boardSize) return;
+        if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || row >= self.boardSize || col < 0 || col >= self.boardSize) return;
         if (self.board[row][col] !== 0) return;
         const playerVal = self.currentPlayer === 1 ? 1 : 2;
         const newBoard = self.tryPlaceStone(self.board, row, col, playerVal);
@@ -240,6 +239,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
             ? this.copyBoard(this.openingBoard)
             : this.copyBoard(this.board);
         return {
+            subGameId: this.subGameId,
             board: this.board,
             initialBoard,
             komi: qiEffectiveKomi(this, 4.75),
@@ -273,6 +273,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
             ? this.copyBoard(this.openingBoard)
             : this.copyBoard(this.board);
         return {
+            subGameId: this.subGameId,
             board: this.board,
             initialBoard,
             komi: qiEffectiveKomi(this, 4.75),
@@ -309,6 +310,10 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
 
         switch (msg.type)
         {
+            case 'setSubGame':
+                this.setSubGame(msg.subGameId, ws);
+                break;
+
             case 'selectColor':
                 qiProtocol.selectColor(this, ws, msg, { afterColorAssigned: (logic, _ws, s) => logic.afterColorAssigned(_ws, s) });
                 break;
@@ -511,8 +516,9 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
         }
         return {
             format: 'muzei',
-            game: '中立子围棋',
-            gameId: 'neutral-stone-weiqi',
+            gameType: SUB_GAME_NAMES.get(this.subGameId),
+            gameId: GAME_ID,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: qiEffectiveKomi(this, 4.75),
             players: { player1: '', player2: '' },
@@ -568,10 +574,12 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
     }
 
     importRecord(data, requesterWs) {
-        if (!data || (data.gameId && data.gameId !== 'neutral-stone-weiqi' && data.game !== '中立子围棋')) {
+        const subGameId = data?.subGameId ?? GAME_ID;
+        if (!data || (data.gameId && data.gameId !== GAME_ID) || !SUB_GAME_NAMES.has(subGameId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要中立子围棋棋谱）。' }));
             return;
         }
+        this.subGameId = subGameId;
         if (data.boardSize && data.boardSize >= 7 && data.boardSize <= 21) {
             this.boardSize = data.boardSize;
             this.NEUTRAL_COUNT = Math.floor(0.083 * this.boardSize * this.boardSize);
@@ -658,6 +666,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
             type: 'importSuccess',
             ...this.getState(),
             replayData: {
+                subGameId: this.subGameId,
                 initialPosition: data.initialPosition || [],
                 moves: this.moveCoords.map(m => ({ ...m }))
             }
@@ -668,16 +677,28 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
         return this.moveHistory.length;
     }
 
-    setBoardSize(newSize, requesterWs)
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAME_NAMES.has(subGameId)) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
+            return false;
+        }
+        if (subGameId === this.subGameId) return false;
+        return this.setBoardSize(this.boardSize, requesterWs, subGameId);
+    }
+
+    setBoardSize(newSize, requesterWs, subGameId = this.subGameId)
     {
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效' }));
             return false;
         }
         if (!qiProtocol.canChangeRoomSettings(this)) {
+            this.sendState(requesterWs);
             return false;
         }
+        const changed = subGameId !== this.subGameId;
         qiProtocol.prepareRoomSettingsChange(this);
+        this.subGameId = subGameId;
         this.boardSize = newSize;
         this.NEUTRAL_COUNT = Math.floor(0.083 * this.boardSize * this.boardSize);
         const { board, initialNeutralStones } = this.generateNeutralStonesAndBoard();
@@ -695,7 +716,7 @@ class NeutralStoneWeiqiRoom extends QiTwoPlayerRoomBase
         this.passCounter = 0;
         this.gameOver = false;
         this.winner = null;
-        this.broadcast({ type: 'boardSizeChanged', ...this.getInitialState() });
+        this.broadcast({ type: changed ? 'subGameChanged' : 'boardSizeChanged', ...this.getInitialState() });
         return true;
     }
 

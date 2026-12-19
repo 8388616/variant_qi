@@ -490,7 +490,7 @@ class LargeSmallCircleWeiqiRoom extends QiTwoPlayerRoomBase {
     /** 形势判断/数点用的领先目数（Benson 保活 + 确定领地覆盖；四种棋盘同一套算法） */
     computeLead() {
         const bensonOf = (bd) => gridGraphWeiqiRules.bensonAlive(
-            bd, this.gridH, this.gridW, this._nb(), (r, c) => this.isValidVertex(r, c)
+            bd, this.gridW, this.gridH, this._nb(), (r, c) => this.isValidVertex(r, c)
         );
         const benson = bensonOf(this.board);
         let liveBoard = this.removeDeadAndDying(this.board);

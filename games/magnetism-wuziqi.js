@@ -327,7 +327,7 @@ class MagnetismWuziqiRoom extends QiTwoPlayerRoomBase {
     }
 
     setBoardSize(newSize, requesterWs) {
-        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 15) {
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效。' }));
             return false;
         }
@@ -349,7 +349,7 @@ class MagnetismWuziqiRoom extends QiTwoPlayerRoomBase {
             return;
         }
         const newSize = data.boardSize || 13;
-        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 15) {
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中棋盘大小无效。' }));
             return;
         }

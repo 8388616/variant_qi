@@ -587,11 +587,7 @@ return {
         const BOARD_SIZE = 5;
 
         const canvas = document.getElementById('goBoard');
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = CANVAS_SIZE * dpr;
-        canvas.height = CANVAS_SIZE * dpr;
-        const ctx2d = canvas.getContext('2d');
-        ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ctx2d = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
 
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');

@@ -5,7 +5,7 @@ window.RoomPlugins["random-instability-wuziqi"] = {
         "rulesHtml": "基本规则同五子棋。<br /><br />每个棋子都会获得一个随机寿命。每下一手棋所有棋子的寿命减1，寿命归零的棋子消失。<br><br />随着棋局的进程，棋子寿命的随机范围会逐渐增长。<br /><br />",
         "defaultKomiText": "无禁手",
         "boardSizeMin": 7,
-        "boardSizeMax": 15,
+        "boardSizeMax": 21,
         "defaultBoardSize": 9,
         "minLib": 1,
         "recordDownloadPrefix": "随机不稳定五子棋",
@@ -110,7 +110,7 @@ let BOARD_SIZE = 9;
 
         // DOM
         const canvas = document.getElementById('goBoard');
-        const ctx = canvas.getContext('2d');
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');
@@ -1359,7 +1359,7 @@ syncState,
                     if (typeof pickIntersectionAtCanvas === 'function') {
                         const canvasEl = document.getElementById('goBoard');
                         const rect = canvasEl.getBoundingClientRect();
-                        const scale = canvasEl.width / rect.width;
+                        const scale = 600 / rect.width;
                         return pickIntersectionAtCanvas((clientX - rect.left) * scale, (clientY - rect.top) * scale);
                     }
                     return null;

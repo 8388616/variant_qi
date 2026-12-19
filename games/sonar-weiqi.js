@@ -98,7 +98,7 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
         if (this.gameOver) return false;
         if (!this.matchStarted) return false;
         if (this.tcNego || this.tcSettings === null) return false;
-        if (!this.tcClock || !this.tcClock.timed) return true;
+        if (this.pendingScore) return false;
         return slot === (this.currentPlayer === 1 ? 'player1' : 'player2');
     }
 
@@ -369,41 +369,13 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
         return this.buildViewBoardFromState(this.board, this.invisible, slot, this.gameOver);
     }
 
-    buildInvisibleTintFromState(board, inv, slot, gameOver) {
+    // 只从该座位已可见的棋子中筛选，避免透明标记泄露视野外的坐标。
+    buildInvisibleTintForView(view, inv) {
         const list = [];
-        if (gameOver) return list;
-        if (slot !== 'player1' && slot !== 'player2') return list;
+        if (this.gameOver) return list;
         for (let r = 0; r < this.boardSize; r++) {
             for (let c = 0; c < this.boardSize; c++) {
-                if (board[r][c] === 0) continue;
-                if (!inv[r][c]) continue;
-                if (slot === 'player1' && board[r][c] === 1) {
-                    list.push({ row: r, col: c });
-                } else if (slot === 'player2' && board[r][c] === 2) {
-                    list.push({ row: r, col: c });
-                }
-            }
-        }
-        return list;
-    }
-
-    buildInvisibleTint(slot) {
-        return this.buildInvisibleTintFromState(this.board, this.invisible, slot, this.gameOver);
-    }
-
-    /** 与客户端 liveReplay 逐步 tint 一致：每步为 "row,col" 字符串数组 */
-    buildInvisibleTintKeyStringsFromState(board, inv, slot, gameOver) {
-        if (gameOver) return [];
-        if (slot !== 'player1' && slot !== 'player2') return [];
-        const list = [];
-        for (let r = 0; r < this.boardSize; r++) {
-            for (let c = 0; c < this.boardSize; c++) {
-                if (board[r][c] === 0) continue;
-                if (!inv[r][c]) continue;
-                if (slot === 'player1' && board[r][c] === 1)
-                    list.push(`${r},${c}`);
-                else if (slot === 'player2' && board[r][c] === 2)
-                    list.push(`${r},${c}`);
+                if (view[r][c] && inv[r][c]) list.push({ row: r, col: c });
             }
         }
         return list;
@@ -420,20 +392,6 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
             board = this.copyBoard(this.historyBoards[i]);
             inv = this.copyInvisible(this.historyInvisible[i]);
             out.push(this.buildViewBoardFromState(board, inv, slot, gameOver));
-        }
-        return out;
-    }
-
-    buildReplayInvisibleTintKeyStringsForSlot(slot) {
-        const gameOver = this.gameOver;
-        const out = [];
-        let board = this.copyBoard(this.openingBoard);
-        let inv = this.emptyInvisible();
-        out.push(this.buildInvisibleTintKeyStringsFromState(board, inv, slot, gameOver));
-        for (let i = 0; i < this.historyBoards.length; i++) {
-            board = this.copyBoard(this.historyBoards[i]);
-            inv = this.copyInvisible(this.historyInvisible[i]);
-            out.push(this.buildInvisibleTintKeyStringsFromState(board, inv, slot, gameOver));
         }
         return out;
     }
@@ -505,12 +463,70 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
         }).map(m => ({ row: m.row, col: m.col, color: m.color }));
     }
 
+    // 公共开局、离座等消息只能使用观战视角。对局中的每手仍按连接分别广播。
+    getState() {
+        return this.getStateForClient(null);
+    }
+
+    // sonar_observe 只允许电脑自己的逐手观察。历史帧按当时的视野构造，
+    // 不读之后可能因显形而被回写的 move.invisible / concealedFromOpponent。
+    katagoSonarFrames() {
+        const slot = this.computerSlot;
+        if (slot !== 'player1' && slot !== 'player2') throw new Error('声呐围棋缺少电脑座位');
+        const me = slot === 'player1' ? 1 : 2;
+        const frames = [];
+        const cache = this._sonarFrames ??= new WeakMap();
+        for (let hand = 0; hand <= this.moveCoords.length; hand++) {
+            const board = hand ? this.historyBoards[hand - 1] : this.openingBoard;
+            const inv = hand ? this.historyInvisible[hand - 1] : null;
+            const plain = this.plainWeiqiStartHand != null && hand >= this.plainWeiqiStartHand - 1;
+            const cached = cache.get(board);
+            if (cached && cached.slot === slot && cached.inv === inv && cached.plain === plain) {
+                frames.push(cached.frame);
+                continue;
+            }
+            const hidden = inv || this.emptyInvisible();
+            const view = this.buildViewBoardFromState(board, hidden, slot, false);
+            const counts = this.countInvisibleOn(board, hidden);
+            const mine = me === 1 ? counts.black : counts.white;
+            const theirs = me === 1 ? counts.white : counts.black;
+            // 与 GTP 坐标换算一致，网站 row=0 对应引擎首行。
+            let cells = '';
+            for (let r = 0; r < this.boardSize; r++) {
+                for (let c = 0; c < this.boardSize; c++) {
+                    const v = view[r][c];
+                    if (!v) cells += '0';
+                    else if (hidden[r][c]) cells += v === me ? '1' : '2';
+                    else cells += v === me ? '3' : '4';
+                }
+            }
+            const move = this.moveCoords[hand - 1];
+            let event = 's', index = -1;
+            if (move?.reason === 'hitInvisible') {
+                event = 'h';
+                index = move.revealRow * this.boardSize + move.revealCol;
+            } else if (move?.type === 'pass') {
+                event = 'p';
+            } else if (move) {
+                if (move.player === slot) event = 'm';
+                else event = view[move.row][move.col] === 3 - me ? 'o' : 'u';
+                if (event !== 'u') index = move.row * this.boardSize + move.col;
+            }
+            const frame = [event, index, mine, theirs, Number(plain), cells].join(':');
+            cache.set(board, { slot, inv, plain, frame });
+            frames.push(frame);
+        }
+        return frames.join(' ');
+    }
+
     getStateForClient(ws) {
         const slot = this.room.getSlotByWs(ws);
+        const board = this.buildViewBoard(slot);
+        const replayViewBoards = this.buildReplayViewBoardsForSlot(slot);
         return {
             boardSize: this.boardSize,
-            board: this.buildViewBoard(slot),
-            invisibleTint: this.buildInvisibleTint(slot),
+            board,
+            invisibleTint: this.buildInvisibleTintForView(board, this.invisible),
             useServerBoard: true,
             numberOfHands: 1 + this.historyBoards.length,
             currentPlayer: this.currentPlayer,
@@ -522,8 +538,9 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
             plainWeiqiStartHand: this.plainWeiqiStartHand,
             invisibleStoneCounts: this.getInvisibleStoneCounts(),
             invisibleStoneCountsTimeline: this.buildInvisibleStoneCountsTimeline(),
-            replayViewBoards: this.buildReplayViewBoardsForSlot(slot),
-            replayViewInvisibleTints: this.buildReplayInvisibleTintKeyStringsForSlot(slot),
+            replayViewBoards,
+            replayViewInvisibleTints: replayViewBoards.map((view, step) => step === 0 ? [] :
+                this.buildInvisibleTintForView(view, this.historyInvisible[step - 1]).map(p => p.row + ',' + p.col)),
             /** 完整手顺；对局中向对方/观战者不下发隐身子坐标（与 filterMoveCoordsForSlot 一致）。终局后全员下发完整手顺。 */
             replaySync: {
                 initialPosition: encodeInitialPositionCompact(this.openingBoard, this.boardSize),
@@ -579,8 +596,125 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
         const proposalMsg = { type: 'scoreProposal', lead };
         this.broadcastState('scoreCountingStarted');
         requester.send(JSON.stringify(proposalMsg));
-        opponent.send(JSON.stringify(proposalMsg));
+        if (opponent !== requester) opponent.send(JSON.stringify(proposalMsg));
         this.pendingScore = { requester, opponent, agreed: new Set() };
+    }
+
+    applyKatagoMove(slot, row, col) {
+        const before = this.moveHistory.length;
+        this._resolveMove(slot, row, col);
+        return this.moveHistory.length > before;
+    }
+
+    _resolveMove(slot, row, col, ws) {
+        if (!Number.isInteger(row) || !Number.isInteger(col)
+            || row < 0 || row >= this.boardSize || col < 0 || col >= this.boardSize) return;
+        const playerVal = this.currentPlayer === 1 ? 1 : 2;
+        const enemyVal = 3 - playerVal;
+
+        if (this.board[row][col] !== 0) {
+            if (this.board[row][col] === enemyVal && this.invisible[row][col]) {
+                this.invisible[row][col] = false;
+                const enemySlot = enemyVal === 1 ? 'black' : 'white';
+                this.revealMoveAt(row, col, enemySlot);
+                this.historyBoardSet.add(this.superKoSeedKey());
+                this.historyBoards.push(this.copyBoard(this.board));
+                this.historyInvisible.push(this.copyInvisible(this.invisible));
+                this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+                this.moveHistory.push(slot);
+                this.moveCoords.push({
+                    type: 'pass',
+                    player: slot,
+                    reason: 'hitInvisible',
+                    revealRow: row,
+                    revealCol: col
+                });
+                this.lastMoveMarkers = [];
+                this.currentPlayer = 3 - this.currentPlayer;
+                this.passCounter = 0;
+                this._syncClockAfterTurnChange();
+                this.broadcastState('invisibleReveal', { reason: 'hitPass', row, col });
+            }
+            return;
+        }
+
+        const oldBoard = this.copyBoard(this.board);
+        const newBoard = this.tryPlaceStone(this.board, row, col, playerVal);
+        if (!newBoard) return;
+        // 禁全同要连隐身分布一起比，而隐身是「这一手之后」才更新（提子显形、新子隐身、参与提子的隐身子显形），
+        // 所以判定挪到下面隐身更新之后再做；先存一份现场，被判禁全同时回滚（那些改动都在判定之前做了）。
+        const invBefore = this.copyInvisible(this.invisible);
+        const recordFlagsBefore = this.moveCoords.map((m) => [m.invisible, m.concealedFromOpponent]);
+
+        const nextHand = this.moveHistory.length + 1;
+        const isInvisibleStone =
+            (this.plainWeiqiStartHand == null || nextHand < this.plainWeiqiStartHand);
+
+        this.board = this.copyBoard(newBoard);
+        const removed = this.removedStonesForCapture(oldBoard, this.board, row, col, playerVal);
+        for (const { row: rr, col: cc } of removed)
+            this.invisible[rr][cc] = false;
+
+        for (const { row: rr, col: cc, color } of removed) {
+            const ps = color === 1 ? 'black' : 'white';
+            this.revealMoveAt(rr, cc, ps);
+        }
+
+        // 须先于 revealParticipatingInvisibleForCapture 标记本手隐身子，否则邻格显形遍历时该点仍为 false，参与提子的新落隐身子不会被显形。
+        if (isInvisibleStone && this.board[row][col] === playerVal) {
+            this.invisible[row][col] = true;
+        }
+
+        this.revealParticipatingInvisibleForCapture(removed);
+
+        const newBoardStr = this.superKoKey(this.board, this.invisible);
+        if (this.historyBoardSet.has(newBoardStr)) {
+            // 这一手判禁全同：盘面、隐身分布、历史着法上的隐身标记全部回滚（都在判定之前改过了）
+            this.board = oldBoard;
+            this.invisible = invBefore;
+            this.moveCoords.forEach((m, i) => {
+                const f = recordFlagsBefore[i];
+                if (f) { m.invisible = f[0]; m.concealedFromOpponent = f[1]; }
+            });
+            ws?.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
+            return;
+        }
+
+        this.historyBoards.push(this.copyBoard(this.board));
+        this.historyInvisible.push(this.copyInvisible(this.invisible));
+        this.historyBoardSet.add(newBoardStr);
+        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+        this.moveHistory.push(slot);
+        this.moveCoords.push({
+            type: 'move',
+            player: slot,
+            row,
+            col,
+            invisible: !!this.invisible[row][col],
+            concealedFromOpponent: !!(this.invisible[row][col])
+        });
+        this.lastMoveMarkers = [{ row, col, color: playerVal }];
+        this.currentPlayer = 3 - this.currentPlayer;
+        this.passCounter = 0;
+        this.broadcastState('move');
+        this._syncClockAfterTurnChange();
+    }
+
+    _resolvePass(slot, onDoublePass) {
+        this.historyBoards.push(this.copyBoard(this.board));
+        this.historyInvisible.push(this.copyInvisible(this.invisible));
+        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+        this.moveHistory.push(slot);
+        this.moveCoords.push({ type: 'pass', player: slot });
+        this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
+        this.passCounter++;
+        this.lastMoveMarkers = [];
+        this.broadcastState('pass');
+        this._syncClockAfterTurnChange();
+        if (this.passCounter >= 2) {
+            this.passCounter = 0;
+            onDoublePass();
+        }
     }
 
     handleMessage(ws, msg) {
@@ -613,128 +747,19 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
                     this.setBoardSize(msg.size, ws);
                 break;
 
-            case 'move': {
-                if (!this._timeAllowsPlay(slot)) return;
-                if (!this._drainClockBeforeMove(slot)) return;
-                const row = msg.row, col = msg.col;
-                if (row < 0 || row >= this.boardSize || col < 0 || col >= this.boardSize) return;
-
-                const playerVal = this.currentPlayer === 1 ? 1 : 2;
-                const enemyVal = 3 - playerVal;
-
-                if (this.board[row][col] !== 0) {
-                    if (this.board[row][col] === enemyVal && this.invisible[row][col]) {
-                        this.invisible[row][col] = false;
-                        const enemySlot = enemyVal === 1 ? 'black' : 'white';
-                        this.revealMoveAt(row, col, enemySlot);
-                        this.historyBoardSet.add(this.superKoSeedKey());
-                        this.historyBoards.push(this.copyBoard(this.board));
-                        this.historyInvisible.push(this.copyInvisible(this.invisible));
-                        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
-                        this.moveHistory.push(slot);
-                        this.moveCoords.push({
-                            type: 'pass',
-                            player: slot,
-                            reason: 'hitInvisible',
-                            revealRow: row,
-                            revealCol: col
-                        });
-                        this.lastMoveMarkers = [];
-                        this.currentPlayer = 3 - this.currentPlayer;
-                        this.passCounter = 0;
-                        this._syncClockAfterTurnChange();
-                        this.broadcastState('invisibleReveal', { reason: 'hitPass', row, col });
-                    }
-                    return;
-                }
-
-                const oldBoard = this.copyBoard(this.board);
-                const newBoard = this.tryPlaceStone(this.board, row, col, playerVal);
-                if (!newBoard) return;
-                // 禁全同要连隐身分布一起比，而隐身是「这一手之后」才更新（提子显形、新子隐身、参与提子的隐身子显形），
-                // 所以判定挪到下面隐身更新之后再做；先存一份现场，被判禁全同时回滚（那些改动都在判定之前做了）。
-                const invBefore = this.copyInvisible(this.invisible);
-                const recordFlagsBefore = this.moveCoords.map((m) => [m.invisible, m.concealedFromOpponent]);
-
-                const nextHand = this.moveHistory.length + 1;
-                const isInvisibleStone =
-                    (this.plainWeiqiStartHand == null || nextHand < this.plainWeiqiStartHand);
-
-                this.board = this.copyBoard(newBoard);
-                const removed = this.removedStonesForCapture(oldBoard, this.board, row, col, playerVal);
-                for (const { row: rr, col: cc } of removed)
-                    this.invisible[rr][cc] = false;
-
-                for (const { row: rr, col: cc, color } of removed) {
-                    const ps = color === 1 ? 'black' : 'white';
-                    this.revealMoveAt(rr, cc, ps);
-                }
-
-                // 须先于 revealParticipatingInvisibleForCapture 标记本手隐身子，否则邻格显形遍历时该点仍为 false，参与提子的新落隐身子不会被显形。
-                if (isInvisibleStone && this.board[row][col] === playerVal) {
-                    this.invisible[row][col] = true;
-                }
-
-                this.revealParticipatingInvisibleForCapture(removed);
-
-                const newBoardStr = this.superKoKey(this.board, this.invisible);
-                if (this.historyBoardSet.has(newBoardStr)) {
-                    // 这一手判禁全同：盘面、隐身分布、历史着法上的隐身标记全部回滚（都在判定之前改过了）
-                    this.board = oldBoard;
-                    this.invisible = invBefore;
-                    this.moveCoords.forEach((m, i) => {
-                        const f = recordFlagsBefore[i];
-                        if (f) { m.invisible = f[0]; m.concealedFromOpponent = f[1]; }
-                    });
-                    ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
-                    return;
-                }
-
-                this.historyBoards.push(this.copyBoard(this.board));
-                this.historyInvisible.push(this.copyInvisible(this.invisible));
-                this.historyBoardSet.add(newBoardStr);
-                this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
-                this.moveHistory.push(slot);
-                this.moveCoords.push({
-                    type: 'move',
-                    player: slot,
-                    row,
-                    col,
-                    invisible: !!this.invisible[row][col],
-                    concealedFromOpponent: !!(this.invisible[row][col])
-                });
-                this.lastMoveMarkers = [{ row, col, color: playerVal }];
-                this.currentPlayer = 3 - this.currentPlayer;
-                this.passCounter = 0;
-                this.broadcastState('move');
-                this._syncClockAfterTurnChange();
-                break;
-            }
-
+            case 'move':
             case 'pass':
-                if (!this._timeAllowsPlay(slot)) return;
-                if (!this._drainClockBeforeMove(slot)) return;
-                this.historyBoards.push(this.copyBoard(this.board));
-                this.historyInvisible.push(this.copyInvisible(this.invisible));
-                this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
-                this.moveHistory.push(slot);
-                this.moveCoords.push({ type: 'pass', player: slot });
-                this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
-                this.passCounter++;
-                this.lastMoveMarkers = [];
-                this.broadcastState('pass');
-                this._syncClockAfterTurnChange();
-                if (this.passCounter >= 2) {
-                    this.passCounter = 0;
-                    const blackPlayer = room.getPlayerBySlot('player1');
-                    const whitePlayer = room.getPlayerBySlot('player2');
-                    if (blackPlayer && whitePlayer) {
-                        this.startScoreCounting(blackPlayer, whitePlayer);
-                    } else {
+                if (!this._timeAllowsPlay(slot) || !this._drainClockBeforeMove(slot)) return;
+                if (msg.type === 'move') this._resolveMove(slot, msg.row, msg.col, ws);
+                else this._resolvePass(slot, () => {
+                    const black = room.getPlayerBySlot('player1');
+                    const white = room.getPlayerBySlot('player2');
+                    if (black && white) this.startScoreCounting(black, white);
+                    else {
                         this.gameOver = true;
                         this.broadcastState('endAgreed');
                     }
-                }
+                });
                 break;
 
             case 'requestUndo':
@@ -897,7 +922,7 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
             this.currentPlayer = 3 - this.currentPlayer;
         }
         if (this.historyBoards.length === 0) {
-            this.board = this.emptyBoard();
+            this.board = this.copyBoard(this.openingBoard);
             this.invisible = this.emptyInvisible();
         } else {
             this.board = this.copyBoard(this.historyBoards.at(-1));
@@ -907,6 +932,8 @@ class SonarWeiqiRoom extends QiTwoPlayerRoomBase {
             this.plainWeiqiStartHand = null;
         else if (this.plainWeiqiStartHand != null && this.moveHistory.length < this.plainWeiqiStartHand - 1)
             this.plainWeiqiStartHand = null;
+        const last = this.moveCoords.at(-1);
+        this.passCounter = last?.type === 'pass' && last.reason !== 'hitInvisible' ? 1 : 0;
         this.broadcastState('undoAccept');
     }
 

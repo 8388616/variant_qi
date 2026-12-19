@@ -33,6 +33,11 @@ window.RoomPlugins['bridge-weiqi'] = {
             {
                 "value": "bridge",
                 "label": "桥"
+            },
+            {
+                "value": "flyover",
+                "label": "立交桥",
+                "cellValue": -2
             }
         ]
     },
@@ -94,21 +99,8 @@ const scoreTitle = document.getElementById('scoreTitle');
         const isMouseDevice = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
         const R = () => QiWeiqiSquarePageRuntime;
         const inBounds = (r, c) => r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE;
-        function resolveBridgeStep(board, row, col, dr, dc) {
-            let r = row + dr, c = col + dc;
-            while (inBounds(r, c) && board[r][c] === BRIDGE) { r += dr; c += dc; }
-            if (!inBounds(r, c)) return null;
-            return [r, c];
-        }
         function getBridgeNeighbors(board, row, col) {
-            const dirs = [[-1,0],[1,0],[0,-1],[0,1]], out = [], seen = new Set();
-            for (const [dr, dc] of dirs) {
-                const p = resolveBridgeStep(board, row, col, dr, dc);
-                if (!p) continue;
-                const key = p[0] + ',' + p[1];
-                if (!seen.has(key)) { seen.add(key); out.push(p); }
-            }
-            return out;
+            return R().bridgeNeighbors(board, row, col, ps.subGameId === FLYOVER);
         }
         function assignTerritoryWithBridgeGraph(liveBoard, boardSize, options = {}) {
             return QiWeiqiSquarePageRuntime.assignTerritoryWithRangeGrid(liveBoard, boardSize, boardSize,
@@ -176,8 +168,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             d.coordLabels(ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
             for (let r = 0; r < ps.BOARD_SIZE; r++)
                 for (let c = 0; c < ps.BOARD_SIZE; c++)
-                    if (ps.board[r][c] === BRIDGE) 
-                        R().drawBridge(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
+                    if (ps.board[r][c] === BRIDGE) {
+                        const draw = ps.subGameId === FLYOVER ? R().drawFlyover : R().drawBridge;
+                        draw(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
+                    }
             const stoneRadius = cellSize * 0.44;
             const markLenDefault = cellSize * 0.352;
             const lowerLastMoveMarker = ps.showMoveNumbers || ps.showEstimateActive;
@@ -290,11 +284,45 @@ const scoreTitle = document.getElementById('scoreTitle');
         });
         pageHolder.page = page;
 
-        const { mobileTwoStepPlacing, clearMobileMovePreview, drawBoard, updateTurn, showEstimate, clearEstimate, downloadRecord,
+        const { mobileTwoStepPlacing, clearMobileMovePreview, drawBoard, updateTurn, showEstimate, clearEstimate,
             showScoreConfirm, hideScoreConfirm, enterReplayMode, exitReplayMode, setReplayStep, updateReplayUI, enterTryPlay, exitTryPlay,
             tryPlayMove, setTryPlayStep, updateTryPlayDisplay, applyLiveViewBoard, updateLiveReplayPanelUI, setLiveViewStep, connectWebSocket, initBoardArray,
             updateBoardGeometry, syncState: syncStateBase, commitMove, getClosestIntersection, canvasCoordsFromClient,
             applyUserBoardMark, updateEditModeUI, clearEditModeUi } = page;
+
+        const STANDARD = 'bridge-weiqi', FLYOVER = 'flyover-weiqi';
+        const names = new Map([[STANDARD, '桥围棋'], [FLYOVER, '立交桥围棋']]);
+        const subSelect = document.getElementById('subGameSelect');
+        subSelect.replaceChildren(...Array.from(names, ([id, label]) => new Option(label, id)));
+        subSelect.style.display = 'inline-block';
+        subSelect.addEventListener('change', () => {
+            const id = subSelect.value;
+            subSelect.value = ps.subGameId;
+            if (id !== ps.subGameId && names.has(id) && ps.ws?.readyState === 1)
+                ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: id }));
+        });
+
+        function useRule(id) {
+            if (!names.has(id) || ps.subGameId === id) return;
+            ps.subGameId = id;
+            subSelect.value = id;
+            window.QiRoomGameSwitcher?.syncSettingsSelect(subSelect);
+            const flyover = id === FLYOVER;
+            document.getElementById('rulesTitle').textContent = names.get(id);
+            document.getElementById('rulesBody').innerHTML = flyover
+                ? '基本规则同围棋。<br /><br />开局时随机生成立交桥，数量约为总点数的8.3%。立交桥上不能落子，也不会被提。<br /><br />立交桥上下左右任意两个方向相通，棋子可以跨桥相连、共用气。例如左、上是白子，右、下是黑子，则两颗白子相连，两颗黑子也相连。'
+                : window.RoomPlugins[STANDARD].shell.rulesHtml;
+            const tools = document.getElementById('editToolSelect');
+            for (const option of tools.options) {
+                if (option.value === 'bridge') option.hidden = flyover;
+                if (option.value === 'flyover') option.hidden = !flyover;
+            }
+            if (tools.selectedOptions[0]?.hidden) {
+                tools.value = flyover ? 'flyover' : 'bridge';
+                tools.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+        useRule(STANDARD);
 
         function syncState(state) {
             ps.bridges = state.bridges || [];
@@ -316,7 +344,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             getWaitingScoreConfirm: () => ps.waitingScoreConfirm, setWaitingScoreConfirm: (v) => { ps.waitingScoreConfirm = v; },
             getIRejected: () => ps.iRejected, setIRejected: (v) => { ps.iRejected = v; },
             colorStatus, scoreTitle, turnDisplay, syncState, updateBoardGeometry,
-            initBoardArray, exitReplayMode, clearEstimate, hideScoreConfirm, showEstimate, clearMobileMovePreview, downloadRecord,
+            initBoardArray, exitReplayMode, clearEstimate, hideScoreConfirm, showEstimate, clearMobileMovePreview,
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, names.get(ps.subGameId)),
             enterReplayMode, updateTurn, updateReplayUI, showScoreConfirm, isMouseDevice, standardWeiqiMatchTime,
             boardSeatOverlay: true,
             onNewGameStarted() {
@@ -325,6 +354,15 @@ const scoreTitle = document.getElementById('scoreTitle');
             onBoardSizeChanged(msg) { syncState(msg); }
         });
         function handleMessage(msg) {
+            const id = (msg.state || msg).subGameId;
+            if (names.has(id) && id !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                clearEditModeUi();
+                ps.liveOpeningBoard = null;
+                ps.liveReplayBoards = [];
+                useRule(id);
+            }
             _weiqiBindings.handleMessage(msg);
             if (msg.type === 'boardSizeChanged') _weiqiBindings.updateRadioStyles();
         }

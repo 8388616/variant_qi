@@ -548,8 +548,9 @@ return {
         const XQ_PAD_BOT = 0.9;
         const xqUnitsW = (R.BOARD_W - 1) + 2 * XQ_PAD_X;
         const xqUnitsH = (R.BOARD_H - 1) + XQ_PAD_TOP + XQ_PAD_BOT;
-        canvas.width = 560;
-        canvas.height = Math.round(560 * xqUnitsH / xqUnitsW);
+        const BOARD_WIDTH = 560;
+        const BOARD_HEIGHT = Math.round(BOARD_WIDTH * xqUnitsH / xqUnitsW);
+        QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard, BOARD_WIDTH, BOARD_HEIGHT);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
@@ -658,7 +659,7 @@ return {
         }
 
         function calcGeometry() {
-            const w = canvas.width, h = canvas.height;
+            const w = BOARD_WIDTH, h = BOARD_HEIGHT;
             cellSize = Math.min(w / xqUnitsW, h / xqUnitsH);
             offsetX = (w - (R.BOARD_W - 1) * cellSize) / 2;
             offsetY = (h - (R.BOARD_H - 1) * cellSize) / 2;
@@ -698,7 +699,7 @@ return {
 
         function drawBoard() {
             calcGeometry();
-            ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+            ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
             ctx2d.lineWidth = 1.8;
             ctx2d.strokeStyle = '#3a281c';
 
@@ -870,6 +871,7 @@ return {
         }
 
         function updateTurn() {
+            document.getElementById('janggiSetupDoneBtn')?.remove();
             if (ps.gameOver) {
                 let text = '';
                 if (ps.winner === 'draw') text = '和棋';
@@ -902,9 +904,6 @@ return {
                 resetScoreBoardLayout();
                 scoreBoard.innerHTML = '';
                 if (ps.mySlot === ps.openingSetup) {
-                    scoreBoard.style.display = 'flex';
-                    scoreBoard.style.justifyContent = 'center';
-                    scoreBoard.style.alignItems = 'center';
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'ctrl-btn';
@@ -916,7 +915,7 @@ return {
                         if (ps.mySlot !== ps.openingSetup) return;
                         ps.ws.send(JSON.stringify({ type: 'setupDone' }));
                     });
-                    scoreBoard.appendChild(btn);
+                    document.getElementById('gameActionTools').appendChild(btn);
                 } else {
                     scoreBoard.innerText = '　';
                 }
@@ -1220,8 +1219,8 @@ return {
 
         function getRowColFromClient(clientX, clientY) {
             const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
+            const scaleX = BOARD_WIDTH / rect.width;
+            const scaleY = BOARD_HEIGHT / rect.height;
             const canvasX = (clientX - rect.left) * scaleX;
             const canvasY = (clientY - rect.top) * scaleY;
             let best = null, bestD = Infinity;
@@ -1346,7 +1345,7 @@ return {
             recordPointToCanvas: (row, col) => {
                 const p = toDisplayCoord(row, col);
                 const xy = { x: offsetX + p.col * cellSize, y: offsetY + p.row * cellSize };
-                return { ...xy, cell: cellSize, size: canvas.width };
+                return { ...xy, cell: cellSize, size: BOARD_WIDTH };
             },
             // 试下虚着：快照型棋种要由棋种自己给出「另一方」的取值，才能生成跳过一手的快照
             tryPlayOppositeSide: (side) => R.oppositeSide(side),

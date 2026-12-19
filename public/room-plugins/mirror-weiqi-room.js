@@ -101,11 +101,12 @@ return {
 
             // Each ray searches for its first usable mirror, then travels that same
             // distance again. Later reflections turn the ray without resetting its budget.
-            function destinations(board, directions, row, col) {
+            function destinations(board, directions, row, col, paths) {
                 const size = board.length;
                 const inside = (r, c) => r >= 0 && r < size && c >= 0 && c < size;
                 const points = new Map([[`${row},${col}`, { row, col }]]);
                 for (const initial of Object.keys(vectors)) {
+                    const path = paths ? [[row, col]] : null;
                     let r = row, c = col, travel = initial, distance = 0, remaining = null;
                     while (true) {
                         const [dr, dc] = vectors[travel];
@@ -117,7 +118,14 @@ return {
                             // A mirror at the endpoint is covered, rather than turning
                             // a ray that has no distance left to travel.
                             if (remaining === 0) {
-                                if (canPlace(board[r][c])) points.set(`${r},${c}`, { row: r, col: c });
+                                if (canPlace(board[r][c])) {
+                                    points.set(`${r},${c}`, { row: r, col: c });
+                                    // 不同路径可能落在同一点，落子去重但保留每条有效路径。
+                                    if (path) {
+                                        path.push([r, c]);
+                                        paths.push(path);
+                                    }
+                                }
                                 break;
                             }
                         } else distance++;
@@ -125,6 +133,7 @@ return {
                         const next = reflect(directions[r] && directions[r][c], travel);
                         if (!next) continue;
                         if (remaining === null) remaining = distance;
+                        path?.push([r, c]);
                         travel = next;
                     }
                 }
@@ -368,7 +377,9 @@ const scoreTitle = document.getElementById('scoreTitle');
                 && (ps.tryPlayMode || (!ps.gameOver && ps.isMyTurn))
                 && ps.board[ps.hoverRow] && mirrorRules.canPlace(ps.board[ps.hoverRow][ps.hoverCol])) {
                 // Use the same unchanged board as placement, including blockers and deduplication.
-                const points = mirrorRules.destinations(ps.board, ps.mirrorDirections, ps.hoverRow, ps.hoverCol);
+                const paths = [];
+                const points = mirrorRules.destinations(ps.board, ps.mirrorDirections, ps.hoverRow, ps.hoverCol, paths);
+                if (paths.length) drawReflectionPaths(paths, stoneRadius);
                 for (const point of points) {
                     d.hoverPreviewStone(ctx, point.row, point.col, ps.board, ps.PADDING, cellSize, hoverOptions);
                 }
@@ -380,6 +391,28 @@ const scoreTitle = document.getElementById('scoreTitle');
                 const scoringBoard = ps.board.map(row => row.map(v => v === -4 ? 0 : v));
                 d.estimateOverlay(ctx, scoringBoard, ps.BOARD_SIZE, ps.PADDING, cellSize, ps.cachedLiveBoard, ps.cachedTerritory);
             }
+        }
+
+        function drawReflectionPaths(paths, stoneRadius) {
+            const black = ps.tryPlayMode ? ps.tryPlayCurrentPlayer === 1 : ps.mySlot === 'player1';
+            const x = col => ps.PADDING + col * ps.CELL_SIZE;
+            const y = row => ps.PADDING + (ps.BOARD_SIZE - 1 - row) * ps.CELL_SIZE;
+            ctx.save();
+            ctx.strokeStyle = black ? '#000' : '#fff';
+            ctx.lineWidth = ps.CELL_SIZE * 0.075;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            for (const path of paths) {
+                // 两端只画到半透明预览棋子的边缘，中途在镜子中心转向。
+                const [r, c] = path[0], [fr, fc] = path[1];
+                ctx.moveTo(x(c) + Math.sign(fc - c) * stoneRadius, y(r) + Math.sign(r - fr) * stoneRadius);
+                const last = path.length - 1;
+                for (let i = 1; i < last; i++) ctx.lineTo(x(path[i][1]), y(path[i][0]));
+                const [er, ec] = path[last], [pr, pc] = path[last - 1];
+                ctx.lineTo(x(ec) + Math.sign(pc - ec) * stoneRadius, y(er) + Math.sign(er - pr) * stoneRadius);
+            }
+            ctx.stroke();
+            ctx.restore();
         }
 
         const domPage = {

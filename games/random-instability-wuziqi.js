@@ -413,7 +413,7 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
     }
 
     setBoardSize(newSize, requesterWs) {
-        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 15) {
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效。' }));
             return false;
         }
@@ -435,7 +435,7 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
             return;
         }
         const newSize = data.boardSize || 9;
-        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 15) {
+        if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中棋盘大小无效。' }));
             return;
         }

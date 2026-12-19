@@ -18,11 +18,12 @@ const mirrorRules = (() => {
 
     // Each ray searches for its first usable mirror, then travels that same
     // distance again. Later reflections turn the ray without resetting its budget.
-    function destinations(board, directions, row, col) {
+    function destinations(board, directions, row, col, paths) {
         const size = board.length;
         const inside = (r, c) => r >= 0 && r < size && c >= 0 && c < size;
         const points = new Map([[`${row},${col}`, { row, col }]]);
         for (const initial of Object.keys(vectors)) {
+            const path = paths ? [[row, col]] : null;
             let r = row, c = col, travel = initial, distance = 0, remaining = null;
             while (true) {
                 const [dr, dc] = vectors[travel];
@@ -34,7 +35,14 @@ const mirrorRules = (() => {
                     // A mirror at the endpoint is covered, rather than turning
                     // a ray that has no distance left to travel.
                     if (remaining === 0) {
-                        if (canPlace(board[r][c])) points.set(`${r},${c}`, { row: r, col: c });
+                        if (canPlace(board[r][c])) {
+                            points.set(`${r},${c}`, { row: r, col: c });
+                            // 不同路径可能落在同一点，落子去重但保留每条有效路径。
+                            if (path) {
+                                path.push([r, c]);
+                                paths.push(path);
+                            }
+                        }
                         break;
                     }
                 } else distance++;
@@ -42,6 +50,7 @@ const mirrorRules = (() => {
                 const next = reflect(directions[r] && directions[r][c], travel);
                 if (!next) continue;
                 if (remaining === null) remaining = distance;
+                path?.push([r, c]);
                 travel = next;
             }
         }

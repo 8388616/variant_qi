@@ -2,7 +2,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['neutral-stone-weiqi'] = {
     shell: {
         "title": "中立子围棋",
-        "rulesHtml": "基本规则同围棋。<br /><br />开局时在棋盘上随机放置中立子（数量约为棋盘总点数的8.3%）。中立子不能落子、不提供气，但可以被提。<br /><br />提子时，优先提掉中立子，然后是对方的棋子，最后的己方的棋子。<br />",
+        "rulesHtml": "基本规则同围棋。<br /><br />开局时在棋盘上随机放置中立子（数量约为棋盘总点数的8.3%）。中立子不能落子、不提供气，但可以被提。<br /><br />落子后，依次提掉无气的中立子、对方棋子、己方棋子。每一步提子后重新判断气。<br />",
         "defaultKomiText": "黑贴白4.75点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
@@ -48,8 +48,14 @@ window.RoomPlugins['neutral-stone-weiqi'] = {
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
-const NEUTRAL = 10000;
+        const NEUTRAL = 10000;
+        const SHARED_ID = 'shared-stone-weiqi';
+        const SUB_GAME_NAMES = new Map([[gameType, '中立子围棋'], [SHARED_ID, '公共子围棋']]);
+        const SHARED_RULES = '基本规则同围棋。<br /><br />开局时在棋盘上随机放置公共子（数量约为棋盘总点数的8.3%）。'
+            + '公共子不能落子、不提供气，但可以被提。<br /><br />落子后，依次提掉无气的对方棋子、公共子、己方棋子。每一步提子后重新判断气。<br />';
+
         const ps = {
+            subGameId: gameType,
             BOARD_SIZE: 19,
             KOMI: 4.75,
             PADDING: 0,
@@ -117,6 +123,8 @@ const BOARD_MARK_CHAR_LIST = (() => {
         const komiInfo = document.getElementById('komiInfo');
         const canvas = document.getElementById('goBoard');
         const ctx = canvas.getContext('2d');
+        const drawSharedStone = QiSquareWeiqiCanvas.createCachedPieceDrawer(
+            ctx, QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE, QiSquareWeiqiCanvas.paintSharedStone);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');
@@ -147,25 +155,19 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function neutralTryPlaceStone(boardBefore, row, col, playerVal)
         {
-            if (boardBefore[row][col] !== 0)
-                return null;
+            if (boardBefore[row]?.[col] !== 0) return null;
             const newBoard = QiSquareWeiqiCanvas.deepCopyBoard(boardBefore);
             newBoard[row][col] = playerVal;
-
+            const opponent = 3 - playerVal;
+            const order = ps.subGameId === SHARED_ID ? [opponent, NEUTRAL] : [NEUTRAL, opponent];
             const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-            const toRemove = [];
-            for (let [dr, dc] of dirs)
-            {
-                const nr = row + dr, nc = col + dc;
-                if (nr < 0 || nr >= ps.BOARD_SIZE || nc < 0 || nc >= ps.BOARD_SIZE)
-                    continue;
-                const v = newBoard[nr][nc];
-                if ((v === NEUTRAL || v === 3 - playerVal) && !hasLibertyNeutral(newBoard, nr, nc, ps.BOARD_SIZE))
-                    toRemove.push({ row: nr, col: nc, color: v });
+            for (const color of order) {
+                for (const [dr, dc] of dirs) {
+                    const nr = row + dr, nc = col + dc;
+                    if (newBoard[nr]?.[nc] === color && !hasLibertyNeutral(newBoard, nr, nc, ps.BOARD_SIZE))
+                        R().removeGroup(newBoard, nr, nc, color, ps.BOARD_SIZE);
+                }
             }
-            for (const stone of toRemove)
-                if (newBoard[stone.row][stone.col] === stone.color)
-                    R().removeGroup(newBoard, stone.row, stone.col, stone.color, ps.BOARD_SIZE);
             if (!hasLibertyNeutral(newBoard, row, col, ps.BOARD_SIZE))
                 R().removeGroup(newBoard, row, col, playerVal, ps.BOARD_SIZE);
             return newBoard;
@@ -192,7 +194,11 @@ const scoreTitle = document.getElementById('scoreTitle');
                 {
                     if (ps.board[r][c] !== NEUTRAL)
                         continue;
-                    R().drawNeutralStone(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
+                    if (ps.subGameId === SHARED_ID) {
+                        drawSharedStone(ps.PADDING + c * cellSize, ps.PADDING + (ps.BOARD_SIZE - 1 - r) * cellSize, stoneRadius);
+                    } else {
+                        R().drawNeutralStone(r, c, ctx, ps.PADDING, cellSize, ps.BOARD_SIZE);
+                    }
                 }
             }
             d.stonesBlackWhite(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers);
@@ -236,6 +242,7 @@ const scoreTitle = document.getElementById('scoreTitle');
                 hoverCapture: !!ps.hoverCapture,
                 pageState: ps,
                 editModeEnabled: !!ps.editModeEnabled,
+                drawSharedStone: ps.subGameId === SHARED_ID ? drawSharedStone : null,
                 editTool: ps.editTool
             });
             if (ps.showEstimateActive && ps.cachedLiveBoard && ps.cachedTerritory) {
@@ -333,7 +340,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             updateTurn,
             showEstimate,
             clearEstimate,
-            downloadRecord,
             showScoreConfirm,
             hideScoreConfirm,
             enterReplayMode,
@@ -410,7 +416,7 @@ syncState,
             hideScoreConfirm,
             showEstimate,
             clearMobileMovePreview,
-            downloadRecord,
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, SUB_GAME_NAMES.get(ps.subGameId)),
             enterReplayMode,
             updateTurn,
             updateReplayUI,
@@ -425,7 +431,41 @@ syncState,
                 syncState(msg);
             }
         });
+        const subGameSelect = document.getElementById('subGameSelect');
+        function syncSubGameControls() {
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher?.syncSettingsSelect(subGameSelect);
+            }
+            const tool = config.editTools?.find(t => t.value === 'neutral');
+            if (tool) {
+                tool.shared = ps.subGameId === SHARED_ID;
+                tool.label = tool.shared ? '公共子' : '中立子';
+                const select = document.getElementById('editToolSelect');
+                const option = select?.querySelector('option[value="neutral"]');
+                if (option) option.textContent = tool.label;
+                if (select?.value === tool.value) select.dispatchEvent(new Event('change'));
+            }
+            const title = document.getElementById('rulesTitle');
+            const body = document.getElementById('rulesBody');
+            if (title) title.textContent = SUB_GAME_NAMES.get(ps.subGameId);
+            if (body) body.innerHTML = ps.subGameId === SHARED_ID
+                ? SHARED_RULES : config.rulesHtml || window.RoomPlugins[gameType].shell.rulesHtml;
+        }
+
         function handleMessage(msg) {
+            const next = (msg.state || msg).subGameId;
+            if (SUB_GAME_NAMES.has(next) && next !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                page.clearEditModeUi();
+                ps.liveReplayBoards = [];
+                ps.userBoardMarks = Object.create(null);
+                ps.userStoneMarks = Object.create(null);
+                clearMobileMovePreview();
+                ps.subGameId = next;
+                syncSubGameControls();
+            }
             _weiqiBindings.handleMessage(msg);
             if (msg.type === 'boardSizeChanged') _weiqiBindings.updateRadioStyles();
         }
@@ -584,6 +624,18 @@ syncState,
                 ps.waitingScoreConfirm = false;
             };
         }
+        if (subGameSelect) {
+            subGameSelect.replaceChildren(...Array.from(SUB_GAME_NAMES, ([id, name]) => new Option(name, id)));
+            subGameSelect.style.display = 'inline-block';
+            subGameSelect.addEventListener('change', () => {
+                const next = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (next !== ps.subGameId && SUB_GAME_NAMES.has(next) && ps.ws?.readyState === 1) {
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: next }));
+                }
+            });
+        }
+        syncSubGameControls();
         connectWebSocket(handleMessage);
         })();
     }

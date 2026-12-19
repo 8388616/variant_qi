@@ -14,6 +14,7 @@ window.RoomPlugins["invisible-stone-weiqi"] = {
         "standardWeiqiMatchTime": true,
         "features": {
             "handicap": true,
+            "showEstimate": true,
             "woodTexture": true,
             "editBoard": false,
             "replayPerspective": true

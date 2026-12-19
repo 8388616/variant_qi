@@ -301,14 +301,13 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
         let circleGridLayer = null;
         function circleDrawSkeleton(c2, view) {
             const g = view.geo;
-            const dpr = window.devicePixelRatio || 1;
+            const dpr = c2.canvas.width / CANVAS_SIZE;
             if (!circleGridLayer || circleGridLayer.__lanes !== LANES || circleGridLayer.__key !== view.vertexCount
                 || circleGridLayer.__dpr !== dpr) {
                 // 静态层按 dpr 建、再用 setTransform(dpr) 按逻辑坐标画：与其它棋类的静态层同一套做法，
                 // 这样线宽和别处一致（1.1/0.9）也不会糊（600px 位图被主画布放大是糊的根因）
                 const c = document.createElement('canvas');
-                c.width = CANVAS_SIZE * dpr;
-                c.height = CANVAS_SIZE * dpr;
+                c.width = c.height = c2.canvas.width;
                 const g2 = c.getContext('2d');
                 g2.setTransform(dpr, 0, 0, dpr, 0, 0);
                 g2.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
@@ -517,11 +516,7 @@ window.RoomPlugins['large-small-circle-weiqi'] = {
 
         // DOM
         const canvas = document.getElementById('goBoard');
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = 600 * dpr;
-        canvas.height = 600 * dpr;
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoardWithOverlay);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
 const scoreTitle = document.getElementById('scoreTitle');

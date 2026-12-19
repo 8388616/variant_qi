@@ -584,7 +584,7 @@
         })();
 
         const canvas = document.getElementById('goBoard');
-        const ctx = canvas.getContext('2d');
+        const ctx = QiSquareWeiqiCanvas.bindHiDpiCanvas(canvas, drawBoard);
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
         const scoreTitle = document.getElementById('scoreTitle');
