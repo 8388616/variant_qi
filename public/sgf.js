@@ -20,14 +20,14 @@
     /**
      * 能导 SGF 的棋种（方格棋盘 + 单点落子；**fail-closed**：不在这张表里的不给选项）。
      * 不给的：异形/环面/连续坐标盘（triangle-*、non-rectangular、large-small-circle、twisted-space、
-     * torus、nogrid、continuous、dfw）、站内特有着法（易位、罗斯系复合子、扫雷/埋雷、隐身类、
+     * torus、nogrid、continuous）、站内特有着法（易位、罗斯系复合子、扫雷/埋雷、隐身类、
      * 对称轴）、象棋族/国际跳棋等不吃单点落子的棋种。
      */
     const SGF_GAMES = new Set([
         // 围棋族（方格、单点落子）
         'weiqi', 'capture-weiqi', 'greedy-weiqi', 'short-liberty-weiqi', 'various-liberty-weiqi',
         'global-liberty-weiqi', 'zeroliberty-weiqi', 'skip-adjacency-weiqi', 'front-back-weiqi',
-        'hole-weiqi', 'bridge-weiqi', 'neutral-stone-weiqi', 'weight-weiqi', 'broken-line-weiqi', 'white-cell-weiqi',
+        'attachment-weiqi', 'hole-weiqi', 'bridge-weiqi', 'neutral-stone-weiqi', 'weight-weiqi', 'broken-line-weiqi', 'white-cell-weiqi',
         'sudoku-weiqi', 'custom-weiqi', 'shizi-weiqi', 'family-weiqi', 'fat-weiqi',
         'drift-weiqi', 'rotation-weiqi', 'magnetism-weiqi', 'instability-weiqi', 'duo-quadricolour-weiqi',
         'noweiqi', 'reverse-noweiqi', 'nopincer', 'reversi-weiqi', 'wxd',
@@ -175,7 +175,8 @@
         head.push('SZ[' + size + ']');
         const komi = Number(record.komi);
         if (Number.isFinite(komi) && Math.abs(komi) <= 100) head.push('KM[' + komi + ']');
-        if (id) head.push('RU[' + escapeSgfValue('muzei/' + id) + ']');
+        const ruleId = id === 'attachment-weiqi' && record.subGameId ? record.subGameId : id;
+        if (ruleId) head.push('RU[' + escapeSgfValue('muzei/' + ruleId) + ']');
         const name = opts.gameName || record.gameType;
         if (name) head.push('GN[' + escapeSgfValue(String(name)) + ']');
         const players = record.players || {};

@@ -664,7 +664,10 @@
                 const smallComputerBoard = ui?.vsComputerMode && (nonRectangular
                     ? ctx.getTotalPoints?.() < 81
                     : ctx.getBoardSize() < 9);
-                const forced = !!ctx.friendlyOnly || localPlay || !!S._openingEdited || currentHandicap() > 0 || !!smallComputerBoard;
+                const seats = window.__qiPlayerIdentities;
+                const guest = ui?.vsComputerMode ? window.qiAccountUserId == null
+                    : seats?.player1?.id == null || seats?.player2?.id == null;
+                const forced = guest || !!ctx.friendlyOnly || localPlay || !!S._openingEdited || currentHandicap() > 0 || !!smallComputerBoard;
                 if (forced) {
                     if (!friendlyForced) friendlyBeforeForce = friendlyMatch.checked;
                     friendlyMatch.checked = true;
@@ -672,11 +675,13 @@
                 friendlyForced = forced;
                 friendlyMatch.disabled = forced || friendlyReadonly || wrap.classList.contains('qi-time-control-readonly');
                 friendlyMatch.title = ctx.friendlyOnly ? '本棋类仅支持友谊赛。' : localPlay ? '本地对弈固定为友谊赛。'
+                    : guest ? '有玩家未登入，固定为友谊赛。'
                     : smallComputerBoard ? (nonRectangular
                         ? '不足 81 点的棋盘与电脑对弈时固定为友谊赛。'
                         : '小于 9 路的棋盘与电脑对弈时固定为友谊赛。')
                     : forced ? '让子棋和编辑过的棋盘固定为友谊赛。' : '';
             }
+            friendlyMatch.addEventListener('qiSeatsChanged', syncFriendlyMatch);
             function setFriendlyMatch(checked, readonly) {
                 friendlyForced = false;
                 friendlyMatch.checked = !!checked;
@@ -6679,6 +6684,181 @@
             || ps.tryPlayBoards.some((board, i) => i <= ps.tryPlayStep && matches(board, origin + i));
     }
 
+    // 只记录画面进度。落子、判胜、点击和计时始终使用已经结算的 ps.board。
+    function createStoneMotion(ps, dom, opts, redraw) {
+        const rotate = opts.stoneMotion === 'rotation';
+        const movesFor = global.QiBoardMarks._stoneMoves;
+        // 落子和移子略有重叠，旋转与磁力沿各自轨迹同步推进。
+        const dropMs = 78, moveStartMs = 30, moveMs = 300;
+        const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+        let last, active, scheduled, numberCache, edgeCanvas;
+
+        // 按棋子来源搬移序号，先读后写，避免相邻棋子同时移动时互相覆盖。
+        function numbers(boards, markers, step) {
+            const cache = numberCache;
+            if (cache && cache.step === step && cache.board === boards[step]) return cache.grid;
+            const resume = cache && cache.step < step && cache.board === boards[cache.step];
+            const grid = resume ? cache.grid : C().initBoardArray(ps.BOARD_SIZE);
+            for (let i = resume ? cache.step + 1 : 1; i <= step; i++) {
+                const marker = markers[i]?.[0];
+                if (!marker || !boards[i - 1]) continue;
+                const moves = movesFor(boards[i - 1], { ...marker, type: 'move' }, ps.BOARD_SIZE) || [];
+                const ids = moves.map(m => grid[m.fromRow][m.fromCol]);
+                for (const m of moves) {
+                    if (boards[i - 1][m.fromRow][m.fromCol]) grid[m.fromRow][m.fromCol] = 0;
+                }
+                moves.forEach(({ row, col, fromRow, fromCol }, j) => {
+                    if (boards[i - 1][fromRow][fromCol]) grid[row][col] = ids[j];
+                });
+                grid[marker.row][marker.col] = i;
+            }
+            numberCache = { board: boards[step], step, grid };
+            return grid;
+        }
+
+        function begin(before, marker) {
+            const n = ps.BOARD_SIZE;
+            const moves = movesFor(before, { ...marker, type: 'move' }, n) || [];
+            const fixed = C().deepCopyBoard(ps.board);
+            const moving = [];
+            const sources = new Set();
+            const add = (row, col, fromRow, fromCol, color, placed) => {
+                moving.push({ row, col, fromRow, fromCol, color, placed, taken: !ps.board[row][col] });
+                fixed[row][col] = 0;
+            };
+            add(marker.row, marker.col, marker.row, marker.col, marker.color, true);
+            for (const { row, col, fromRow, fromCol } of moves) {
+                const color = before[fromRow][fromCol];
+                if (!color) continue;
+                sources.add(fromRow * n + fromCol);
+                add(row, col, fromRow, fromCol, color, false);
+            }
+            // 未移动但被提的棋子也保留到移动结束。
+            for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+                if (before[r][c] && !ps.board[r][c] && !sources.has(r * n + c))
+                    add(r, c, r, c, before[r][c], false);
+            }
+            const duration = sources.size ? moveStartMs + moveMs : dropMs;
+            return { fixed, moving, marker, duration, start: performance.now() };
+        }
+
+        function offset(m, origin, t) {
+            const dx = m.col - m.fromCol, dy = m.fromRow - m.row;
+            if (rotate && (dx || dy)) {
+                // 屏幕坐标中顺时针。边上跨两格走半圆，角上斜跨走短弧。
+                const a = m.fromCol - origin.col, b = origin.row - m.fromRow;
+                const across = Math.abs(dx) === 2 || Math.abs(dy) === 2;
+                if (!across && dx && dy) {
+                    const arch = .82 * t * (1 - t);
+                    return [dx * (t - 1) + dy * arch, dy * (t - 1) - dx * arch];
+                }
+                if (across) {
+                    const turn = Math.PI * t, rise = .88 * Math.sin(turn);
+                    return [a * (1 + Math.cos(turn)) - b * rise, b * (1 + Math.cos(turn)) + a * rise];
+                }
+                const angle = Math.atan2(b, a) + Math.PI * t * .25;
+                const radius = Math.hypot(a, b) * (1 - t) + Math.hypot(a + dx, b + dy) * t;
+                return [radius * Math.cos(angle) - a - dx, radius * Math.sin(angle) - b - dy];
+            }
+            return [dx * (t - 1), dy * (t - 1)];
+        }
+
+        // 实际棋盘的木边不足一格。仅跨边的棋子用透明小画布，避免半圆轨迹被裁掉。
+        function edgeContext(x, y, cell) {
+            if (!edgeCanvas) {
+                edgeCanvas = document.createElement('canvas');
+                edgeCanvas.style.cssText = 'position:fixed;pointer-events:none;max-width:none;max-height:none;z-index:2';
+                edgeCanvas.setAttribute('aria-hidden', 'true');
+                document.body.appendChild(edgeCanvas);
+            }
+            const rect = dom.canvas.getBoundingClientRect();
+            const scale = rect.width / C().DEFAULT_CANVAS_SIZE;
+            const side = cell * 1.6 * scale;
+            // 手机棋盘接近屏幕宽度，左右边线用较浅的弧，保证棋子始终可见。
+            const radius = cell * .46 * scale;
+            const centerX = Math.max(radius, Math.min(global.innerWidth - radius, rect.left + x * scale));
+            const pixels = Math.max(1, Math.ceil(side * (global.devicePixelRatio || 1)));
+            if (edgeCanvas.width !== pixels) edgeCanvas.width = edgeCanvas.height = pixels;
+            Object.assign(edgeCanvas.style, {
+                display: 'block', width: side + 'px', height: side + 'px',
+                left: centerX - side / 2 + 'px', top: rect.top + y * scale - side / 2 + 'px'
+            });
+            const ctx = edgeCanvas.getContext('2d');
+            const ratio = pixels / (cell * 1.6);
+            ctx.setTransform(ratio, 0, 0, ratio, pixels / 2, pixels / 2);
+            ctx.clearRect(-cell, -cell, 2 * cell, 2 * cell);
+            return ctx;
+        }
+
+        function paint(frame, invZ, stoneMarks, nums) {
+            const { elapsed, moving, marker } = frame;
+            const drop = ease(elapsed / dropMs);
+            const t = Math.max(0, (elapsed - moveStartMs) / moveMs);
+            const lift = Math.sin(Math.PI * t);
+            const cell = ps.CELL_SIZE, d = C().draw;
+            if (edgeCanvas) edgeCanvas.style.display = 'none';
+            for (const m of moving) {
+                const { row, col, color, placed, taken } = m;
+                const [dx, dy] = offset(m, marker, t);
+                const height = placed ? 1 - drop : (row !== m.fromRow || col !== m.fromCol) ? lift : 0;
+                const x = ps.PADDING + col * cell, y = ps.PADDING + (ps.BOARD_SIZE - 1 - row) * cell;
+                const px = x + dx * cell, py = y + (dy - height * .03) * cell;
+                const across = rotate && invZ === 1 && (Math.abs(m.fromRow - row) === 2 || Math.abs(m.fromCol - col) === 2);
+                const ctx = across ? edgeContext(px, py, cell) : dom.ctx;
+                ctx.save();
+                if (!across) ctx.translate(px, py);
+                ctx.scale(1 + height * (placed ? .105 : .016), 1 + height * (placed ? .105 : .016));
+                ctx.translate(-x, -y);
+                ctx.globalAlpha = placed ? drop : 1;
+                d.stone(ctx, x, y, cell * .44, color, ps.stoneShape, invZ * (1 + height * .75));
+                const mark = !taken && stoneMarks?.[row + ',' + col];
+                if (mark) d.boardMarkGlyph(ctx, x, y, cell, mark, color === 1 ? 'light' : 'dark');
+                else if (nums?.[row]?.[col]) d.moveNumberAt(ctx, nums[row][col], x, y, cell, color === 1 ? '#fff' : '#000');
+                if (placed && !nums) d.lastMoveMarkerUpper(ctx, x, y, cell * .44, cell * .352, color, ps.stoneShape);
+                ctx.restore();
+            }
+        }
+
+        function update() {
+            const [boards, markers, step] = ps.tryPlayMode ? [ps.tryPlayBoards, ps.tryPlayMarkers, ps.tryPlayStep]
+                : ps.replayMode ? [ps.replayBoards, ps.replayMarkers, ps.replayStep]
+                : [ps.liveReplayBoards, ps.liveReplayMarkers, ps.liveViewStep];
+            const board = boards?.[step], prev = boards?.[step - 1], marker = markers?.[step]?.[0];
+            if (ps.editModeEnabled || ps.showEstimateActive || !board || !sameWeiqiPosition(board, ps.board)) {
+                last = active = null;
+            } else if (last?.board !== board || last.step !== step) {
+                const forward = last && (last.step + 1 === step || (ps.tryPlayMode && step === 1))
+                    && prev && sameWeiqiPosition(last.board, prev);
+                const duplicate = last?.step === step && sameWeiqiPosition(last.board, board);
+                if (!duplicate) {
+                    active = forward && marker && prev[marker.row]?.[marker.col] === 0
+                        && global.requestAnimationFrame && !global.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                        ? begin(prev, marker) : null;
+                }
+                last = { board, step };
+            }
+            if (active) {
+                active.elapsed = performance.now() - active.start;
+                if (active.elapsed >= active.duration) active = null;
+            }
+            if (!active && edgeCanvas) { edgeCanvas.remove(); edgeCanvas = null; }
+            if (active && !scheduled) {
+                scheduled = global.requestAnimationFrame(() => {
+                    scheduled = null;
+                    if (!dom.canvas.isConnected) {
+                        edgeCanvas?.remove();
+                        active = edgeCanvas = null;
+                        return;
+                    }
+                    if (active) redraw();
+                });
+            }
+            const nums = ps.showMoveNumbers && last ? numbers(boards, markers, step) : null;
+            return { frame: active, nums };
+        }
+        return { update, paint };
+    }
+
     function create(ps, dom, opts) {
         const fotte = opts.gameType === 'fotte-weiqi';
         const phaseAt = fotte ? (ply => ply === 0 ? 3 : ply % 4) : undefined;
@@ -6706,6 +6886,7 @@
         }
 
         // 方格棋盘和独立绘制的棋盘共用同一套高清适配，保留首帧重绘。
+        const motion = opts.stoneMotion && createStoneMotion(ps, dom, opts, drawBoard);
         if (dom.canvas) {
             C().bindHiDpiCanvas(dom.canvas, drawBoard);
             drawBoard();
@@ -6853,17 +7034,23 @@
             if (lowerLastMoveMarker) {
                 d.lastMoveMarkersLower(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, stoneRadius, ps.BOARD_SIZE);
             }
-            d.stonesBlackWhite(dom.ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ, ps.stoneShape);
-            if (!lowerLastMoveMarker) {
+            const scene = motion?.update();
+            const frame = scene?.frame;
+            const fixed = frame?.fixed || ps.board;
+            d.stonesBlackWhite(dom.ctx, fixed, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers, invZ, ps.stoneShape);
+            if (!lowerLastMoveMarker && !frame) {
                 d.lastMoveMarkersUpper(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE, ps.stoneShape);
             }
             d.userBoardMarks(dom.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
                 { board: ps.board });
             const stoneMarks = C().stoneMarksForView(ps);
-            const nums = ps.showMoveNumbers ? computeStoneNumbers() : null;
+            const nums = ps.showMoveNumbers ? scene?.nums || computeStoneNumbers() : null;
             if (nums) {
-                d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneMarks, ps.userBoardMarks);
+                const staticNums = frame ? deepCopyBoard(nums) : nums;
+                if (frame) for (const m of frame.moving) staticNums[m.row][m.col] = 0;
+                d.moveNumbersOnStones(dom.ctx, staticNums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneMarks, ps.userBoardMarks);
             }
+            if (frame) motion.paint(frame, invZ, stoneMarks, nums);
             opts.drawCandidates?.(dom.ctx, cellSize);
             d.hoverPreviewStone(dom.ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
                 tryPlayMode: ps.tryPlayMode,
@@ -6908,7 +7095,7 @@
                     dom.ctx.translate(-vcx, -vcy);
                 }
                 d.userBoardMarks(dom.ctx, null, ps.BOARD_SIZE, ps.PADDING, cellSize, null,
-                    { board: ps.board, stoneMarks, live: true });
+                    { board: fixed, stoneMarks, live: true });
                 dom.ctx.restore();
             }
         }
@@ -9605,24 +9792,10 @@ function bensonCoreGraph(opts) {
         }
     };
 
-    function invisibleDrawStone(ctx, cx, cy, radius, isBlack, alpha) {
-        const a = alpha != null ? alpha : 0.45;
+    function invisibleDrawStone(ctx, cx, cy, radius, isBlack, alpha = 0.45) {
         ctx.save();
-        ctx.globalAlpha = a;
-        const grad = ctx.createRadialGradient(cx - 3, cy - 3, radius * 0.2, cx, cy, radius * 1.2);
-        if (isBlack) {
-            grad.addColorStop(0, '#444');
-            grad.addColorStop(0.6, '#222');
-            grad.addColorStop(1, '#111');
-        } else {
-            grad.addColorStop(0, '#fff');
-            grad.addColorStop(0.5, '#eee');
-            grad.addColorStop(1, '#aaa');
-        }
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
-        ctx.fillStyle = grad;
-        ctx.fill();
+        ctx.globalAlpha *= alpha;
+        global.QiSquareWeiqiCanvas.draw.stone(ctx, cx, cy, radius, isBlack ? 1 : 2, undefined, 0);
         ctx.restore();
     }
 
@@ -10400,6 +10573,8 @@ function bensonCoreGraph(opts) {
     const holeStyles = new Set(['block', 'hole', 'void']);
     const whiteCellMarkers = new Set(['hatch', 'corners', 'dots']);
     let gameType, gameTitle, subGameId, supportsStoneShape, ui;
+    let stoneShapeSource = null;
+    const stoneShapeId = () => stoneShapeSource || subGameId;
     const supportsGreedy = () => gameType === 'greedy-weiqi' || gameType === 'ggzqq-weiqi';
     let displayedHoleStyle = 'block';
     let displayedWhiteCellMarker = 'hatch';
@@ -10407,9 +10582,10 @@ function bensonCoreGraph(opts) {
     function render() {
         const values = window.QiPreferences?.values || {};
         const generalShape = stoneShapes.has(values.stoneShape) ? values.stoneShape : 'round';
-        const directed = gameType === 'directed-weiqi';
+        const shapeId = stoneShapeId();
+        const directed = gameType === 'directed-weiqi' || shapeId === 'directed-weiqi';
         const byGame = values.stoneShapeByGame || {};
-        const gameShape = Object.hasOwn(byGame, subGameId) && stoneShapes.has(byGame[subGameId]) ? byGame[subGameId] : '';
+        const gameShape = Object.hasOwn(byGame, shapeId) && stoneShapes.has(byGame[shapeId]) ? byGame[shapeId] : '';
         const effectiveShape = gameShape || (directed ? 'four-lobed' : generalShape);
         if (supportsStoneShape) window.QiSquareWeiqiCanvas.setStoneShape(effectiveShape);
         const holeStyle = holeStyles.has(values.holeStyle) ? values.holeStyle : 'block';
@@ -10439,6 +10615,7 @@ function bensonCoreGraph(opts) {
         }
         ui.hole.value = holeStyle;
         ui.general.value = generalShape;
+        ui.game.options[0].hidden = ui.game.options[0].disabled = directed;
         ui.game.value = directed ? effectiveShape : gameShape;
         ui.game.disabled = !supportsStoneShape;
         ui.game.title = supportsStoneShape ? '' : '此棋类不支持切换';
@@ -10479,9 +10656,8 @@ function bensonCoreGraph(opts) {
         });
         const update = window.QiPreferences.update;
         ui.hole.onchange = () => update('holeStyle', ui.hole.value);
-        if (gameType === 'directed-weiqi') ui.game.options[0].remove();
         ui.general.onchange = () => update('stoneShape', ui.general.value);
-        ui.game.onchange = () => update('gameStoneShape', ui.game.value || null, subGameId);
+        ui.game.onchange = () => update('gameStoneShape', ui.game.value || null, stoneShapeId());
         if (ui.greedyAutoSingle) {
             document.getElementById('roomGreedyPreferences').hidden = !supportsGreedy();
             ui.greedyAutoSingle.onchange = () => update('greedyAutoSingleCapture', ui.greedyAutoSingle.checked);
@@ -10499,6 +10675,13 @@ function bensonCoreGraph(opts) {
     }
 
     window.QiRoomPreferences = {
+        setStoneShapeSource(id) {
+            if (stoneShapeSource === id) return;
+            stoneShapeSource = id;
+            const label = ui?.game.labels?.[0]?.firstChild;
+            if (label) label.nodeValue = id ? '棋子的样式（与有向围棋共用） ' : '棋子的样式 ';
+            render();
+        },
         getHoleStyle: () => displayedHoleStyle,
         getGreedyAutoSingleCapture: () => autoSingleCaptureEnabled,
         getWhiteCellNextBlackMarker: () => displayedWhiteCellMarker,

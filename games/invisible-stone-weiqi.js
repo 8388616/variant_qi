@@ -130,34 +130,6 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
     }
     copyInvisible(src) { return src.map(row => row.slice()); }
 
-    /**
-     * 隐身分布的紧凑串（禁全同 key 用）：'1' = 对对手不可见，'0' = 可见。行序与盘面一致，只用于判等。
-     */
-    invisibleKey(invisible) {
-        if (!Array.isArray(invisible)) return '';
-        const rows = [];
-        for (let r = 0; r < this.boardSize; r++) {
-            const row = invisible[r] || [];
-            let line = '';
-            for (let c = 0; c < this.boardSize; c++) line += row[c] ? '1' : '0';
-            rows.push(line);
-        }
-        return rows.join('/');
-    }
-
-    /**
-     * 禁全同 key = 局面 + 隐身分布。隐身不是纯显示状态：它决定「点对方隐身子显形」这一手还存不存在，
-     * 也决定双方看得到哪些子（同盘面、不同隐身 = 不同局面）。只比盘面会把后者误判成重复 → 错杀。
-     */
-    superKoKey(board, invisible) {
-        return this.boardToString(board) + '|' + this.invisibleKey(invisible);
-    }
-
-    /** 编辑棋盘后种「这一手局面」用的 key（同一套定义，别退回纯盘面串） */
-    superKoOpeningKey() { return this.superKoKey(this.openingBoard, this.emptyInvisible()); }
-
-    superKoSeedKey() { return this.superKoKey(this.board, this.invisible); }
-
     diffRemovedStones(oldBoard, newBoard) {
         const out = [];
         for (let r = 0; r < this.boardSize; r++) {
@@ -586,7 +558,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                         this.invisible[row][col] = false;
                         const enemySlot = enemyVal === 1 ? 'black' : 'white';
                         this.revealMoveAt(row, col, enemySlot);
-                        this.historyBoardSet.add(this.superKoSeedKey());
+                        this.historyBoardSet.add(this.boardToString(this.board));
                         this.historyBoards.push(this.copyBoard(this.board));
                         this.historyInvisible.push(this.copyInvisible(this.invisible));
                         this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
@@ -610,10 +582,11 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                 const oldBoard = this.copyBoard(this.board);
                 const newBoard = this.tryPlaceStone(this.board, row, col, playerVal);
                 if (!newBoard) return;
-                // 禁全同要连隐身分布一起比，而隐身是「这一手之后」才更新（提子显形、新子隐身、参与提子的隐身子显形），
-                // 所以判定挪到下面隐身更新之后再做；先存一份现场，被判禁全同时回滚（那些改动都在判定之前做了）。
-                const invBefore = this.copyInvisible(this.invisible);
-                const recordFlagsBefore = this.moveCoords.map((m) => [m.invisible, m.concealedFromOpponent]);
+                const newBoardStr = this.boardToString(newBoard);
+                if (this.historyBoardSet.has(newBoardStr)) {
+                    ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
+                    return;
+                }
 
                 const nextHand = this.moveHistory.length + 1;
                 const isInvisibleStone =
@@ -637,19 +610,6 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                 }
 
                 this.revealParticipatingInvisibleForCapture(removed);
-
-                const newBoardStr = this.superKoKey(this.board, this.invisible);
-                if (this.historyBoardSet.has(newBoardStr)) {
-                    // 这一手判禁全同：盘面、隐身分布、历史着法上的隐身标记全部回滚（都在判定之前改过了）
-                    this.board = oldBoard;
-                    this.invisible = invBefore;
-                    this.moveCoords.forEach((m, i) => {
-                        const f = recordFlagsBefore[i];
-                        if (f) { m.invisible = f[0]; m.concealedFromOpponent = f[1]; }
-                    });
-                    ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
-                    return;
-                }
 
                 this.historyBoards.push(this.copyBoard(this.board));
                 this.historyInvisible.push(this.copyInvisible(this.invisible));
@@ -1084,7 +1044,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                     this.invisible[row][col] = true;
                 this.revealParticipatingInvisibleForCapture(removed);
 
-                const newBoardStr = this.superKoKey(this.board, this.invisible);
+                const newBoardStr = this.boardToString(this.board);
                 this.historyBoards.push(this.copyBoard(this.board));
                 this.historyInvisible.push(this.copyInvisible(this.invisible));
                 this.historyBoardSet.add(newBoardStr);
@@ -1115,7 +1075,7 @@ class InvisibleStoneWeiqiRoom extends QiTwoPlayerRoomBase {
                     const v = this.board[move.revealRow][move.revealCol];
                     const ps = v === 1 ? 'black' : 'white';
                     this.revealMoveAt(move.revealRow, move.revealCol, ps);
-                    this.historyBoardSet.add(this.superKoSeedKey());
+                    this.historyBoardSet.add(this.boardToString(this.board));
                 }
                 this.historyBoards.push(this.copyBoard(this.board));
                 this.historyInvisible.push(this.copyInvisible(this.invisible));

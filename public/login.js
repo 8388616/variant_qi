@@ -1,16 +1,17 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  // 仅返回本站首页或房间，避免查询参数造成跳转到外部网站。
+  // 仅返回本站首页、房间或死活题页面，避免查询参数造成跳转到外部网站。
   function returnUrl() {
     try {
       const target = new URL(new URLSearchParams(location.search).get('returnTo') || '/qi', location.origin);
-      if (target.origin === location.origin && /^(?:\/|\/qi\/?|\/(?:qi\/)?rooms\/\d+\/?)$/.test(target.pathname)) {
+      if (target.origin === location.origin && /^(?:\/|\/qi(?:\/tsumego(?:-view)?)?\/?|\/(?:qi\/)?rooms\/\d+\/?)$/.test(target.pathname)) {
         return target.pathname + target.search + target.hash;
       }
     } catch (_) {}
     return '/qi';
   }
+  $("backLink").href = returnUrl();
   let action = "login",
     captchaId = "",
     revision = 0;

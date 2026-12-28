@@ -630,6 +630,7 @@
         'hole-weiqi':         ['..w.bb.', '.bwhbw.', '..bh.w.'],
         'neutral-stone-weiqi':['.w.bw..', '.wbnwb.', '..bn.w.'],
         'bridge-weiqi':       ['.wbw.b.', '.bbpbw.', '..wwbb.'],
+        'attachment-weiqi':  ['.b.wpb.', '.whnbw.', '..bm.w.'],
         'family-weiqi':       ['.b.wpb.', '.whnbw.', '..bm.w.'],
         'mirror-weiqi':       ['..bwb..', '.ws.bw.', '.bw.sb.'],
         'greedy-weiqi':       ['..wbb..', '.wb*w..', '..w.wb.'],
@@ -644,6 +645,7 @@
         'sync-wuziqi':        ['.w..b..', '..whbw.', '..b.w..'],
         'bury-mine-weiqi':    ['...bwb.', '.wmwb..', '..bmww.'],
         'minesweeper-weiqi':  ['..wwb..', '.bwmww.', '...bb..'],
+        'three-phase':        ['..bww..', '.bbwbb.', '..wwb..'],
         'dots-and-boxes':     ['.bwwb..', '.bbwww.', '..bbw..'],
         'neutron':            ['.w..b..', '..bobw.', '..w.b..'],
         'pairing':            ['.bb..b.', '...bw..', '.w..ww.'],
@@ -786,8 +788,8 @@
             });
             return;
         }
-        if (id === 'super-24' || id === 'guess-number' || id === 'dfw') {
-            const chars = id === 'super-24' ? ['3','8','8','3'] : id === 'dfw' ? ['D','F','W'] : ['5','?','2','?'];
+        if (id === 'super-24' || id === 'guess-number') {
+            const chars = id === 'super-24' ? ['3','8','8','3'] : ['5','?','2','?'];
             chars.forEach((ch,i)=>{
                 const x = (i - (chars.length-1)/2)*90;
                 g.fillStyle = '#fffdf1';

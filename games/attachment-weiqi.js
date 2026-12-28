@@ -1,65 +1,162 @@
-const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
+'use strict';
+
+const { computeBensonWeiqiLead, squareWeiqiScoringOps, WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, gridGraphWeiqiRules, encodeInitialPositionCompact, applyInitialPositionCompact, qiBoardSeatOverlay } = require('../common');
+
+const { attachmentGames } = require('../public/game-catalog');
+const SERIES = 'attachment-weiqi';
+const names = new Map(attachmentGames.map(g => [g.id, g.name]));
+qiProtocol.registerCurrentBoardNewGame(SERIES);
+
+const mirrorRules = (() => {
+    'use strict';
+    const MIRROR = -4;
+    const DIRECTIONS = ['UL', 'DL', 'UR', 'DR'];
+    const vectors = { U: [1, 0], D: [-1, 0], L: [0, -1], R: [0, 1] };
+    const opposite = { U: 'D', D: 'U', L: 'R', R: 'L' };
+    const isStone = (v) => v === 1 || v === 2;
+    const canPlace = (v) => v === 0 || v === MIRROR;
+    const copy = (board) => board.map(row => row.slice());
+
+    function reflect(direction, travel) {
+        if (!DIRECTIONS.includes(direction)) return null;
+        const incoming = opposite[travel];
+        if (!direction.includes(incoming)) return null;
+        return direction[0] === incoming ? direction[1] : direction[0];
+    }
+
+    // Each ray searches for its first usable mirror, then travels that same
+    // distance again. Later reflections turn the ray without resetting its budget.
+    function destinations(board, directions, row, col, paths, family = false) {
+        const size = board.length;
+        const inside = (r, c) => r >= 0 && r < size && c >= 0 && c < size;
+        const points = new Map([[`${row},${col}`, { row, col }]]);
+        for (const initial of Object.keys(vectors)) {
+            const path = paths ? [[row, col]] : null;
+            let r = row, c = col, travel = initial, distance = 0, remaining = null;
+            while (true) {
+                const [dr, dc] = vectors[travel];
+                r += dr;
+                c += dc;
+                if (!inside(r, c) || isStone(board[r][c])) break;
+                const cell = board[r][c];
+                if (family && (cell === -1 || cell === 10000 || cell === 10001)) break;
+                if (remaining !== null) {
+                    remaining--;
+                    // A mirror at the endpoint is covered, rather than turning
+                    // a ray that has no distance left to travel.
+                    if (remaining === 0) {
+                        if (canPlace(cell) || (family && (cell === -3 || DIRECTIONS[-40 - cell]))) {
+                            points.set(`${r},${c}`, { row: r, col: c });
+                            // 不同路径可能落在同一点，落子去重但保留每条有效路径。
+                            if (path) {
+                                path.push([r, c]);
+                                paths.push(path);
+                            }
+                        }
+                        break;
+                    }
+                } else distance++;
+                const dir = family ? DIRECTIONS[-40 - cell] : (cell === MIRROR && directions[r]?.[c]);
+                const next = reflect(dir, travel);
+                if (!next) continue;
+                if (remaining === null) remaining = distance;
+                path?.push([r, c]);
+                travel = next;
+            }
+        }
+        return [...points.values()];
+    }
+
+    function removeDead(board, color) {
+        const size = board.length, visited = new Set(), dead = [];
+        for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+            if (board[r][c] !== color || visited.has(`${r},${c}`)) continue;
+            const group = [[r, c]];
+            visited.add(`${r},${c}`);
+            let liberty = false;
+            for (let i = 0; i < group.length; i++) {
+                const [gr, gc] = group[i];
+                for (const [dr, dc] of Object.values(vectors)) {
+                    const nr = gr + dr, nc = gc + dc;
+                    if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+                    const v = board[nr][nc], key = `${nr},${nc}`;
+                    if (canPlace(v)) liberty = true;
+                    else if (v === color && !visited.has(key)) {
+                        visited.add(key);
+                        group.push([nr, nc]);
+                    }
+                }
+            }
+            if (!liberty) dead.push(...group);
+        }
+        for (const [r, c] of dead) board[r][c] = 0;
+    }
+
+    function tryPlaceStone(board, directions, row, col, color) {
+        if (!Number.isInteger(row) || !Number.isInteger(col) || !board[row]
+            || !canPlace(board[row][col]) || !isStone(color)) return null;
+        const points = destinations(board, directions, row, col);
+        const next = copy(board);
+        for (const p of points) next[p.row][p.col] = color;
+        removeDead(next, 3 - color);
+        removeDead(next, color);
+        Object.defineProperty(next, 'moveMarkers', {
+            value: points.map(p => ({ ...p, color }))
+        });
+        return next;
+    }
+
+    function parseInitial(initialPosition, size) {
+        const directions = Array.from({ length: size }, () => Array(size).fill(null));
+        for (const entry of initialPosition || []) {
+            if (typeof entry !== 'string' || entry[0] !== 'J') continue;
+            const match = /^J(\d+),(\d+),(UL|DL|UR|DR)$/.exec(entry);
+            if (!match || +match[1] >= size || +match[2] >= size)
+                throw new Error('镜子初始位置须为 J行,列,方向（UL/DL/UR/DR）');
+            directions[+match[1]][+match[2]] = match[3];
+        }
+        return directions;
+    }
+
+    function encodeInitial(board, directions) {
+        const out = [];
+        for (let r = 0; r < board.length; r++) for (let c = 0; c < board.length; c++) {
+            const v = board[r][c];
+            if (v === 1 || v === 2) out.push(`${v === 1 ? 'B' : 'W'}${r},${c}`);
+            else if (v === MIRROR) out.push(`J${r},${c},${directions[r][c]}`);
+        }
+        return out;
+    }
+
+    return { MIRROR, DIRECTIONS, canPlace, reflect, destinations, tryPlaceStone, parseInitial, encodeInitial };
+})();
 
 const HOLE = -1;
 const BRIDGE = -2;
+const SEAL = -7;
 const FORBIDDEN = -5;
 const FLYOVER = -6;
 const SHARED = 10001;
-const extraPrefixes = { [FLYOVER]: 'F', [FORBIDDEN]: 'X', [SHARED]: 'S' };
-const extraValues = { F: FLYOVER, X: FORBIDDEN, S: SHARED };
+const extraPrefixes = { [SEAL]: 'K', [FLYOVER]: 'F', [FORBIDDEN]: 'X', [SHARED]: 'S' };
+const extraValues = { K: SEAL, F: FLYOVER, X: FORBIDDEN, S: SHARED };
 const MINE = -3;
 const NEUTRAL = 10000;
 
-// 镜子方向直接保存在盘面中，与镜子围棋的编辑值、棋谱方向一致。
+// 全家福直接在盘面存朝向，镜子围棋按原棋谱单独存朝向。
 const MIRRORS = { '-40': 'UL', '-41': 'DL', '-42': 'UR', '-43': 'DR' };
 const mirrorValues = Object.keys(MIRRORS).map(Number);
 const canLand = v => v === 0 || !!MIRRORS[v];
 const vectors = { U: [1, 0], D: [-1, 0], L: [0, -1], R: [0, 1] };
-const opposite = { U: 'D', D: 'U', L: 'R', R: 'L' };
 
-// 四条光路均读取落子前的盘面。首面正向镜决定剩余距离，后续镜子只转向。
-function familyDestinations(board, row, col, paths) {
-    const size = board.length;
-    const points = new Map([[row * size + col, { row, col }]]);
-    for (const initial of Object.keys(vectors)) {
-        const path = paths ? [[row, col]] : null;
-        let r = row, c = col, travel = initial, distance = 0, remaining = null;
-        while (true) {
-            const [dr, dc] = vectors[travel];
-            r += dr;
-            c += dc;
-            const v = board[r]?.[c];
-            if (v == null || v === HOLE || v === NEUTRAL || v === SHARED || v === 1 || v === 2) break;
-            if (remaining === null) distance++;
-            else if (--remaining === 0) {
-                // 即使终点本身是正向镜也不再转向。雷只清除，不落子。
-                if (canLand(v) || v === MINE) {
-                    points.set(r * size + c, { row: r, col: c });
-                    if (path) {
-                        path.push([r, c]);
-                        paths.push(path);
-                    }
-                }
-                break;
-            }
-            const direction = MIRRORS[v], incoming = opposite[travel];
-            if (!direction?.includes(incoming)) continue;
-            if (remaining === null) remaining = distance;
-            path?.push([r, c]);
-            travel = direction[0] === incoming ? direction[1] : direction[0];
-        }
-    }
-    return [...points.values()];
-}
-
-function applyMirrors(board, initialPosition) {
-    for (const entry of initialPosition || []) {
-        if (typeof entry !== 'string' || entry[0] !== 'J') continue;
-        const match = /^J(\d+),(\d+),(UL|DL|UR|DR)$/.exec(entry);
-        if (!match || +match[1] >= board.length || +match[2] >= board.length)
-            throw new Error('镜子初始位置须为 J行,列,方向（UL/DL/UR/DR）');
-        board[+match[1]][+match[2]] = mirrorValues.find(v => MIRRORS[v] === match[3]);
-    }
+const initialCells = {
+    'hole-weiqi': HOLE, 'bridge-weiqi': BRIDGE, 'flyover-weiqi': BRIDGE,
+    'neutral-stone-weiqi': NEUTRAL, 'shared-stone-weiqi': NEUTRAL,
+    'mirror-weiqi': mirrorRules.MIRROR, 'seal-weiqi': SEAL
+};
+function allowedCells(id) {
+    if (id === 'family-weiqi') return [0, 1, 2, SEAL, HOLE, BRIDGE, FLYOVER, FORBIDDEN, MINE, NEUTRAL, SHARED, ...mirrorValues];
+    if (id === 'mirror-weiqi') return [0, 1, 2, mirrorRules.MIRROR, ...mirrorValues];
+    return [0, 1, 2, initialCells[id]];
 }
 
 for (const v of mirrorValues) extraPrefixes[v] = 'J';
@@ -72,12 +169,12 @@ function encodeFamilyOpening(board) {
     });
 }
 
-class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
-    constructor(room, initialSize = 19) {
+class AttachmentWeiqiRoom extends QiTwoPlayerRoomBase {
+    constructor(room, subGameId = 'hole-weiqi') {
         super(room);
-        this.editBoardAllowedValues = [0, 1, 2, HOLE, BRIDGE, FLYOVER, FORBIDDEN, MINE, NEUTRAL, SHARED, ...mirrorValues];
-        this.boardSize = initialSize;
-        this.board = this.generateFamilyBoard();
+        this.boardSize = 19;
+        this.useVariant(subGameId);
+        this.board = this.generateBoard();
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
@@ -145,25 +242,95 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         return r >= 0 && r < this.boardSize && c >= 0 && c < this.boardSize;
     }
 
+    useVariant(id) {
+        if (!names.has(id)) throw new Error('未知附加物围棋规则');
+        this.subGameId = id;
+        this.editBoardAllowedValues = allowedCells(id);
+        this.mirrorDirections = [];
+    }
+
+    get defaultKomi() {
+        switch (this.subGameId) {
+            case 'hole-weiqi': case 'bridge-weiqi': case 'flyover-weiqi': return 4.5;
+            case 'mirror-weiqi': return this.boardSize === 7 ? 4.75 : 4.5;
+            case 'seal-weiqi': return this.boardSize <= 8 ? 4.5 : 3.5;
+            default: return 4.75;
+        }
+    }
+
+    afterEditBoard() {
+        if (this.subGameId !== 'mirror-weiqi') return;
+        const old = this.mirrorDirections;
+        this.mirrorDirections = this.board.map((row, r) => row.map((v, c) => {
+            if (MIRRORS[v]) {
+                row[c] = mirrorRules.MIRROR;
+                return MIRRORS[v];
+            }
+            return v === mirrorRules.MIRROR ? (old[r]?.[c] || 'UL') : null;
+        }));
+    }
+
+    isBoardConnected(board, blocked) {
+        const n = board.length;
+        const first = board.flat().findIndex(v => v !== blocked);
+        if (first < 0) return true;
+        const stack = [[Math.floor(first / n), first % n]];
+        const seen = new Set();
+        while (stack.length) {
+            const [r, c] = stack.pop();
+            const k = r * n + c;
+            if (seen.has(k) || board[r][c] === blocked) continue;
+            seen.add(k);
+            stack.push(...this.getBridgeNeighbors(board, r, c));
+        }
+        return board.every((row, r) => row.every((v, c) => v === blocked || seen.has(r * n + c)));
+    }
+
+    generateBoard() {
+        if (this.subGameId === 'family-weiqi') return this.generateFamilyBoard();
+        const n = this.boardSize, center = Math.floor(n / 2);
+        const cell = initialCells[this.subGameId];
+        const points = Array.from({ length: n * n }, (_, i) => {
+            const r = Math.floor(i / n), c = i % n;
+            const d = Math.max(Math.abs(r - center), Math.abs(c - center));
+            return { r, c, weight: cell === SEAL ? 1 : 1 + d * 0.5 };
+        });
+        const count = Math.floor(0.083 * n * n);
+        let board;
+        for (let attempt = 0; attempt < 101; attempt++) {
+            board = Array.from({ length: n }, () => Array(n).fill(0));
+            const pool = points.slice();
+            if (cell === mirrorRules.MIRROR) this.mirrorDirections = board.map(row => row.map(() => null));
+            for (let i = 0; i < count; i++) {
+                let pick = Math.random() * pool.reduce((sum, p) => sum + p.weight, 0);
+                let j = 0;
+                while (j < pool.length - 1 && (pick -= pool[j].weight) > 0) j++;
+                const [{ r, c }] = pool.splice(j, 1);
+                board[r][c] = cell;
+                if (cell === mirrorRules.MIRROR)
+                    this.mirrorDirections[r][c] = mirrorRules.DIRECTIONS[Math.floor(Math.random() * 4)];
+            }
+            if ((cell !== HOLE && cell !== BRIDGE) || this.isBoardConnected(board, cell)) break;
+        }
+        return board;
+    }
+
     generateFamilyBoard() {
-        const board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
-        for (let r = 0; r < this.boardSize; r++) {
-            for (let c = 0; c < this.boardSize; c++) {
-                const x = Math.random();
-                if (x < 0.05) board[r][c] = HOLE;
-                else if (x < 0.075) board[r][c] = NEUTRAL;
-                else if (x < 0.1) board[r][c] = SHARED;
-                else if (x < 0.125) board[r][c] = BRIDGE;
-                else if (x < 0.15) board[r][c] = FLYOVER;
-                else if (x < 0.2) board[r][c] = MINE;
-                else if (x < 0.25) board[r][c] = mirrorValues[Math.floor(Math.random() * mirrorValues.length)];
+        const n = this.boardSize;
+        const board = Array.from({ length: n }, () => Array(n).fill(0));
+        // 每份占 1/40。雷占两份，镜子选中后再等概率确定朝向。
+        const pool = [HOLE, NEUTRAL, SHARED, BRIDGE, FLYOVER, SEAL, MINE, MINE, 'mirror'];
+        for (const row of board) {
+            for (let c = 0; c < n; c++) {
+                const pick = pool[Math.floor(Math.random() * 40)];
+                row[c] = pick === 'mirror' ? mirrorValues[Math.floor(Math.random() * 4)] : (pick ?? 0);
             }
         }
         return board;
     }
 
     getBridgeNeighbors(board, row, col) {
-        return gridGraphWeiqiRules.bridgeNeighbors(board, row, col);
+        return gridGraphWeiqiRules.bridgeNeighbors(board, row, col, this.subGameId === 'flyover-weiqi');
     }
 
     collectGroup(board, row, col, color) {
@@ -191,7 +358,7 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         for (const [r, c] of this.collectGroup(board, row, col, v)) {
             for (const [nr, nc] of this.getBridgeNeighbors(board, r, c)) {
                 const nv = board[nr][nc];
-                if (canLand(nv) || nv === MINE || nv === FORBIDDEN) return true;
+                if (canLand(nv) || nv === MINE || nv === FORBIDDEN || nv === SEAL) return true;
             }
         }
         return false;
@@ -203,15 +370,20 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     canPlaceAt(row, col) {
-        return canLand(this.board[row]?.[col]);
+        const v = this.board[row]?.[col];
+        return this.subGameId === 'mirror-weiqi' ? mirrorRules.canPlace(v) : canLand(v);
     }
 
     tryPlaceStone(boardBefore, row, col, playerVal) {
+        if (this.subGameId === 'mirror-weiqi')
+            return mirrorRules.tryPlaceStone(boardBefore, this.mirrorDirections, row, col, playerVal);
         if (!Number.isInteger(row) || !Number.isInteger(col) || !canLand(boardBefore[row]?.[col]))
             return null;
         const board = this.copyBoard(boardBefore);
         const stones = [];
-        for (const point of familyDestinations(boardBefore, row, col)) {
+        const points = this.subGameId === 'family-weiqi'
+            ? mirrorRules.destinations(boardBefore, null, row, col, null, true) : [{ row, col }];
+        for (const point of points) {
             const { row: r, col: c } = point;
             if (boardBefore[r][c] === MINE) board[r][c] = 0;
             else {
@@ -219,9 +391,18 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
                 stones.push({ row: r, col: c, color: playerVal });
             }
         }
+        // 只有实际落下的棋子能解封，包括镜子反射产生的棋子。桥不延长解封距离。
+        for (const stone of stones) {
+            for (const [dr, dc] of Object.values(vectors)) {
+                const r = stone.row + dr, c = stone.col + dc;
+                if (board[r]?.[c] === SEAL) board[r][c] = 0;
+            }
+        }
         // 本手所有棋子同时落下，再按全家福的顺序逐类提子。
         const neighbors = stones.flatMap(p => this.getBridgeNeighbors(board, p.row, p.col));
-        for (const color of [NEUTRAL, 3 - playerVal, SHARED]) {
+        const order = this.subGameId === 'shared-stone-weiqi'
+            ? [3 - playerVal, NEUTRAL] : [NEUTRAL, 3 - playerVal, SHARED];
+        for (const color of order) {
             for (const [nr, nc] of neighbors) {
                 if (board[nr][nc] === color && !this.hasLiberty(board, nr, nc))
                     this.removeGroup(board, nr, nc, color);
@@ -250,15 +431,57 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
                 }
             }
         }
-        // 禁入点和未覆盖的镜子在数点时按空点处理。
+        // 封印、禁入点和未覆盖的镜子在数点时按空点处理。
         for (const row of board) for (let c = 0; c < row.length; c++) {
-            if (row[c] === FORBIDDEN || MIRRORS[row[c]]) row[c] = 0;
+            if (row[c] === SEAL || row[c] === FORBIDDEN || MIRRORS[row[c]]) row[c] = 0;
         }
         return board;
     }
 
+    placeMirrorMove(ws, msg, slot) {
+        if (this.gameOver || !slot || slot !== (this.currentPlayer === 1 ? 'player1' : 'player2')) return;
+        const { row, col } = msg;
+        if (!this.canPlaceAt(row, col)) return;
+        // Keep the mirror until every ray has been evaluated on the original board.
+        // The shared ordinary-Go move entry may still have an empty-only guard cached.
+        const newBoard = this.tryPlaceStone(this.board, row, col, this.currentPlayer);
+        if (!newBoard) return;
+        const key = this.boardToString(newBoard);
+        if (this.historyBoardSet.has(key)) {
+            ws.send(JSON.stringify({ type: 'error', message: '禁全同。' }));
+            return;
+        }
+        if (!this._drainClockBeforeMove(slot)) return;
+        this.historyBoards.push(this.copyBoard(newBoard));
+        this.historyBoardSet.add(key);
+        this.historyMarkers.push(this.copyMarkers(this.lastMoveMarkers));
+        this.moveHistory.push(slot);
+        this.moveCoords.push({ type: 'move', player: slot, row, col });
+        this.board = newBoard;
+        this.lastMoveMarkers = newBoard.moveMarkers;
+        this.passCounter = 0;
+        this.currentPlayer = 3 - this.currentPlayer;
+        this.broadcast({ type: 'broadcast', action: 'move', ...this.getState() });
+    }
+
     computeLead() {
-        const KOMI = qiEffectiveKomi(this, 4.75);
+        const KOMI = qiEffectiveKomi(this, this.defaultKomi);
+        if (this.subGameId !== 'family-weiqi') {
+            const n = this.boardSize;
+            const cell = initialCells[this.subGameId];
+            const board = this.board.map(row => row.map(v => v === SEAL || v === mirrorRules.MIRROR ? 0 : v));
+            const ops = squareWeiqiScoringOps(n, { isPassable: v => v !== HOLE && v !== NEUTRAL });
+            if (cell === HOLE || cell === NEUTRAL) {
+                ops.bensonAlive = b => squareWeiqiRules.bensonAliveWithHoles(b, n, (r, c) => b[r][c] === cell);
+            } else if (cell === BRIDGE) {
+                const graph = fn => b => fn(b, n, n,
+                    (r, c) => this.getBridgeNeighbors(b, r, c), (r, c) => b[r][c] !== BRIDGE);
+                ops.bensonAlive = graph(gridGraphWeiqiRules.bensonAlive);
+                ops.removeDeadAndDying = b => this.removeDeadAndDyingForFamily(b);
+                ops.assignTerritoryWithRange = graph(gridGraphWeiqiRules.assignTerritoryWithRange);
+            }
+            return computeBensonWeiqiLead(board, KOMI, ops).lead;
+        }
         const liveBoard = this.removeDeadAndDyingForFamily(this.board);
         const territory = gridGraphWeiqiRules.assignTerritoryWithRange(liveBoard, this.boardSize, this.boardSize,
             (r, c) => this.getBridgeNeighbors(liveBoard, r, c), (r, c) => liveBoard[r][c] !== BRIDGE && liveBoard[r][c] !== FLYOVER,
@@ -270,9 +493,11 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
     getState() {
         const initialBoard = this.openingBoard ? this.copyBoard(this.openingBoard) : this.copyBoard(this.board);
         return {
+            subGameId: this.subGameId,
+            mirrorDirections: this.subGameId === 'mirror-weiqi' ? this.mirrorDirections : undefined,
             board: this.board,
             initialBoard,
-            komi: qiEffectiveKomi(this, 4.75),
+            komi: qiEffectiveKomi(this, this.defaultKomi),
             numberOfHands: 1 + this.historyBoards.length,
             currentPlayer: this.currentPlayer,
             lastMoveMarkers: this.lastMoveMarkers,
@@ -299,9 +524,11 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
     getInitialState() {
         const initialBoard = this.openingBoard ? this.copyBoard(this.openingBoard) : this.copyBoard(this.board);
         return {
+            subGameId: this.subGameId,
+            mirrorDirections: this.subGameId === 'mirror-weiqi' ? this.mirrorDirections : undefined,
             board: this.board,
             initialBoard,
-            komi: qiEffectiveKomi(this, 4.75),
+            komi: qiEffectiveKomi(this, this.defaultKomi),
             currentPlayer: this.currentPlayer,
             numberOfHands: 1,
             lastMoveMarkers: this.lastMoveMarkers,
@@ -331,6 +558,11 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         const slot = this.room.getSlotByWs(ws);
         const room = this.room;
         switch (msg.type) {
+            case 'setSubGame':
+                if (msg.subGameId === this.subGameId) break;
+                if (!names.has(msg.subGameId) ||
+                    !this.setBoardSize(this.boardSize, ws, msg.subGameId)) this.sendState(ws);
+                break;
             case 'selectColor': qiProtocol.selectColor(this, ws, msg, { afterColorAssigned: (logic, _ws, s) => logic.afterColorAssigned(_ws, s) }); break;
             case 'timeControlSubmit': this._handleTimeControlSubmit(ws, msg); break;
             case 'timeControlAccept': this._handleTimeControlAccept(ws); break;
@@ -338,6 +570,11 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
                 if (!this._timeAllowsPlay(slot)) {
                     qiProtocol.notifyTimeControlRequired(this, ws, slot);
                     return;
+                }
+                if (this.subGameId === 'mirror-weiqi') {
+                    this.placeMirrorMove(ws, msg, slot);
+                    this._syncClockAfterTurnChange();
+                    break;
                 }
                 if (!this._drainClockBeforeMove(slot)) return;
                 if (this.gameOver) return;
@@ -450,7 +687,7 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         this.tcSettings = null;
         this.tcClock = null;
         this.matchStarted = false;
-        this.board = reuseOpening ? qiProtocol.copyRandomOpening(this) : this.generateFamilyBoard();
+        this.board = reuseOpening ? qiProtocol.copyRandomOpening(this) : this.generateBoard();
         this.openingBoard = this.copyBoard(this.board);
         this.currentPlayer = 1;
         this.historyBoards = [];
@@ -487,12 +724,14 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         }
         return {
             format: 'muzei',
-            game: '全家福围棋',
-            gameId: 'family-weiqi',
+            game: names.get(this.subGameId),
+            gameId: SERIES,
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
-            komi: qiEffectiveKomi(this, 4.75),
+            komi: qiEffectiveKomi(this, this.defaultKomi),
             players: { player1: '', player2: '' },
-            initialPosition: encodeFamilyOpening(initialBoard),
+            initialPosition: this.subGameId === 'mirror-weiqi'
+                ? mirrorRules.encodeInitial(initialBoard, this.mirrorDirections) : encodeFamilyOpening(initialBoard),
             moves: moves,
             timeControl: (this.tcSettings && this.tcSettings.timed) ? `S${this.tcSettings.mainMinutes || 0},${this.tcSettings.byoyomiSeconds || 0},${this.tcSettings.maxTimeouts || 0}` : null,
             result: resultText
@@ -544,27 +783,40 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
     }
 
     importRecord(data, requesterWs) {
-        if (!data || (data.gameId && data.gameId !== 'family-weiqi' && data.game !== '全家福围棋')) {
-            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要全家福围棋棋谱）。' }));
+        const id = data?.subGameId || (names.has(data?.gameId) ? data.gameId : this.subGameId);
+        if (!data || !names.has(id) || (data.gameId && data.gameId !== SERIES && !names.has(data.gameId))) {
+            requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要附加物围棋棋谱）。' }));
             return;
         }
         const size = Number(data.boardSize);
         const n = Number.isInteger(size) && size >= 7 && size <= 21 ? size : this.boardSize;
         const opening = Array.from({ length: n }, () => Array(n).fill(0));
         applyInitialPositionCompact(opening, n, data.initialPosition, { extraValues });
-        try { applyMirrors(opening, data.initialPosition); }
-        catch (err) {
+        let directions;
+        try {
+            const dirs = mirrorRules.parseInitial(data.initialPosition, n);
+            if (id === 'mirror-weiqi') directions = dirs;
+            dirs.forEach((row, r) => row.forEach((d, c) => {
+                if (d) opening[r][c] = directions ? mirrorRules.MIRROR : mirrorValues.find(v => MIRRORS[v] === d);
+            }));
+            const allowed = allowedCells(id);
+            if (opening.some(row => row.some(v => !allowed.includes(v))) ||
+                (id !== 'family-weiqi' && data.moves?.some(m => AttachmentWeiqiRoom.parseMove(m).type === 'mineHit')))
+                throw new Error('棋谱中含有当前规则不支持的附加物。');
+        } catch (err) {
             requesterWs.send(JSON.stringify({ type: 'error', message: err.message }));
             return;
         }
         this.boardSize = n;
         this.resetToEmpty();
+        this.useVariant(id);
+        if (directions) this.mirrorDirections = directions;
         this.board = opening;
         this.openingBoard = this.copyBoard(this.board);
         this.historyBoards = [];
         this.historyBoardSet.clear();
         this.historyBoardSet.seed(this.boardToString(this.board));
-        const moves = (data.moves || []).map(m => FamilyWeiqiRoom.parseMove(m));
+        const moves = (data.moves || []).map(m => AttachmentWeiqiRoom.parseMove(m));
         for (let i = 0; i < moves.length; i++) {
             const move = moves[i];
             const playerVal = move.player === 'player1' ? 1 : 2;
@@ -663,15 +915,17 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         return this.moveHistory.length;
     }
 
-    setBoardSize(newSize, requesterWs) {
+    setBoardSize(newSize, requesterWs, id = this.subGameId) {
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋盘大小无效' }));
             return false;
         }
         if (!qiProtocol.canChangeRoomSettings(this)) return false;
         qiProtocol.prepareRoomSettingsChange(this);
+        const changed = id !== this.subGameId;
+        this.useVariant(id);
         this.boardSize = newSize;
-        this.board = this.generateFamilyBoard();
+        this.board = this.generateBoard();
         this.openingBoard = this.copyBoard(this.board);
         this.historyBoards = [];
         this.historyBoardSet.clear();
@@ -684,7 +938,7 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
         this.passCounter = 0;
         this.gameOver = false;
         this.winner = null;
-        this.broadcast({ type: 'boardSizeChanged', ...this.getInitialState() });
+        this.broadcast({ type: changed ? 'subGameChanged' : 'boardSizeChanged', ...this.getInitialState() });
         return true;
     }
 
@@ -708,8 +962,8 @@ class FamilyWeiqiRoom extends QiTwoPlayerRoomBase {
 }
 
 module.exports = {
-    initRoom(room) {
-        room.gameLogic = new FamilyWeiqiRoom(room);
+    initRoom(room, subGameId) {
+        room.gameLogic = new AttachmentWeiqiRoom(room, subGameId);
         qiBoardSeatOverlay.install(room.gameLogic);
         room.maxPlayers = 2;
     }

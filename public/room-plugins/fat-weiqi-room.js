@@ -2,7 +2,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['fat-weiqi'] = {
     shell: {
         "title": "胖围棋",
-        "rulesHtml": "基本规则类似围棋。<br /><br />落子时不能与任何棋盘上已有的棋子相邻。<br /><br />每个点与尖、跳、小飞相连，但双方两组跳交叉时都不相连。<br /><br />相连的棋子被视为在同一组内，提子时需要被同时提起。<br /><br />每组棋子没有可落子的相连点时需要被提掉。<br /><br />",
+        "rulesHtml": "基本规则类似围棋。<br /><br />落子时不能与任何棋盘上已有的棋子相邻。<br /><br />每个点与尖、跳、小飞相连，但双方两组跳交叉时都不相连。<br /><br />相连的棋子被视为在同一组内，提子时需要被同时提起。<br /><br />每组棋子没有可落子的相连点时需要被提掉。<br /><br />该棋类规则由<strong>@ProjectCF</strong>提供。<br /><br />",
         "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,

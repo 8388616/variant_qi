@@ -23,8 +23,6 @@ function stateOf(room, now) {
     for (const [key, value] of Object.entries(g)) {
         if (typeof value === 'function' || value instanceof WeakMap || transient.has(key) || key.startsWith('_qiKatago')) continue;
         if (key === 'rules' && room.gameType === 'custom-weiqi') continue;
-        if (key === 'players' && room.gameType === 'dfw') continue;
-        if (key === 'seats' && room.gameType === 'dfw') continue;
         data[key] = value;
     }
     // 协商中的数点/悔棋等弹窗依赖旧连接，取消弹窗不能留下暂停的时钟。
@@ -51,16 +49,13 @@ function userOf(client) {
 function snapshot(room, now) {
     const g = room.gameLogic;
     const seats = [];
-    function seat(client, slot, dfw) {
+    function seat(client, slot) {
         if (!client) return;
-        seats.push({ slot, dfw, host: g.hostWs === client, user: userOf(client),
+        seats.push({ slot, host: g.hostWs === client, user: userOf(client),
             proof: client._qiReconnectHash, join: client._chatJoinNo, no: client._chatSeatNo });
     }
     if (room.localPlay) seat(room.localPlay.client, 'local');
     else for (const [client, slot] of room.players) seat(client, slot);
-    if (room.gameType === 'dfw') {
-        for (const [client, info] of g.players) if (info.seat >= 0) seat(client, null, info);
-    }
     const { roomId, gameType, passwordHash, maxPlayers, chatLog, chatJoinCounter, chatSeatCounter,
         reservedSeats, _match, _accountImported, _importedPlayers, _qiRatingSubGameId } = room;
     const user = room.localPlay?.user;
@@ -152,14 +147,8 @@ function proof(token) {
 
 function bindSeat(room, entry, client, previous) {
     const g = room.gameLogic;
-    const { slot, dfw, host } = entry;
-    if (dfw) {
-        if (previous) g.players.delete(previous);
-        g.players.set(client, dfw);
-        g.seats[dfw.seat] = client;
-        if (!previous) room.observers.add(client);
-        else room.observers.delete(previous);
-    } else if (slot === 'local') {
+    const { slot, host } = entry;
+    if (slot === 'local') {
         room.localPlay.client = client;
         client._qiLocalPlay = room.localPlay;
     } else {
@@ -226,7 +215,6 @@ function rejoin(room, ws, token, sendJoined) {
             localPlay.resume(room, ws, sendJoined);
         } else {
             bindSeat(room, entry, ws, previous);
-            if (entry.dfw) room.addObserver(ws);
             sendJoined(entry.slot);
             if (g.tcNego) g._qiResendNegotiationUi?.(ws);
             if (g.settingsNego?.waitingSlot === entry.slot && room.gameType === 'versus-minesweeper') {
@@ -289,13 +277,6 @@ function restartTimers(room, savedAt) {
         clock.lastUpdateMs += offline;
         g._startPhaseClock(clock.totalMs, clock.label);
         g.sharedClock = clock;
-    } else if (room.gameType === 'dfw' && g.phase === 'playing') {
-        if (g.roundPhase === 'rolling') g._scheduleAiDiceReady();
-        else if (g._isMovementPhase()) g._scheduleAiMoveReady();
-        else if (g.roundPhase === 'choosing' && g.actionDeadline) {
-            g.actionDeadline += offline;
-            g.aiTimer = setTimeout(() => g._resolveUnchosenActions(), Math.max(0, g.actionDeadline - now));
-        }
     }
 }
 
@@ -339,13 +320,16 @@ function restore(rooms, create, detach) {
             throw new Error('无法识别的快照版本');
         matches.restorePending(state.pending);
         for (const saved of state.rooms) {
-            const { gameType, roomId, destroyAt } = saved;
+            const { roomId, destroyAt } = saved;
+            let gameType = saved.gameType;
             if (destroyAt && destroyAt <= Date.now()) { expired++; continue; }
             let room;
             try {
                 if (!/^\d{4}$/.test(roomId) || !/^[a-zA-Z0-9_-]+$/.test(gameType) || gameType in Object.prototype)
                     throw new Error('无效房间');
                 room = create(saved);
+                // 棋类合并为系列后，恢复的房间归入当前系列。
+                gameType = room.gameType || gameType;
                 Object.assign(room, saved.room);
                 restoreLogic(room, saved);
                 restoreSeats(room, saved, detach);

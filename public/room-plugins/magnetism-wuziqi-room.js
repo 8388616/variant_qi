@@ -234,6 +234,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         let page;
         page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
+            stoneMotion: 'magnetism',
             enableEditBoard: true,
             recordDownloadPrefix,
             komiInfoText: '无禁手',

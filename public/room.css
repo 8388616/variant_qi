@@ -3016,19 +3016,19 @@ body.qi-room .rules-modal {
 body.qi-room .rules-content {
     max-width: 600px;
     width: 90%;
-    padding: 20px 25px;
+    padding: 20px clamp(14px, 4vw, 25px);
     position: relative;
     background: #fff9f0;
     backdrop-filter: none;
     box-sizing: border-box;
-    max-height: calc(100vh - 40px);      /* 弹层不超过页面高度 */
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
     display: flex;
     flex-direction: column;
 }
 
 /* 说明正文超出时才滚动：标题与关闭按钮留在原位 */
-body.qi-room .rules-content #rulesBody,
-body.qi-room .rules-content > p:only-of-type {
+body.qi-room .rules-content #rulesBody {
     min-height: 0;                       /* flex 子项可收缩，才会出现滚动条 */
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -3054,12 +3054,80 @@ body.qi-room .rules-content h3 {
     text-align: center;
 }
 
+body.qi-room .rules-content #rulesBody,
 body.qi-room .rules-content p {
     line-height: 1.5;
     font-size: 0.95rem;
 }
 
+/* 各棋类可在 rulesHtml 内用 rules-guide 分节，旧版纯文字说明沿用原样式。 */
+body.qi-room .rules-content .rules-guide {
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+body.qi-room .rules-guide h4 {
+    color: var(--qi-room-accent-strong);
+    margin: 1em 0 .3em;
+    font-size: 1.04em;
+}
+body.qi-room .rules-content .rules-guide :is(p,ol) {
+    font-size: inherit;
+    line-height: inherit;
+    margin: 0 0 .55em;
+}
+body.qi-room .rules-guide .rules-lead {
+    background: var(--qi-room-soft);
+    border-radius: 10px;
+    padding: .6em .85em;
+}
+body.qi-room .rules-guide ol { padding-left: 1.6em; }
+body.qi-room .rules-guide li::marker { color: var(--qi-room-accent); font-weight: bold; }
+body.qi-room .rules-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 155px) auto minmax(0, 155px);
+    justify-content: center;
+    align-items: center;
+    gap: clamp(6px, 2vw, 20px);
+    margin: 1em 0 .6em;
+    color: var(--qi-room-accent-strong);
+}
+body.qi-room .rules-pair figure { margin: 0; text-align: center; }
+body.qi-room .rules-pair figcaption { margin-top: .35em; font-size: .93em; }
+body.qi-room .rules-pair > span { font-size: 1.4em; margin-bottom: 1.1em; }
+/* 棋盘左上角局部，默认四行四列。 */
+body.qi-room .rules-grid {
+    --step: calc(100% / var(--size, 4));
+    --line: linear-gradient(90deg, transparent calc(50% - .6px), #684122 0 calc(50% + .6px), transparent 0);
+    display: grid;
+    grid-template-columns: repeat(var(--size, 4), 1fr);
+    aspect-ratio: 1;
+    container-type: inline-size;
+    border-radius: 8px;
+    background:
+        var(--line) 0 100% / var(--step) calc(100% - var(--step) / 2) repeat-x,
+        linear-gradient(transparent calc(50% - .6px), #684122 0 calc(50% + .6px), transparent 0)
+            100% 0 / calc(100% - var(--step) / 2) var(--step) repeat-y,
+        linear-gradient(120deg, #ffdb9e, #edb875);
+}
+body.qi-room .rules-grid span {
+    display: grid;
+    place-items: center;
+    place-self: center;
+    box-sizing: border-box;
+    width: 88%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    font: bold calc(52cqi / var(--size, 4))/1 sans-serif;
+}
+body.qi-room .rules-grid :is(.black,.white) { box-shadow: 0 2px 3px #4c2c1760; }
+body.qi-room .rules-grid .black { background: radial-gradient(circle at 32% 25%, #646464, #282727 45%, #111); color: white; }
+body.qi-room .rules-grid .white { background: radial-gradient(circle at 32% 25%, white, #f6f6f6 48%, #ccc); color: black; }
+body.qi-room .rules-grid .target { width: 68%; border: 3px solid #2364cc; }
+
 body.qi-room .rules-content .close-rules {
+    background: transparent;
+    border: 0;
+    padding: 0 5px;
     position: absolute;
     top: 10px;
     right: 15px;

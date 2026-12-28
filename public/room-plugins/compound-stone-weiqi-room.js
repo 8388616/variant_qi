@@ -4,7 +4,7 @@ window.RoomPlugins['compound-stone-weiqi'] = {
         title: '复合子围棋', recordDownloadPrefix: '复合子围棋', defaultKomiText: '黑贴白3.5点',
         boardSizeMin: 7, boardSizeMax: 21, defaultBoardSize: 19, minLib: 1,
         standardWeiqiMatchTime: true, useBenson: true,
-        rulesHtml: '基本规则同围棋。可以下普通单子，也可以使用背包内数量有限的复合子。<br /><br />点击复合子选中，再点一次取消；单击右键旋转、长按右键翻折，滚轮切换形状，也可使用旋转和翻折按钮。<br /><br />棋子不允许重叠或超出棋盘。<br /><br />双方连续两手虚着进入数点。',
+        rulesHtml: '基本规则同围棋。可以下普通单子，也可以使用背包内数量有限的复合子。<br /><br />点击复合子选中，再点一次取消；单击右键旋转、长按右键翻折，滚轮切换形状，也可使用旋转和翻折按钮。<br /><br />棋子不允许重叠或超出棋盘。<br /><br />该棋类规则由<strong>庚子二号机</strong>提供。<br /><br />',
         features: { handicap: true, showEstimate: true, woodTexture: true, editBoard: true,
             quoridorBags: true, zoomScroll: false },
         editTools: [{value:'empty',label:'空'},{value:'black',label:'黑子'},{value:'white',label:'白子'}],

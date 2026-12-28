@@ -114,7 +114,7 @@ window.RoomPlugins = window.RoomPlugins || {};
 window.RoomPlugins['che-style-weiqi'] = {
     shell: {
         "title": "车式围棋",
-        "rulesHtml": "基本规则同围棋。<br /><br />气与棋组连接改为沿上下左右直线判定。<br /><br />",
+        "rulesHtml": "基本规则同围棋。<br /><br />气与棋组连接改为沿上下左右直线判定。<br /><br />该棋类规则由<strong>@MO</ strong>提供。",
         "defaultKomiText": "黑贴白3.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,

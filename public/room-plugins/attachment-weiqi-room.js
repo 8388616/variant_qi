@@ -1,5 +1,18 @@
 window.RoomPlugins = window.RoomPlugins || {};
-window.RoomPlugins['family-weiqi'] = (() => {
+window.RoomPlugins['attachment-weiqi'] = (() => {
+    const sealImage = typeof Image !== 'undefined' && new Image();
+    if (sealImage) sealImage.src = '/qi/assets/board/ruyi-seal.webp';
+    function drawSeal(ctx, x, y, size, preview = false) {
+        if (!sealImage.naturalWidth) return;
+        ctx.save();
+        if (preview) ctx.globalAlpha *= 0.6;
+        ctx.shadowColor = 'rgba(55, 25, 10, 0.38)';
+        ctx.shadowBlur = size * 0.07;
+        ctx.shadowOffsetY = size * 0.045;
+        ctx.drawImage(sealImage, x - size / 2, y - size / 2, size, size);
+        ctx.restore();
+    }
+
     const mirrorFrame = ['#f6f9fc', '#bbc5cc', '#8d9da9', '#586773'];
     const mirrorGlass = ['#f0f8fe', '#dbe7ef', '#b4c7d5', '#91a8b9'];
 
@@ -37,16 +50,58 @@ window.RoomPlugins['family-weiqi'] = (() => {
         ctx.restore();
     }
 
-return {
+    function sealRules() {
+        function diagram(rows, caption) {
+            const cells = rows.join('').split('').map(ch => {
+                if (ch === 'K') return '<span><img src="/qi/assets/board/ruyi-seal.webp" width="100%" alt="封印"></span>';
+                if (ch === 'B') return '<span class="black"><svg width="100%" viewBox="0 0 10 10">'
+                    + '<path fill="currentColor" d="M5 5h4l-4 4Z"/></svg></span>';
+                return ch === '*' ? '<span class="target"></span>' : '<span></span>';
+            });
+            return '<figure><div class="rules-grid" aria-hidden="true">' + cells.join('') +
+                '</div><figcaption>' + caption + '</figcaption></figure>';
+        }
+        return `<article class="rules-guide">
+            <p class="rules-lead">封印提供气，但不能落子。在封印的邻点落子可以解除封印。</p>
+			<p>基本规则同围棋。</p>
+            <h4>开局与落子</h4>
+            <p>开局时，棋盘上在随机约<strong>8.3%</strong>的点上布置封印。封印提供气，但不能落子。</p>
+            <h4>解封</h4>
+            <p>在封印的邻点落子可以解除封印。</p>
+            <div class="rules-pair">
+                ${diagram(['.K..', '.*K.', '..K.', '....'], '黑在蓝圈处落子')}
+                <span aria-hidden="true">→</span>
+                ${diagram(['....', '.B..', '..K.', '....'], '上方和右方同时解封')}
+            </div><br />
+			<p>该规则由<strong>@OucZhq</strong>提供。</p><br />
+        </article>`;
+    }
+
+
+    const games = window.QiGameCatalog.attachmentGames;
+    const names = new Map(games.map(g => [g.id, g.name]));
+    const descriptions = {
+        'hole-weiqi': "基本规则同围棋。<br /><br />开局时在棋盘上随机洞（数量约为棋盘总点数的8.3%），洞内不能落子且不提供气。<br /><br /><br /><br /><i>老家的旧棋盘破了几个窟窿！</i><br /><br />",
+        'bridge-weiqi': "基本规则同围棋。<br /><br />开局时棋盘随机生成若干桥（数量约为总点数的8.3%）。桥上不能落子，也不会被提。<br /><br />桥会把左右和上下两侧分别连接。<br />",
+        'flyover-weiqi': '基本规则同围棋。<br /><br />开局时随机生成立交桥，数量约为总点数的8.3%。立交桥上不能落子，也不会被提。<br /><br />立交桥上下左右任意两个方向相通，棋子可以跨桥相连、共用气。例如左、上是白子，右、下是黑子，则两颗白子相连，两颗黑子也相连。',
+        'neutral-stone-weiqi': "基本规则同围棋。<br /><br />开局时在棋盘上随机放置中立子（数量约为棋盘总点数的8.3%）。中立子不能落子、不提供气，但可以被提。<br /><br />落子后，依次提掉无气的中立子、对方棋子、己方棋子。每一步提子后重新判断气。<br />",
+        'shared-stone-weiqi': '基本规则同围棋。<br /><br />开局时在棋盘上随机放置公共子（数量约为棋盘总点数的8.3%）。'
+            + '公共子不能落子、不提供气，但可以被提。<br /><br />落子后，依次提掉无气的对方棋子、公共子、己方棋子。每一步提子后重新判断气。<br />',
+        'mirror-weiqi': "基本规则同围棋。<br /><br />开局随机布置镜子，数量约为棋盘总点数的8.3%。镜子提供气，也可以落子；被棋子覆盖后永久消失。<br /><br />镜子的斜边是镜子的方向。落子时，会经过上下左右四个方向面向落子的点的镜子反射，在反射点同时落子；如果在反射途中又遇到其它镜子，则继续反射。若遇到背对的镜子，则穿过。<br /><br />若反射点已经有棋子，则不再落子；若反射点有镜子，则落子同时清除镜子。<br /><br />",
+        'seal-weiqi': sealRules(),
+        'family-weiqi': "基本规则同围棋。<br /><br />开局时各点独立随机生成，洞、桥、立交桥、中立子、公共子、镜子和封印各占2.5%，雷占5%。<br />落子后，依次提掉无气的中立子、对方棋子、公共子、己方棋子。每一步提子后重新判断气。<br /><strong>洞：</strong> 不可落子、不可被提、不提供气。<br /><strong>中立子、公共子：</strong> 不可落子、可被提、不提供气。<br /><strong>桥：</strong> 不可落子、不可被提，左右与上下各自连通。<br /><strong>立交桥：</strong> 不可落子、不可被提，上下左右任意两个方向相通。<br /><strong>雷：</strong> 占据交叉点本身提供一气。第一次选择在雷上「落子」无效（等同于虚着），但会消除雷；该手仍有最后落子标记。之后该点可正常落子。<br /><strong>镜子：</strong> 四种朝向等概率。镜子提供气，可直接落子覆盖。落子后向上下左右发出光线，遇正面镜子转向，背面穿过。首次反射后再走与来程相同的距离，途中可继续反射。光线能穿过雷、封印、禁入点、桥和立交桥，遇棋子（含中立子、公共子）或洞即止。反射终点为空点或镜子时同时落子并清除该处镜子，为雷时只清雷，其余情况不落子。所有落子完成后统一提子。<br /><strong>封印：</strong> 不可落子，但提供气。上下左右任一点有新子落下时解除，反射落子也能解封。数点时视为空点。<br /><strong>禁入点（仅编辑）：</strong> 红叉处不可落子，但提供气，数点时视为空点。<br />"
+    };
+
+    return {
     shell: {
-        "title": "全家福围棋",
-        "rulesHtml": "基本规则同围棋。<br /><br />开局时各点独立随机生成，洞、雷和镜子各占5%，中立子、公共子、普通桥和立交桥各占2.5%。<br />落子后，依次提掉无气的中立子、对方棋子、公共子、己方棋子。每一步提子后重新判断气。<br /><strong>洞：</strong> 不可落子、不可被提、不提供气。<br /><strong>中立子、公共子：</strong> 不可落子、可被提、不提供气。<br /><strong>桥：</strong> 不可落子、不可被提，左右与上下各自连通。<br /><strong>立交桥：</strong> 不可落子、不可被提，上下左右任意两个方向相通。<br /><strong>雷：</strong> 占据交叉点本身提供一气。第一次选择在雷上「落子」无效（等同于虚着），但会消除雷；该手仍有最后落子标记。之后该点可正常落子。<br /><strong>镜子：</strong> 四种朝向等概率。镜子提供气，可直接落子覆盖。落子后向上下左右发出光线，遇正面镜子转向，背面穿过。首次反射后再走与来程相同的距离，途中可继续反射。光线能穿过雷、禁入点、桥和立交桥，遇棋子（含中立子、公共子）或洞即止。反射终点为空点或镜子时同时落子并清除该处镜子，为雷时只清雷，其余情况不落子。所有落子完成后统一提子。<br /><strong>禁入点（仅编辑）：</strong> 红叉处不可落子，但提供气，数点时视为空点。<br />",
-        "defaultKomiText": "黑贴白4.75点",
+        "title": "附加物围棋",
+        "rulesHtml": descriptions[games[0].id],
+        "defaultKomiText": "黑贴白4.5点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,
         "minLib": 1,
-        "recordDownloadPrefix": "全家福围棋",
+        "recordDownloadPrefix": "附加物围棋",
         "standardWeiqiMatchTime": true,
         "features": {
             "showEstimate": true,
@@ -56,6 +111,10 @@ return {
             "zoomScroll": false
         },
         drawEditToolIcon(ctx, tool, x, y, cellSize) {
+            if (tool.value === 'seal') {
+                drawSeal(ctx, x, y, cellSize);
+                return true;
+            }
             if (!tool.value.startsWith('mirror')) return false;
             drawMirrorPiece(ctx, x, y, cellSize, tool.value.slice(-2));
             return true;
@@ -87,6 +146,7 @@ return {
                 "label": "桥"
             },
             { "value": "flyover", "label": "立交桥" },
+            { "value": "seal", "label": "封印", "cellValue": -7 },
             { "value": "forbidden", "label": "禁入点" },
             {
                 "value": "mine",
@@ -103,13 +163,14 @@ return {
         var roomId = ctx.roomId;
         var roomPassword = ctx.roomPassword || null;
         var config = ctx.config || {};
-        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "全家福围棋";
+        var recordDownloadPrefix = config.recordDownloadPrefix != null ? config.recordDownloadPrefix : "附加物围棋";
         var minLib = config.minLib != null ? config.minLib : 1;
         var standardWeiqiMatchTime = config.standardWeiqiMatchTime != null ? config.standardWeiqiMatchTime : true;
 
         (function () {
-const ps = {
-            BOARD_SIZE: 19, KOMI: 4.75, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1,
+        const ps = {
+            subGameId: games[0].id, mirrorDirections: [],
+            BOARD_SIZE: 19, KOMI: 4.5, PADDING: 0, CELL_SIZE: 0, numberOfHands: 1, currentPlayer: 1,
             mySlot: null, gameOver: false, winner: null, lastMoveMarkers: [], showEstimateActive: false,
             cachedLiveBoard: null, cachedTerritory: null, waitingScoreConfirm: false, iRejected: false,
             ws: null, isMyTurn: false, slots: { player1: false, player2: false }, reconnectTimer: null,
@@ -126,7 +187,7 @@ const ps = {
             ps.board = Array(ps.BOARD_SIZE).fill().map(() => Array(ps.BOARD_SIZE).fill(0));
         })();
 
-const BOARD_MARK_CHAR_LIST = (() => {
+        const BOARD_MARK_CHAR_LIST = (() => {
             const a = []; a.push('?', '!');
             for (let i = 0; i < 26; i++) a.push(String.fromCharCode(65 + i));
             a.push('△', '▽', '♡', '○', '◇', '□', '☆', '×', '🚩');
@@ -137,7 +198,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
         const ctx = canvas.getContext('2d');
         const turnDisplay = document.getElementById('turnDisplay');
         const colorStatus = document.getElementById('colorStatus');
-const scoreTitle = document.getElementById('scoreTitle');
+        const scoreTitle = document.getElementById('scoreTitle');
         const scoreBoard = document.getElementById('scoreBoard');
         const leadInfo = document.getElementById('leadInfo');
         const scoreConfirmPanel = document.getElementById('scoreConfirmPanel');
@@ -148,58 +209,153 @@ const scoreTitle = document.getElementById('scoreTitle');
         QiSquareWeiqiCanvas.initBoardMarkSelectDom(boardMarkSelect, BOARD_MARK_CHAR_LIST);
         QiSquareWeiqiCanvas.initBoardMarkFoldDom(document.getElementById('boardMarkPanel'), document.getElementById('boardMarkFoldBtn'), document.getElementById('boardMarkExpandBtn'));
 
-        const HOLE = -1, BRIDGE = -2, MINE = -3, FORBIDDEN = -5, FLYOVER = -6, NEUTRAL = 10000, SHARED = 10001;
-        // 镜子方向直接保存在盘面中，与镜子围棋的编辑值、棋谱方向一致。
+        const HOLE = -1, SEAL = -7, BRIDGE = -2, MINE = -3, FORBIDDEN = -5, FLYOVER = -6, NEUTRAL = 10000, SHARED = 10001;
+        // 全家福直接在盘面存朝向，镜子围棋按原棋谱单独存朝向。
         const MIRRORS = { '-40': 'UL', '-41': 'DL', '-42': 'UR', '-43': 'DR' };
         const mirrorValues = Object.keys(MIRRORS).map(Number);
-        const canLand = v => v === 0 || !!MIRRORS[v];
+        const canLand = v => v === 0 || v === mirrorRules.MIRROR || !!MIRRORS[v];
         const vectors = { U: [1, 0], D: [-1, 0], L: [0, -1], R: [0, 1] };
-        const opposite = { U: 'D', D: 'U', L: 'R', R: 'L' };
+        const mirrorRules = (() => {
+            'use strict';
+            const MIRROR = -4;
+            const DIRECTIONS = ['UL', 'DL', 'UR', 'DR'];
+            const vectors = { U: [1, 0], D: [-1, 0], L: [0, -1], R: [0, 1] };
+            const opposite = { U: 'D', D: 'U', L: 'R', R: 'L' };
+            const isStone = (v) => v === 1 || v === 2;
+            const canPlace = (v) => v === 0 || v === MIRROR;
+            const copy = (board) => board.map(row => row.slice());
 
-        // 四条光路均读取落子前的盘面。首面正向镜决定剩余距离，后续镜子只转向。
-        function familyDestinations(board, row, col, paths) {
-            const size = board.length;
-            const points = new Map([[row * size + col, { row, col }]]);
-            for (const initial of Object.keys(vectors)) {
-                const path = paths ? [[row, col]] : null;
-                let r = row, c = col, travel = initial, distance = 0, remaining = null;
-                while (true) {
-                    const [dr, dc] = vectors[travel];
-                    r += dr;
-                    c += dc;
-                    const v = board[r]?.[c];
-                    if (v == null || v === HOLE || v === NEUTRAL || v === SHARED || v === 1 || v === 2) break;
-                    if (remaining === null) distance++;
-                    else if (--remaining === 0) {
-                        // 即使终点本身是正向镜也不再转向。雷只清除，不落子。
-                        if (canLand(v) || v === MINE) {
-                            points.set(r * size + c, { row: r, col: c });
-                            if (path) {
-                                path.push([r, c]);
-                                paths.push(path);
+            function reflect(direction, travel) {
+                if (!DIRECTIONS.includes(direction)) return null;
+                const incoming = opposite[travel];
+                if (!direction.includes(incoming)) return null;
+                return direction[0] === incoming ? direction[1] : direction[0];
+            }
+
+            // Each ray searches for its first usable mirror, then travels that same
+            // distance again. Later reflections turn the ray without resetting its budget.
+            function destinations(board, directions, row, col, paths, family = false) {
+                const size = board.length;
+                const inside = (r, c) => r >= 0 && r < size && c >= 0 && c < size;
+                const points = new Map([[`${row},${col}`, { row, col }]]);
+                for (const initial of Object.keys(vectors)) {
+                    const path = paths ? [[row, col]] : null;
+                    let r = row, c = col, travel = initial, distance = 0, remaining = null;
+                    while (true) {
+                        const [dr, dc] = vectors[travel];
+                        r += dr;
+                        c += dc;
+                        if (!inside(r, c) || isStone(board[r][c])) break;
+                        const cell = board[r][c];
+                        if (family && (cell === -1 || cell === 10000 || cell === 10001)) break;
+                        if (remaining !== null) {
+                            remaining--;
+                            // A mirror at the endpoint is covered, rather than turning
+                            // a ray that has no distance left to travel.
+                            if (remaining === 0) {
+                                if (canPlace(cell) || (family && (cell === -3 || DIRECTIONS[-40 - cell]))) {
+                                    points.set(`${r},${c}`, { row: r, col: c });
+                                    // 不同路径可能落在同一点，落子去重但保留每条有效路径。
+                                    if (path) {
+                                        path.push([r, c]);
+                                        paths.push(path);
+                                    }
+                                }
+                                break;
+                            }
+                        } else distance++;
+                        const dir = family ? DIRECTIONS[-40 - cell] : (cell === MIRROR && directions[r]?.[c]);
+                        const next = reflect(dir, travel);
+                        if (!next) continue;
+                        if (remaining === null) remaining = distance;
+                        path?.push([r, c]);
+                        travel = next;
+                    }
+                }
+                return [...points.values()];
+            }
+
+            function removeDead(board, color) {
+                const size = board.length, visited = new Set(), dead = [];
+                for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+                    if (board[r][c] !== color || visited.has(`${r},${c}`)) continue;
+                    const group = [[r, c]];
+                    visited.add(`${r},${c}`);
+                    let liberty = false;
+                    for (let i = 0; i < group.length; i++) {
+                        const [gr, gc] = group[i];
+                        for (const [dr, dc] of Object.values(vectors)) {
+                            const nr = gr + dr, nc = gc + dc;
+                            if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+                            const v = board[nr][nc], key = `${nr},${nc}`;
+                            if (canPlace(v)) liberty = true;
+                            else if (v === color && !visited.has(key)) {
+                                visited.add(key);
+                                group.push([nr, nc]);
                             }
                         }
-                        break;
                     }
-                    const direction = MIRRORS[v], incoming = opposite[travel];
-                    if (!direction?.includes(incoming)) continue;
-                    if (remaining === null) remaining = distance;
-                    path?.push([r, c]);
-                    travel = direction[0] === incoming ? direction[1] : direction[0];
+                    if (!liberty) dead.push(...group);
                 }
+                for (const [r, c] of dead) board[r][c] = 0;
             }
-            return [...points.values()];
+
+            function tryPlaceStone(board, directions, row, col, color) {
+                if (!Number.isInteger(row) || !Number.isInteger(col) || !board[row]
+                    || !canPlace(board[row][col]) || !isStone(color)) return null;
+                const points = destinations(board, directions, row, col);
+                const next = copy(board);
+                for (const p of points) next[p.row][p.col] = color;
+                removeDead(next, 3 - color);
+                removeDead(next, color);
+                Object.defineProperty(next, 'moveMarkers', {
+                    value: points.map(p => ({ ...p, color }))
+                });
+                return next;
+            }
+
+            function parseInitial(initialPosition, size) {
+                const directions = Array.from({ length: size }, () => Array(size).fill(null));
+                for (const entry of initialPosition || []) {
+                    if (typeof entry !== 'string' || entry[0] !== 'J') continue;
+                    const match = /^J(\d+),(\d+),(UL|DL|UR|DR)$/.exec(entry);
+                    if (!match || +match[1] >= size || +match[2] >= size)
+                        throw new Error('镜子初始位置须为 J行,列,方向（UL/DL/UR/DR）');
+                    directions[+match[1]][+match[2]] = match[3];
+                }
+                return directions;
+            }
+
+            function encodeInitial(board, directions) {
+                const out = [];
+                for (let r = 0; r < board.length; r++) for (let c = 0; c < board.length; c++) {
+                    const v = board[r][c];
+                    if (v === 1 || v === 2) out.push(`${v === 1 ? 'B' : 'W'}${r},${c}`);
+                    else if (v === MIRROR) out.push(`J${r},${c},${directions[r][c]}`);
+                }
+                return out;
+            }
+
+            return { MIRROR, DIRECTIONS, canPlace, reflect, destinations, tryPlaceStone, parseInitial, encodeInitial };
+        })();
+
+        function familyDestinations(board, row, col, paths) {
+            if (ps.subGameId === 'mirror-weiqi')
+                return mirrorRules.destinations(board, ps.mirrorDirections, row, col, paths);
+            if (ps.subGameId === 'family-weiqi')
+                return mirrorRules.destinations(board, null, row, col, paths, true);
+            return [{ row, col }];
         }
 
         function applyMirrors(board, initialPosition) {
-            for (const entry of initialPosition || []) {
-                if (typeof entry !== 'string' || entry[0] !== 'J') continue;
-                const match = /^J(\d+),(\d+),(UL|DL|UR|DR)$/.exec(entry);
-                if (!match || +match[1] >= board.length || +match[2] >= board.length)
-                    throw new Error('镜子初始位置须为 J行,列,方向（UL/DL/UR/DR）');
-                board[+match[1]][+match[2]] = mirrorValues.find(v => MIRRORS[v] === match[3]);
-            }
+            const dirs = mirrorRules.parseInitial(initialPosition, board.length);
+            const single = ps.subGameId === 'mirror-weiqi';
+            if (single) ps.mirrorDirections = dirs;
+            dirs.forEach((row, r) => row.forEach((d, c) => {
+                if (d) board[r][c] = single ? mirrorRules.MIRROR : mirrorValues.find(v => MIRRORS[v] === d);
+            }));
         }
+
         const canClick = v => canLand(v) || v === MINE;
         const drawSharedStone = QiSquareWeiqiCanvas.createCachedPieceDrawer(
             ctx, QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE, QiSquareWeiqiCanvas.paintSharedStone);
@@ -208,7 +364,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         const inBounds = (r, c) => r >= 0 && r < ps.BOARD_SIZE && c >= 0 && c < ps.BOARD_SIZE;
 
         function getBridgeNeighbors(board, row, col) {
-            return R().bridgeNeighbors(board, row, col);
+            return R().bridgeNeighbors(board, row, col, ps.subGameId === 'flyover-weiqi');
         }
         function assignTerritoryWithBridgeGraph(liveBoard, boardSize, options = {}) {
             return QiWeiqiSquarePageRuntime.assignTerritoryWithRangeGrid(liveBoard, boardSize, boardSize,
@@ -233,7 +389,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             for (const [r, c] of collectGroup(board, row, col, v)) {
                 for (const [nr, nc] of getBridgeNeighbors(board, r, c)) {
                     const nv = board[nr][nc];
-                    if (canLand(nv) || nv === MINE || nv === FORBIDDEN) return true;
+                    if (canLand(nv) || nv === MINE || nv === FORBIDDEN || nv === SEAL) return true;
                 }
             }
             return false;
@@ -243,6 +399,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             for (const [r, c] of g) board[r][c] = 0;
         }
         function familyTryPlaceStone(boardBefore, row, col, playerVal) {
+            if (ps.subGameId === 'mirror-weiqi')
+                return mirrorRules.tryPlaceStone(boardBefore, ps.mirrorDirections, row, col, playerVal);
             if (!Number.isInteger(row) || !Number.isInteger(col) || !canLand(boardBefore[row]?.[col]))
                 return null;
             const board = QiSquareWeiqiCanvas.deepCopyBoard(boardBefore);
@@ -255,9 +413,18 @@ const scoreTitle = document.getElementById('scoreTitle');
                     stones.push({ row: r, col: c, color: playerVal });
                 }
             }
+            // 只有实际落下的棋子能解封，包括镜子反射产生的棋子。桥不延长解封距离。
+            for (const stone of stones) {
+                for (const [dr, dc] of Object.values(vectors)) {
+                    const r = stone.row + dr, c = stone.col + dc;
+                    if (board[r]?.[c] === SEAL) board[r][c] = 0;
+                }
+            }
             // 本手所有棋子同时落下，再按全家福的顺序逐类提子。
             const neighbors = stones.flatMap(p => getBridgeNeighbors(board, p.row, p.col));
-            for (const color of [NEUTRAL, 3 - playerVal, SHARED]) {
+            const order = ps.subGameId === 'shared-stone-weiqi'
+                ? [3 - playerVal, NEUTRAL] : [NEUTRAL, 3 - playerVal, SHARED];
+            for (const color of order) {
                 for (const [nr, nc] of neighbors) {
                     if (board[nr][nc] === color && !hasFamilyLiberty(board, nr, nc))
                         removeFamilyGroup(board, nr, nc, color);
@@ -286,110 +453,55 @@ const scoreTitle = document.getElementById('scoreTitle');
                 }
             }
             for (const row of b) for (let c = 0; c < row.length; c++) {
-                if (row[c] === FORBIDDEN || MIRRORS[row[c]]) row[c] = 0;
+                if (row[c] === SEAL || row[c] === FORBIDDEN || MIRRORS[row[c]]) row[c] = 0;
             }
             return b;
         }
 
-        function familyRebuildLiveReplayFromMoveCoords(moveCoords) {
-            const syncedLen = ps.liveReplayBoards.length - 1;
-            const mcs = moveCoords || [];
-            if (syncedLen >= 0 && mcs.length > syncedLen) {
-                if (applyLiveReplayIncremental(mcs)) return;
-            }
-            const ob = ps.liveOpeningBoard;
-            const dc = QiSquareWeiqiCanvas.deepCopyBoard;
-            let curBoard = ob ? dc(ob) : QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
-            const liveReplayBoards = [dc(curBoard)];
-            const liveReplayMarkers = [[]];
-            const liveReplayStepPlayers = [0];
-            for (const move of moveCoords || []) {
-                const playerVal = move.player === 'player1' ? 1 : 2;
-                liveReplayStepPlayers.push(playerVal);
+        // 实时回看、增量同步和棋谱回放使用同一套落子与标记逻辑。
+        function appendMoves(boards, markers, players, moves) {
+            const copy = QiSquareWeiqiCanvas.deepCopyBoard;
+            for (let i = boards.length - 1; i < moves.length; i++) {
+                const move = moves[i], color = move.player === 'player1' ? 1 : 2;
+                const previous = boards[boards.length - 1];
+                let next, marks = [];
                 if (move.type === 'move') {
-                    const newBoard = familyTryPlaceStone(curBoard, move.row, move.col, playerVal);
-                    if (newBoard) curBoard = newBoard;
-                    liveReplayBoards.push(dc(curBoard));
-                    liveReplayMarkers.push(newBoard?.moveMarkers || []);
-                } else if (move.type === 'pass') {
-                    liveReplayBoards.push(dc(curBoard));
-                    liveReplayMarkers.push([]);
+                    next = familyTryPlaceStone(previous, move.row, move.col, color);
+                    marks = next?.moveMarkers || [];
                 } else if (move.type === 'mineHit') {
-                    curBoard = dc(curBoard);
-                    if (curBoard[move.row][move.col] === MINE) curBoard[move.row][move.col] = 0;
-                    liveReplayBoards.push(dc(curBoard));
-                    liveReplayMarkers.push([{ row: move.row, col: move.col, color: playerVal }]);
+                    next = copy(previous);
+                    next[move.row][move.col] = 0;
+                    marks = [{ row: move.row, col: move.col, color }];
                 }
+                boards.push(next || copy(previous));
+                markers.push(marks);
+                players.push(color);
             }
-            ps.liveReplayBoards = liveReplayBoards;
-            ps.liveReplayMarkers = liveReplayMarkers;
-            ps.liveReplayStepPlayers = liveReplayStepPlayers;
         }
 
-        function applyLiveReplayIncremental(moveCoords) {
-            const startLen = ps.liveReplayBoards.length - 1;
-            const mcs = moveCoords || [];
-            if (mcs.length <= startLen) return true;
-            const dc = QiSquareWeiqiCanvas.deepCopyBoard;
-            let curBoard = dc(ps.liveReplayBoards[ps.liveReplayBoards.length - 1]);
-            for (let i = startLen; i < mcs.length; i++) {
-                const move = mcs[i];
-                const playerVal = move.player === 'player1' ? 1 : 2;
-                ps.liveReplayStepPlayers.push(playerVal);
-                if (move.type === 'move') {
-                    const newBoard = familyTryPlaceStone(curBoard, move.row, move.col, playerVal);
-                    if (newBoard) curBoard = newBoard;
-                    ps.liveReplayBoards.push(dc(curBoard));
-                    ps.liveReplayMarkers.push(newBoard?.moveMarkers || []);
-                } else if (move.type === 'pass') {
-                    ps.liveReplayBoards.push(dc(curBoard));
-                    ps.liveReplayMarkers.push([]);
-                } else if (move.type === 'mineHit') {
-                    curBoard = dc(curBoard);
-                    if (curBoard[move.row][move.col] === MINE) curBoard[move.row][move.col] = 0;
-                    ps.liveReplayBoards.push(dc(curBoard));
-                    ps.liveReplayMarkers.push([{ row: move.row, col: move.col, color: playerVal }]);
-                } else { return false; }
+        function familyRebuildLiveReplayFromMoveCoords(moveCoords = []) {
+            const synced = ps.liveReplayBoards.length - 1;
+            if (synced < 0 || moveCoords.length <= synced) {
+                const opening = ps.liveOpeningBoard || QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
+                ps.liveReplayBoards = [QiSquareWeiqiCanvas.deepCopyBoard(opening)];
+                ps.liveReplayMarkers = [[]];
+                ps.liveReplayStepPlayers = [0];
             }
-            return true;
+            appendMoves(ps.liveReplayBoards, ps.liveReplayMarkers, ps.liveReplayStepPlayers, moveCoords);
         }
 
         function familyBuildReplayFromImportData(data) {
-            const dc = QiSquareWeiqiCanvas.deepCopyBoard;
-            let curBoard = QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
-            const boardSize = curBoard.length;
-            if (data.initialPosition && Array.isArray(data.initialPosition)) {
-                R().applyInitialPositionCompact(curBoard, boardSize, data.initialPosition, { extraValues: { F: FLYOVER, X: FORBIDDEN, S: SHARED } });
-                applyMirrors(curBoard, data.initialPosition);
+            const opening = QiSquareWeiqiCanvas.initBoardArray(ps.BOARD_SIZE);
+            if (Array.isArray(data.initialPosition)) {
+                R().applyInitialPositionCompact(opening, ps.BOARD_SIZE, data.initialPosition,
+                    { extraValues: { K: SEAL, F: FLYOVER, X: FORBIDDEN, S: SHARED } });
+                applyMirrors(opening, data.initialPosition);
             }
-            const replayBoards = [dc(curBoard)];
-            const replayMarkers = [[]];
-            const replayStepPlayers = [0];
-            for (const move of (data.moves || [])) {
-                const playerVal = move.player === 'player1' ? 1 : 2;
-                replayStepPlayers.push(playerVal);
-                if (move.type === 'move') {
-                    const newBoard = familyTryPlaceStone(curBoard, move.row, move.col, playerVal);
-                    if (newBoard) curBoard = newBoard;
-                    replayBoards.push(dc(curBoard));
-                    replayMarkers.push(newBoard?.moveMarkers || []);
-                } else if (move.type === 'pass') {
-                    replayBoards.push(dc(curBoard));
-                    replayMarkers.push([]);
-                } else if (move.type === 'mineHit') {
-                    curBoard = dc(curBoard);
-                    if (curBoard[move.row][move.col] === MINE) curBoard[move.row][move.col] = 0;
-                    replayBoards.push(dc(curBoard));
-                    replayMarkers.push([{ row: move.row, col: move.col, color: playerVal }]);
-                }
-            }
-            return {
-                replayBoards,
-                replayMarkers,
-                replayStepPlayers,
-                replayTotalSteps: replayBoards.length - 1
-            };
+            const replayBoards = [opening], replayMarkers = [[]], replayStepPlayers = [0];
+            appendMoves(replayBoards, replayMarkers, replayStepPlayers, data.moves || []);
+            return { replayBoards, replayMarkers, replayStepPlayers, replayTotalSteps: replayBoards.length - 1 };
         }
+
         function drawMirror(row, col, direction, preview) {
             const x = ps.PADDING + col * ps.CELL_SIZE;
             const y = ps.PADDING + (ps.BOARD_SIZE - 1 - row) * ps.CELL_SIZE;
@@ -424,16 +536,20 @@ const scoreTitle = document.getElementById('scoreTitle');
             R().drawSquareHoleBoard(ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE, cs, { pageState: ps });
             for (let r = 0; r < ps.BOARD_SIZE; r++) {
                 for (let c = 0; c < ps.BOARD_SIZE; c++) {
-                    if (ps.board[r][c] === BRIDGE)
+                    if (ps.board[r][c] === BRIDGE && ps.subGameId !== 'flyover-weiqi')
                         R().drawBridge(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
-                    else if (ps.board[r][c] === FLYOVER)
+                    else if (ps.board[r][c] === FLYOVER || ps.board[r][c] === BRIDGE)
                         R().drawFlyover(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
+                    else if (ps.board[r][c] === SEAL)
+                        drawSeal(ctx, ps.PADDING + c * ps.CELL_SIZE, ps.PADDING + (ps.BOARD_SIZE - 1 - r) * ps.CELL_SIZE, ps.CELL_SIZE);
                     else if (ps.board[r][c] === FORBIDDEN)
                         R().drawForbiddenPoint(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
-                    else if (ps.board[r][c] === NEUTRAL)
+                    else if (ps.board[r][c] === NEUTRAL && ps.subGameId !== 'shared-stone-weiqi')
                         R().drawNeutralStone(r, c, ctx, ps.PADDING, ps.CELL_SIZE, ps.BOARD_SIZE);
-                    else if (ps.board[r][c] === SHARED)
+                    else if (ps.board[r][c] === SHARED || ps.board[r][c] === NEUTRAL)
                         drawSharedStone(ps.PADDING + c * ps.CELL_SIZE, ps.PADDING + (ps.BOARD_SIZE - 1 - r) * ps.CELL_SIZE, ps.CELL_SIZE * 0.44);
+                    else if (ps.board[r][c] === mirrorRules.MIRROR)
+                        drawMirror(r, c, ps.mirrorDirections[r]?.[c] || 'UL');
                     else if (MIRRORS[ps.board[r][c]])
                         drawMirror(r, c, MIRRORS[ps.board[r][c]]);
                     else if (ps.board[r][c] === MINE)
@@ -465,7 +581,9 @@ const scoreTitle = document.getElementById('scoreTitle');
                 canPlaceAt: (r, c) => canLand(ps.board[r][c])
             };
             if (ps.editModeEnabled) {
-                if (ps.isHoverValid && ps.editTool.startsWith('mirror'))
+                if (ps.isHoverValid && ps.editTool === 'seal')
+                    drawSeal(ctx, ps.PADDING + hc * ps.CELL_SIZE, ps.PADDING + (ps.BOARD_SIZE - 1 - hr) * ps.CELL_SIZE, ps.CELL_SIZE, true);
+                else if (ps.isHoverValid && ps.editTool.startsWith('mirror'))
                     drawMirror(hr, hc, ps.editTool.slice(-2), true);
                 else d.hoverPreviewStone(ctx, hr, hc, ps.board, ps.PADDING, ps.CELL_SIZE, hoverOptions);
             } else if (ps.isHoverValid && !ps.waitingScoreConfirm && !ps.hoverCapture
@@ -483,13 +601,78 @@ const scoreTitle = document.getElementById('scoreTitle');
                 }
             }
             if (ps.showEstimateActive && ps.cachedLiveBoard && ps.cachedTerritory) {
-                const scoringBoard = ps.board.map(row => row.map(v => MIRRORS[v] ? 0 : v));
+                const scoringBoard = ps.board.map(row => row.map(v => (v === SEAL || v === mirrorRules.MIRROR || MIRRORS[v]) ? 0 : v));
                 d.estimateOverlay(ctx, scoringBoard, ps.BOARD_SIZE, ps.PADDING, ps.CELL_SIZE, ps.cachedLiveBoard, ps.cachedTerritory);
             }
         }
 
+        function bridgeBensonInfo(bd) {
+            const RT = window.QiWeiqiSquarePageRuntime;
+            const size = ps.BOARD_SIZE;
+            return RT.bensonAliveGrid({
+                width: size,
+                height: size,
+                getNeighbors: (r, c) => getBridgeNeighbors(bd, r, c),
+                isValid: (r, c) => bd[r][c] !== BRIDGE,
+                get: (r, c) => bd[r][c]
+            });
+        }
+        function bridgeBensonRemoveDead(srcBoard) {
+            const size = ps.BOARD_SIZE;
+            const copy = (b) => QiSquareWeiqiCanvas.deepCopyBoard(b);
+            const benson = bridgeBensonInfo(srcBoard);
+            let live = copy(srcBoard);
+            let changed = true;
+            while (changed) {
+                changed = false;
+                const cleaned = familyRemoveDeadAndDying(live);
+                for (let r = 0; r < size; r++) {
+                    for (let c = 0; c < size; c++) {
+                        const v = srcBoard[r][c];
+                        if (benson.alive[r][c] && (v === 1 || v === 2) && cleaned[r][c] !== v) {
+                            cleaned[r][c] = v;
+                            changed = true;
+                        }
+                    }
+                }
+                live = cleaned;
+            }
+            return live;
+        }
+        function bridgeBensonTerritory(liveBoard) {
+            const size = ps.BOARD_SIZE;
+            const territory = assignTerritoryWithBridgeGraph(liveBoard, size);
+            const secure = bridgeBensonInfo(liveBoard);
+            for (let r = 0; r < size; r++) {
+                for (let c = 0; c < size; c++) {
+                    if (liveBoard[r][c] === 0 && secure.territory[r][c]) territory[r][c] = secure.territory[r][c];
+                }
+            }
+            return territory;
+        }
+
         const domPage = { turnDisplay, scoreTitle, scoreBoard, leadInfo, scoreConfirmPanel, scoreConfirmText, komiInfo: document.getElementById('komiInfo'), canvas, ctx, boardMarkSelect, colorStatus };
-        const pageHolder = {};
+        const standard = R().weiqiScoringHooks(true, { boardSize: () => ps.BOARD_SIZE });
+        const blocked = R().weiqiScoringHooks(true, {
+            boardSize: () => ps.BOARD_SIZE,
+            isPassable: v => v !== HOLE && v !== NEUTRAL,
+            bensonAlive: (b, n) => R().bensonAliveWithHoles(b, n, (r,c) => b[r][c] === HOLE || b[r][c] === NEUTRAL)
+        });
+        const bridgeScore = { removeDeadAndDying: bridgeBensonRemoveDead, assignTerritoryWithRange: bridgeBensonTerritory };
+        const familyScore = {
+            removeDeadAndDying: familyRemoveDeadAndDying,
+            assignTerritoryWithRange: live => assignTerritoryWithBridgeGraph(live, ps.BOARD_SIZE, {
+                isPassable: v => v !== HOLE && v !== BRIDGE && v !== MINE && v !== NEUTRAL && v !== SHARED
+            })
+        };
+        function scoringHooks() {
+            switch (ps.subGameId) {
+                case 'bridge-weiqi': case 'flyover-weiqi': return bridgeScore;
+                case 'hole-weiqi': case 'neutral-stone-weiqi': case 'shared-stone-weiqi': return blocked;
+                case 'family-weiqi': return familyScore;
+                default: return standard;
+            }
+        }
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
             supportsHoleStyle: true,
@@ -499,18 +682,19 @@ const scoreTitle = document.getElementById('scoreTitle');
             komiInfoText: (p) => `黑贴白${p.KOMI}点`,
             canPlaceAt: (r, c) => canLand(ps.board[r][c]),
             tryPlaceStone: familyTryPlaceStone, drawBoard: familyDrawBoard,
-            removeDeadAndDying: (src) => familyRemoveDeadAndDying(src),
-            assignTerritoryWithRange: (live) => assignTerritoryWithBridgeGraph(live, ps.BOARD_SIZE, { isPassable: (v) => v !== HOLE && v !== BRIDGE && v !== MINE && v !== NEUTRAL && v !== SHARED }),
+            removeDeadAndDying: src => scoringHooks().removeDeadAndDying(
+                src.map(row => row.map(v => v === SEAL || v === mirrorRules.MIRROR ? 0 : v))),
+            assignTerritoryWithRange: live => scoringHooks().assignTerritoryWithRange(live),
             rebuildLiveReplayFromMoveCoords: familyRebuildLiveReplayFromMoveCoords,
             enterReplayMode(data) {
                 const built = familyBuildReplayFromImportData(data);
                 ps.replayBoards = built.replayBoards; ps.replayMarkers = built.replayMarkers; ps.replayStepPlayers = built.replayStepPlayers;
                 ps.replayTotalSteps = built.replayTotalSteps; ps.replayMode = true;
                 const slider = document.getElementById('replaySlider'); slider.max = ps.replayTotalSteps;
-                const p = pageHolder.page; if (p) { p.setReplayStep(ps.replayTotalSteps); p.updateReplayUI(); }
+                page.setReplayStep(ps.replayTotalSteps);
+                page.updateReplayUI();
             }
         });
-        pageHolder.page = page;
 
         const tryPlayMoveInner = page.tryPlayMove.bind(page);
         function familyTryPlayMove(row, col) {
@@ -547,7 +731,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             return true;
         }
 
-        const { mobileTwoStepPlacing, clearMobileMovePreview, drawBoard, updateTurn, showEstimate, clearEstimate, downloadRecord,
+        const { mobileTwoStepPlacing, clearMobileMovePreview, drawBoard, updateTurn, showEstimate, clearEstimate,
             showScoreConfirm, hideScoreConfirm, enterReplayMode, exitReplayMode, setReplayStep, updateReplayUI, enterTryPlay, exitTryPlay,
             setTryPlayStep, updateTryPlayDisplay, applyLiveViewBoard, updateLiveReplayPanelUI, setLiveViewStep, connectWebSocket, initBoardArray,
             updateBoardGeometry, syncState: syncStateBase, getClosestIntersection, canvasCoordsFromClient,
@@ -565,6 +749,10 @@ const scoreTitle = document.getElementById('scoreTitle');
             getKomi: () => ps.KOMI, setKomi: (n) => { ps.KOMI = n; },
             // 可落子点数 = N² − 洞数 − 两类桥数 − 禁入点数（全家福为逐格随机生成，按当前盘实计；限时默认值等用）
             getTotalPoints: () => {
+                const n = ps.BOARD_SIZE;
+                if (['hole-weiqi', 'bridge-weiqi', 'flyover-weiqi'].includes(ps.subGameId))
+                    return n * n - Math.floor(0.083 * n * n);
+                if (ps.subGameId !== 'family-weiqi') return n * n;
                 let specials = 0;
                 const bd = ps.board;
                 if (Array.isArray(bd)) {
@@ -582,7 +770,8 @@ const scoreTitle = document.getElementById('scoreTitle');
             getWaitingScoreConfirm: () => ps.waitingScoreConfirm, setWaitingScoreConfirm: (v) => { ps.waitingScoreConfirm = v; },
             getIRejected: () => ps.iRejected, setIRejected: (v) => { ps.iRejected = v; },
             colorStatus, scoreTitle, turnDisplay, syncState, updateBoardGeometry,
-            initBoardArray, exitReplayMode, clearEstimate, hideScoreConfirm, showEstimate, clearMobileMovePreview, downloadRecord,
+            initBoardArray, exitReplayMode, clearEstimate, hideScoreConfirm, showEstimate, clearMobileMovePreview,
+            downloadRecord: data => QiSquareWeiqiCanvas.downloadWeiqiJsonRecord(data, names.get(ps.subGameId)),
             enterReplayMode, updateTurn, updateReplayUI, showScoreConfirm, isMouseDevice, standardWeiqiMatchTime,
             boardSeatOverlay: true,
             onNewGameStarted() {
@@ -590,7 +779,63 @@ const scoreTitle = document.getElementById('scoreTitle');
             },
             onBoardSizeChanged(msg) { syncState(msg); }
         });
+        const subGameSelect = document.getElementById('subGameSelect');
+        const toolsById = {
+            'hole-weiqi': ['hole'], 'bridge-weiqi': ['bridge'], 'flyover-weiqi': ['flyover'],
+            'neutral-stone-weiqi': ['neutral'], 'shared-stone-weiqi': ['shared'],
+            'mirror-weiqi': ['mirrorUL', 'mirrorDL', 'mirrorUR', 'mirrorDR'], 'seal-weiqi': ['seal']
+        };
+        function syncSubGameControls() {
+            const id = ps.subGameId;
+            if (subGameSelect) {
+                subGameSelect.value = id;
+                window.QiRoomGameSwitcher?.syncSettingsSelect(subGameSelect);
+            }
+            const title = document.getElementById('rulesTitle');
+            const body = document.getElementById('rulesBody');
+            if (title) title.textContent = names.get(id);
+            if (body) body.innerHTML = descriptions[id];
+            // 单独的立交桥和公共子沿用桥、中立子的盘面编码，全家福需要同时区分两类。
+            ps.editToolValueMap.flyover = id === 'flyover-weiqi' ? BRIDGE : FLYOVER;
+            ps.editToolValueMap.shared = id === 'shared-stone-weiqi' ? NEUTRAL : SHARED;
+            const edit = document.getElementById('editToolSelect');
+            if (edit) {
+                const allowed = ['empty', 'black', 'white', ...(toolsById[id] || [])];
+                for (const o of edit.options) o.hidden = id !== 'family-weiqi' && !allowed.includes(o.value);
+                if (edit.selectedOptions[0]?.hidden) edit.value = 'empty';
+                edit.dispatchEvent(new Event('change'));
+            }
+        }
+        if (subGameSelect) {
+            subGameSelect.replaceChildren(...games.map(g => new Option(g.name, g.id)));
+            subGameSelect.hidden = false;
+            subGameSelect.style.display = 'inline-block';
+            subGameSelect.addEventListener('change', () => {
+                const next = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (names.has(next) && next !== ps.subGameId && ps.ws?.readyState === 1)
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId: next }));
+            });
+        }
+        syncSubGameControls();
+        if (sealImage && !sealImage.complete) sealImage.addEventListener('load', () => {
+            if (ps.board) drawBoard();
+        }, { once: true });
         function handleMessage(msg) {
+            const state = msg.state || msg;
+            const next = state.subGameId || msg.data?.subGameId;
+            if (names.has(next) && next !== ps.subGameId) {
+                if (ps.tryPlayMode) exitTryPlay();
+                if (ps.replayMode) exitReplayMode();
+                clearEditModeUi();
+                clearMobileMovePreview();
+                ps.liveReplayBoards = [];
+                ps.userBoardMarks = Object.create(null);
+                ps.userStoneMarks = Object.create(null);
+                ps.subGameId = next;
+                syncSubGameControls();
+            }
+            if (state.mirrorDirections) ps.mirrorDirections = state.mirrorDirections;
             _weiqiBindings.handleMessage(msg);
             if (msg.type === 'boardSizeChanged') _weiqiBindings.updateRadioStyles();
         }

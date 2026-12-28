@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const catalog = require('./public/game-catalog');
 function bundle(gameId) {
+    gameId = catalog.seriesId(gameId);
     if (!catalog.games.some((g) => g.enabled && g.id === gameId)) throw new Error('未知棋类');
     const root = __dirname, modules = new Map();
     const stubs = {
@@ -14,7 +15,8 @@ function bundle(gameId) {
     function visit(id) {
         if (modules.has(id)) return;
         if (stubs[id]) { modules.set(id, stubs[id]); return; }
-        if (id !== 'common.js' && id !== 'qi-record-tree.js' && id !== 'public/record-tree.js' && !id.startsWith('games/'))
+        if (id !== 'common.js' && id !== 'qi-record-tree.js' && id !== 'public/record-tree.js' &&
+            id !== 'public/game-catalog.js' && !id.startsWith('games/'))
             throw new Error('规则依赖不支持离线运行：' + id);
         let source = fs.readFileSync(path.join(root, id), 'utf8');
         modules.set(id, '');

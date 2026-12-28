@@ -3,7 +3,7 @@ window.RoomPlugins['directed-weiqi'] = (() => {
     const GAME_ID = 'directed-weiqi';
     const FULLY_DIRECTED_ID = 'fully-directed-weiqi';
     const SUB_GAME_NAMES = new Map([[GAME_ID, '有向围棋'], [FULLY_DIRECTED_ID, '完全有向围棋']]);
-    const FULL_RULES = "基本规则同围棋。<br /><br />棋盘上随机出现断线和带箭头的单向线，气不能从逆箭头方向取得。<br /><br /><strong>设计者：@east</strong>。<br /><br />";
+    const FULL_RULES = "基本规则同围棋。<br /><br />棋盘上随机出现断线和带箭头的单向线，气不能从逆箭头方向取得。<br /><br />该棋类规则由<strong>@east</strong>提供。<br /><br />";
     const edgeEditTools = [
         { value: 'cycleEdge', label: '切换方向', icon: false },
         { value: 'clearArrow', label: '无箭头', icon: false },
@@ -37,7 +37,7 @@ return {
     shell: {
         "title": "有向围棋",
         "rulesHtml": "基本规则同围棋。<br /><br />棋盘上随机出现带箭头的单向线，气不能从逆箭头方向取得。<br /><br /><strong>设计者：@east</strong>。<br /><br />",
-        "defaultKomiText": "黑贴白3点",
+        "defaultKomiText": "黑贴白4点",
         "boardSizeMin": 7,
         "boardSizeMax": 21,
         "defaultBoardSize": 19,

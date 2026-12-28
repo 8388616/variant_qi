@@ -170,6 +170,11 @@ class SquareDiagonalFourRoom extends QiTwoPlayerRoomBase {
         return nb;
     }
 
+    // 方斜四棋没有贴目。引擎的 komi 指令实际设置和棋效用。
+    get katagoNoKomi() { return true; }
+    // 沿用五子棋的悔棋协议，胜负和引擎规则仍由方斜四棋决定。
+    get katagoWuziqiUndo() { return true; }
+
     isBoardFull() {
         return squareWuziqiRules.isBoardFull(this.board, this.BOARD_SIZE);
     }
@@ -359,11 +364,11 @@ class SquareDiagonalFourRoom extends QiTwoPlayerRoomBase {
                 return;
             }
             const playerVal = slot === 'player1' ? 1 : 2;
+            this.historyBoards.push(this.copyBoard(this.board));
             this.board[row][col] = playerVal;
             this.lastMoveMarkers = [{ row, col, color: playerVal }];
             this.moveHistory.push(slot);
             this.moveCoords.push({ type: 'move', player: slot, row, col });
-            this.historyBoards.push(this.copyBoard(this.board));
 
             if (this._applyOutcome(slot, this.evaluateOutcome(row, col, playerVal))) {
                 break;
@@ -449,6 +454,7 @@ class SquareDiagonalFourRoom extends QiTwoPlayerRoomBase {
                     return;
                 }
                 const playerVal = this.currentPlayer === 1 ? 1 : 2;
+                this.historyBoards.push(this.copyBoard(this.board));
                 this.board[row][col] = playerVal;
                 this.lastMoveMarkers = [{ row, col, color: playerVal }];
                 this.moveHistory.push(slot);
@@ -460,7 +466,6 @@ class SquareDiagonalFourRoom extends QiTwoPlayerRoomBase {
                     return;
                 }
 
-                this.historyBoards.push(this.copyBoard(this.board));
                 this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
                 this._syncClockAfterTurnChange();
 

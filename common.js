@@ -702,6 +702,12 @@ function qiApplyHandicap(self) {
 
 function qiForcedFriendlyMatch(self, handicap = self && self.handicap) {
     if (self?.friendlyOnly || self?.room?.localPlay || self?._qiOpeningEdited || Number(handicap) > 0) return true;
+    // 只检查实际落座的玩家。空座可能只是登录玩家暂时断线，不能改变已开局的性质。
+    for (const slot of ['player1', 'player2']) {
+        if (slot === self?.computerSlot) continue;
+        const player = self?.room?.getPlayerBySlot?.(slot) || self?.room?.slotOccupancy?.get(slot);
+        if (player && player.auth?.user?.id == null) return true;
+    }
     if (!self?.computerSlot) return false;
     if (self.room?.gameType === 'non-rectangular-weiqi') return self.vertexCount < 81;
     const size = qiBoardSizeOf(self);

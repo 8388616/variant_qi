@@ -51,7 +51,7 @@ const PIECE_CHAR = {
 };
 const PROMOTE_TYPES = ['q', 'r', 'n', 'b'];
 
-/** 行 r 的格数：7..13..7（7 路六角棋盘） */
+/** 行 r 的格数：6..11..6 */
 function rowLen(r) {
     if (r < 0 || r >= ROWS) return 0;
     return 6 + Math.min(r, ROWS - 1 - r);
@@ -68,7 +68,7 @@ function copyBoard(src) {
 
 function createInitialBoard() {
     const b = emptyBoard();
-    // 白方（底部）：行 10（6 格）车马后王马车；行 9（7 格）兵兵象象象兵兵；行 8（8 格）空兵×6空
+    // 白方（底部）：行 0（6 格）车马后王马车；行 1（7 格）兵兵象象象兵兵；行 2（8 格）空兵×6空
     b[0][0] = 'wr'; b[0][1] = 'wn'; b[0][2] = 'wq'; b[0][3] = 'wk';
     b[0][4] = 'wn'; b[0][5] = 'wr';
     b[1][0] = 'wp'; b[1][1] = 'wp'; b[1][2] = 'wb'; b[1][3] = 'wb';
@@ -125,22 +125,11 @@ function dirNeighbor(r, c, d) {
     if (!isValidCoord(r, c)) return null;
     if (d === 'E') return isValidCoord(r, c + 1) ? { row: r, col: c + 1 } : null;
     if (d === 'W') return isValidCoord(r, c - 1) ? { row: r, col: c - 1 } : null;
-    let up, down;
-    if (r > 0) {
-        up = rowLen(r - 1) > rowLen(r)
-            ? [{ row: r - 1, col: c }, { row: r - 1, col: c + 1 }]      // NW, NE
-            : [{ row: r - 1, col: c - 1 }, { row: r - 1, col: c }];     // NW, NE
-    }
-    if (r < ROWS - 1) {
-        down = rowLen(r + 1) > rowLen(r)
-            ? [{ row: r + 1, col: c }, { row: r + 1, col: c + 1 }]      // SW, SE
-            : [{ row: r + 1, col: c - 1 }, { row: r + 1, col: c }];     // SW, SE
-    }
-    if (d === 'NE') return up && isValidCoord(up[1].row, up[1].col) ? up[1] : null;
-    if (d === 'NW') return up && isValidCoord(up[0].row, up[0].col) ? up[0] : null;
-    if (d === 'SE') return down && isValidCoord(down[1].row, down[1].col) ? down[1] : null;
-    if (d === 'SW') return down && isValidCoord(down[0].row, down[0].col) ? down[0] : null;
-    return null;
+    // 白方底线为第 0 行，向上走时行号增大。相邻行错开半格。
+    const row = r + (d[0] === 'N' ? 1 : -1);
+    const left = rowLen(row) > rowLen(r) ? c : c - 1;
+    const col = d[1] === 'E' ? left + 1 : left;
+    return isValidCoord(row, col) ? { row, col } : null;
 }
 
 function hexNeighbors(r, c) {
@@ -274,7 +263,7 @@ function knightTargets(board, r, c, color) {
 /**
  * 兵：
  * - 直走：左前 / 右前（白：NW/NE；黑：SW/SE）移动到相邻格
- * - 斜吃：左前格的左侧格 / 右前格的右侧格（白：NW 的 W、NE 的 E；黑：SW 的 W？——黑方"左前格的左侧格"）
+ * - 斜吃：左前格的左侧格 / 右前格的右侧格
  * - 起始行兵可走两步（LL/LR/RL/RR，LR 与 RL 同目标）
  * - 吃过路兵：上一步对方兵两步走，己方斜吃目标 = 对方第一步格时可按吃子走到该格
  */
@@ -282,11 +271,7 @@ function pawnMoves(board, r, c, color, meta) {
     const out = [];
     const side = color === 'w' ? 'white' : 'black';
     const forwardDirs = side === 'white' ? ['NW', 'NE'] : ['SW', 'SE'];
-    // 黑方视角的"左前/右前"：黑方朝下，黑方左前 = 白方视角的 SW？——黑方视角左 = 白方视角右：
-    // 黑方"左前" = 朝下 + 黑方左 = 白方右下 = SE？——统一：白方左前 = NW、右前 = NE；黑方左前 = SW、右前 = SE？
-    // （黑方面朝下时左右与白方相同（棋盘不翻转）——黑方左前 = 白方视角的左下 = SW、右前 = SE）
-    // ——但用户定义"斜吃 = 左前格的左侧格"——黑方左前格 (SW) 的"左侧格"（黑方视角左 = 白方视角右 = E 方向）
-    const FL = forwardDirs[0], FR = forwardDirs[1];
+    const [FL, FR] = forwardDirs;
     const startRows = side === 'white' ? [1, 2] : [8, 9];
     const ep = meta && meta.enPassant;
 
@@ -351,23 +336,13 @@ function kingMoves(board, r, c, color, meta) {
     }
     // 易位：王向左移 2 格、车向右移 2 格
     const castling = (meta && meta.castling) || defaultCastling();
-    if (isInCheck(board, side)) return out;
-    if (side === 'white') {
-        if (r !== 0 || c !== 3 || !castling.white) return out;
-        if (board[0][0] !== 'wr') return out;
-        if (board[0][1] !== '' || board[0][2] !== '') return out;
-        if (isSquareAttackedBy(board, 10, 2, 'black')) return out;
-        if (isSquareAttackedBy(board, 10, 1, 'black')) return out;
-        out.push({ row: 10, col: 1, castling: true });
-    } else {
-        // 黑方视角的左侧 = 白方视角的左侧（当面下棋左右相同）；黑王 (0,3)、左车 (0,0)
-        if (r !== 10 || c !== 3 || !castling.black) return out;
-        if (board[10][0] !== 'br') return out;
-        if (board[10][1] !== '' || board[10][2] !== '') return out;
-        if (isSquareAttackedBy(board, 0, 2, 'white')) return out;
-        if (isSquareAttackedBy(board, 0, 1, 'white')) return out;
-        out.push({ row: 10, col: 1, castling: true });
-    }
+    const home = side === 'white' ? 0 : ROWS - 1;
+    if (r !== home || c !== 3 || !castling[side]) return out;
+    if (board[home][0] !== color + 'r' || board[home][1] || board[home][2]) return out;
+    const opponent = oppositeSide(side);
+    if (isInCheck(board, side) || isSquareAttackedBy(board, home, 2, opponent)
+        || isSquareAttackedBy(board, home, 1, opponent)) return out;
+    out.push({ row: home, col: 1, castling: true });
     return out;
 }
 
@@ -1077,14 +1052,15 @@ return {
         function showPromote(over) {
             if (!promoBar) return;
             const rect = canvas.getBoundingClientRect();
-            const scale = LOGICAL_SIZE / rect.width;
             const dp = displayPos(over.row, over.col);
             const { x, y } = cellCenter(dp.row, dp.col);
-            const sx = rect.left + x / scale;
-            const sy = rect.top + y / scale;
             promoBar.style.display = 'flex';
-            promoBar.style.left = `${sx - 100}px`;
-            promoBar.style.top = `${sy + 34}px`;
+            const wrap = promoBar.offsetParent.getBoundingClientRect();
+            const sx = rect.left - wrap.left + x * rect.width / LOGICAL_SIZE;
+            const sy = rect.top - wrap.top + y * rect.height / LOGICAL_SIZE;
+            const gap = HEX_OUTER * rect.height / LOGICAL_SIZE;
+            promoBar.style.left = Math.max(0, Math.min(sx - promoBar.offsetWidth / 2, wrap.width - promoBar.offsetWidth)) + 'px';
+            promoBar.style.top = (y < LOGICAL_SIZE / 2 ? sy + gap : sy - gap - promoBar.offsetHeight) + 'px';
         }
         function hidePromote() {
             if (promoBar) promoBar.style.display = 'none';
@@ -1225,6 +1201,10 @@ return {
             }
 
             if (ps.gameOver || !isMyTurnNow()) return;
+            if (ps.pendingPawnPromote) {
+                showPromote(ps.pendingPawnPromote);
+                return;
+            }
 
             const piece = ps.board[row][col];
             if (piece && piece[0] === (ps.sideToMove === 'white' ? 'w' : 'b')) {
@@ -1295,7 +1275,8 @@ return {
             ps.isMyTurn = isMyTurnNow();
             updateTurn();
             refreshColorStatus();
-            hidePromote();
+            if (ps.pendingPawnPromote && ps.isMyTurn) showPromote(ps.pendingPawnPromote);
+            else hidePromote();
             drawBoard();
         }
 

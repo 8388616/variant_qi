@@ -612,14 +612,14 @@
         const QI_LOBBY_PENDING_IMPORT_KEY = 'qiLobbyPendingImport';
 
         // 建房成功后保持锁定直到跳转，避免响应较慢时重复提交、留下多个空房。
-        async function lobbyRequestRoomCreation(game, password, source) {
+        async function lobbyRequestRoomCreation(game, password, source, subGameId) {
             if (roomCreationPending) return null;
             roomCreationPending = true;
             try {
                 const response = await fetch(`${API_BASE}/qi/create`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ game, password: password || null, source })
+                    body: JSON.stringify({ game, password: password || null, source, subGameId })
                 });
                 const result = await response.json();
                 if (!response.ok || !result.success) roomCreationPending = false;
@@ -743,7 +743,9 @@
                 && Array.isArray(data.moves) && data.moves.every(move => move === null
                     || Array.isArray(move) && move.length === 2 && move.every(Number.isFinite));
             if (coinRecord) data = { ...data, gameId: 'coin-weiqi' };
-            const gameId = QiGameCatalog.normalizeGameId(data && data.gameId);
+            const originalId = QiGameCatalog.normalizeGameId(data && data.gameId);
+            const gameId = QiGameCatalog.seriesId(originalId);
+            if (originalId !== gameId) data = { ...data, gameId, subGameId: data.subGameId || originalId };
             if (isSgf && gameId === 'directed-weiqi') {
                 qiAlert('SGF 无法保存单向线的位置和方向，请导入 JSON 棋谱。');
                 return;
@@ -758,7 +760,7 @@
                 return;
             }
             try {
-                const result = await lobbyRequestRoomCreation(game.id, null, 'record-import');
+                const result = await lobbyRequestRoomCreation(game.id, null, 'record-import', data.subGameId);
                 if (!result) return;
                 if (!result.success) {
                     qiAlert('创建房间失败：' + (result.error || '未知错误'));
@@ -784,8 +786,8 @@
             const rooms = await res.json();
             const activeGames = new Map(GAMES_DATA.filter(g => g.enabled === true).map(g => [g.id, g]));
             return rooms.flatMap(room => {
-                const game = activeGames.get(room.gameId);
-                return game ? [{ ...room, gameName: game.name, gamePath: game.path }] : [];
+                const game = activeGames.get(QiGameCatalog.seriesId(room.gameId));
+                return game ? [{ ...room, gameName: QiGameCatalog.attachmentGames.find(v => v.id === (room.subGameId || room.gameId))?.name || game.name, gamePath: game.path }] : [];
             });
         }
 
@@ -869,7 +871,7 @@
             card.className = 'game-card';
             card.dataset.gameId = game.id;
             card.dataset.gameName = game.name;
-            card.dataset.gameIntro = game.intro || '';
+            card.dataset.gameIntro = game.id === 'attachment-weiqi' ? QiGameCatalog.attachmentGames.map(v => v.name + ' ' + v.id).join(' ') : game.intro || '';
             card.dataset.gameCategory = game.category || '';
             card.title = game.name;
             if (game.enabled) {
@@ -978,7 +980,7 @@
         let selectedCategory = '';
 
         function renderRecentGames(gameIds) {
-            const games = [...new Set(gameIds)]
+            const games = [...new Set(gameIds.map(QiGameCatalog.seriesId))]
                 .map(id => GAMES_DATA.find(game => game.enabled && game.id === id))
                 .filter(Boolean).slice(0, 5);
             const recent = document.getElementById('recent-games-category');

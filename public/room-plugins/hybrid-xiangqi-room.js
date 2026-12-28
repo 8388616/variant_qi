@@ -87,7 +87,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 H: { name: '后', comp: { S: 3, Z: 3 }, move: 'slideMove', dirs: ALL8, kind: 'queen' },
                 SX: { name: '相', comp: { S: 1, Z: 5 }, move: 'slideKnightMove', dirs: DIAG, kind: 'chancellor' },
                 PX: { name: '砲', comp: { BA: 1, S: 1 }, move: 'cannonMove', dirs: DIAG, kind: 'trebuchet' },
-                PZ: { name: '軳', comp: { BA: 1, Z: 1 }, move: 'cannonMove', dirs: ORTH, kind: 'artillery‌' },
+                PZ: { name: '軳', comp: { BA: 1, Z: 1 }, move: 'cannonMove', dirs: ORTH, kind: 'artillery' },
                 DP: { name: '炮', comp: { BA: 2, S: 1, Z: 1 }, move: 'cannonMove', dirs: ALL8, kind: 'cannon' },
                 J: { name: '將', comp: { Q: 1, Z: 1 }, move: 'stepMove', dirs: ORTH, royal: true, kind: 'general' },
                 SH: { name: '帥', comp: { Q: 1, S: 1 }, move: 'stepMove', dirs: DIAG, royal: true, kind: 'marshal' },
@@ -338,546 +338,187 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 return !isRoyalAttacked(applyDropToBoard(board, side, toRow, toCol, resultType), side);
             }
 
-            /* ===== 棋子符号库（单色矢量，内联以便插件单文件部署） =====
-             * 坐标盒 100×120，地面 y=108；线宽：主轮廓 5、细节 3、实体附件 7。
-             * drawSymbol(ctx, kind, cx, cy, size, color) */
-            const QiSymbols = window;
-    (function (global) {
-        const W = 100, H = 120, G = 108, CX = 50;
-        const LW = 7, DETAIL = 4.2, SOLID = 9.5;
-
-        function line(ctx, x1, y1, x2, y2, w) {
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.lineWidth = w || DETAIL;
-            ctx.stroke();
-        }
-        function curve(ctx, x1, y1, cx1, cy1, cx2, cy2, x2, y2, w) {
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.bezierCurveTo(cx1, cy1, cx2, cy2, x2, y2);
-            ctx.lineWidth = w || DETAIL;
-            ctx.stroke();
-        }
-        function quad(ctx, x1, y1, cx, cy, x2, y2, w) {
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.quadraticCurveTo(cx, cy, x2, y2);
-            ctx.lineWidth = w || DETAIL;
-            ctx.stroke();
-        }
-        function dot(ctx, x, y, r) {
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        function ring(ctx, x, y, r, w) {
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.lineWidth = w || DETAIL;
-            ctx.stroke();
-        }
-        function poly(ctx, pts, close, w) {
-            ctx.beginPath();
-            ctx.moveTo(pts[0][0], pts[0][1]);
-            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-            if (close !== false) ctx.closePath();
-            ctx.lineWidth = w || LW;
-            ctx.stroke();
-        }
-        function path(ctx, d, w) {
-            ctx.beginPath();
-            d(ctx);
-            ctx.lineWidth = w || LW;
-            ctx.stroke();
-        }
-
-        const SYMBOLS = {
-            /* 車：城垛塔 */
-            rook(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(28, G); c.lineTo(25, 48); c.lineTo(15, 48); c.lineTo(15, 26);
-                    c.lineTo(30, 26); c.lineTo(30, 12); c.lineTo(43, 12); c.lineTo(43, 26);
-                    c.lineTo(57, 26); c.lineTo(57, 12); c.lineTo(70, 12); c.lineTo(70, 26);
-                    c.lineTo(85, 26); c.lineTo(85, 48); c.lineTo(75, 48); c.lineTo(72, G);
-                });
-                line(ctx, 25, 60, 75, 60);
-                line(ctx, 27, 78, 73, 78);
-            },
-
-            /* 馬：中式馬头（圆颅、长鬃、笼头） */
-            horse(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(30, G); c.lineTo(32, 78);
-                    c.quadraticCurveTo(20, 70, 16, 58);
-                    c.lineTo(14, 50);
-                    c.quadraticCurveTo(24, 42, 32, 40);
-                    c.lineTo(40, 28);
-                    c.lineTo(44, 12); c.lineTo(50, 22); c.lineTo(56, 12); c.lineTo(61, 26);
-                    c.quadraticCurveTo(72, 36, 75, 56);
-                    c.lineTo(78, 82); c.lineTo(76, G);
-                });
-                dot(ctx, 34, 40, 3.2);
-                dot(ctx, 20, 54, 2.4);
-                curve(ctx, 58, 26, 68, 42, 72, 62, 70, 86, SOLID);
-                line(ctx, 17, 52, 33, 42);
-            },
-
-            /* 象：正面象头（双大耳紧贴头侧 + 粗鼻垂地） */
-            elephant(ctx) {
-                ctx.beginPath();
-                ctx.ellipse(28, 58, 14, 23, -0.20, 0, Math.PI * 2);
-                ctx.lineWidth = LW;
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.ellipse(72, 58, 14, 23, 0.20, 0, Math.PI * 2);
-                ctx.lineWidth = LW;
-                ctx.stroke();
-                path(ctx, (c) => {                       // 头（宽钟形）
-                    c.moveTo(34, 86);
-                    c.quadraticCurveTo(32, 14, 50, 12);
-                    c.quadraticCurveTo(68, 14, 66, 86);
-                });
-                quad(ctx, 52, 78, 50, 92, 46, 100, 10);  // 鼻
-                quad(ctx, 46, 100, 42, 108, 33, 105, 10);
-                dot(ctx, 41, 46, 3);
-                dot(ctx, 59, 46, 3);
-            },
-
-            /* 士：盾（斜带 —— 士走斜线） */
-            scholar(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(24, 12); c.lineTo(76, 12); c.lineTo(76, 52);
-                    c.quadraticCurveTo(76, 88, 50, 106);
-                    c.quadraticCurveTo(24, 88, 24, 52);
-                    c.closePath();
-                });
-                line(ctx, 33, 88, 67, 26, SOLID);
-                dot(ctx, 33, 88, 3);
-                dot(ctx, 67, 26, 3);
-            },
-
-            /* 將：帥盔（盔沿 + 护颈 + 顶缨） */
-            general(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(24, G); c.lineTo(26, 80); c.lineTo(14, 74);
-                    c.quadraticCurveTo(18, 30, 50, 26);
-                    c.quadraticCurveTo(82, 30, 86, 74);
-                    c.lineTo(74, 80); c.lineTo(76, G);
-                });
-                line(ctx, 20, 58, 80, 58);
-                line(ctx, 50, 26, 50, 12, SOLID);
-                dot(ctx, 50, 9, 4.5);
-                quad(ctx, 53, 18, 70, 16, 62, 28, SOLID);
-                dot(ctx, 40, 68, 3);
-                dot(ctx, 60, 68, 3);
-            },
-
-            /* 旗：帥旗（旗杆 + 燕尾旗）—— 本棋种的「旗」，不可移动、被吃即负 */
-            flag(ctx) {
-                line(ctx, 44, 6, 44, G, SOLID);
-                poly(ctx, [[44, 4], [38, 16], [50, 16]], true, DETAIL);
-                path(ctx, (c) => {
-                    c.moveTo(44, 22); c.lineTo(88, 22); c.lineTo(74, 38);
-                    c.lineTo(88, 54); c.lineTo(44, 54); c.closePath();
-                });
-                line(ctx, 52, 34, 74, 34);
-                dot(ctx, 44, G, 4.5);
-            },
-
-            /* 帥：节钺（长柄双刃斧）—— 与「將」的盔互为对偶，且不同于「旗」 */
-            marshal(ctx) {
-                line(ctx, 50, 14, 50, G, SOLID);
-                dot(ctx, 50, G, 4.5);
-                poly(ctx, [[50, 4], [43, 20], [57, 20]], true, DETAIL);
-                path(ctx, (c) => {                       // 左刃
-                    c.moveTo(50, 24);
-                    c.bezierCurveTo(30, 26, 16, 38, 18, 52);
-                    c.bezierCurveTo(30, 44, 40, 42, 50, 42);
-                    c.closePath();
-                });
-                path(ctx, (c) => {                       // 右刃
-                    c.moveTo(50, 24);
-                    c.bezierCurveTo(70, 26, 84, 38, 82, 52);
-                    c.bezierCurveTo(70, 44, 60, 42, 50, 42);
-                    c.closePath();
-                });
-                line(ctx, 34, 72, 66, 72);
-                line(ctx, 34, 84, 66, 84);
-            },
-
-            /* 兵：戴盔持矛（长矛竖直） */
-            soldier(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(24, G); c.quadraticCurveTo(28, 64, 44, 56);
-                    c.lineTo(52, 54); c.quadraticCurveTo(62, 62, 64, G);
-                });
-                path(ctx, (c) => {                       // 头盔 + 小顶缨
-                    c.moveTo(36, 42); c.quadraticCurveTo(36, 20, 48, 20);
-                    c.quadraticCurveTo(60, 20, 60, 42); c.closePath();
-                });
-                line(ctx, 33, 42, 63, 42);
-                line(ctx, 48, 20, 48, 11);
-                dot(ctx, 48, 9, 3);
-                line(ctx, 72, 10, 72, G, SOLID);
-                poly(ctx, [[72, 5], [66, 18], [78, 18]], true, DETAIL);
-                line(ctx, 64, 80, 82, 80);
-            },
-
-            /* 卒：无盔持刀（立式长方盾 + 斜举弯刀） */
-            pawn(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(34, G); c.quadraticCurveTo(36, 64, 52, 56);
-                    c.lineTo(60, 54); c.quadraticCurveTo(70, 62, 74, G);
-                });
-                ring(ctx, 52, 34, 12, LW);               // 头（无盔）
-                path(ctx, (c) => {                       // 长方盾立在身前
-                    c.moveTo(20, 50); c.lineTo(40, 50); c.lineTo(40, 96); c.lineTo(20, 96);
-                    c.closePath();
-                });
-                line(ctx, 30, 50, 30, 96);
-                curve(ctx, 62, 92, 58, 58, 66, 28, 84, 12, SOLID);   // 弯刀
-                line(ctx, 66, 30, 78, 40);
-                line(ctx, 56, 84, 66, 94);
-            },
-
-            knight(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(26, 108);                       // 颈后下方
-                    c.lineTo(34, 74);
-                    c.quadraticCurveTo(38, 60, 30, 52);      // 颈前
-                    c.lineTo(16, 46); c.lineTo(20, 32);      // 鼻梁 → 鼻尖
-                    c.lineTo(38, 28);                        // 额
-                    c.lineTo(42, 10); c.lineTo(52, 22);      // 前耳
-                    c.lineTo(58, 6);  c.lineTo(70, 16);      // 后耳
-                    c.quadraticCurveTo(84, 36, 80, 70);
-                    c.lineTo(82, 108);
-                    c.closePath();
-                });
-                dot(ctx, 42, 36, 3.2);                       // 眼
-                line(ctx, 28, 62, 48, 52);                   // 颊线
-                quad(ctx, 60, 10, 74, 2, 86, 6, SOLID);      // 盔缨
-            },
-            /* 撫：撫冠（尖顶 + 斜裂口 + 座） */
-            bishop(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(34, 76);
-                    c.bezierCurveTo(24, 58, 32, 30, 50, 12);
-                    c.bezierCurveTo(68, 30, 76, 58, 66, 76);
-                    c.closePath();
-                });
-                dot(ctx, 50, 7, 4.5);
-                line(ctx, 36, 52, 60, 30, SOLID);
-                path(ctx, (c) => {
-                    c.moveTo(26, 80); c.lineTo(74, 80); c.quadraticCurveTo(80, 80, 80, 88);
-                    c.lineTo(80, 94); c.lineTo(20, 94); c.lineTo(20, 88);
-                    c.quadraticCurveTo(20, 80, 26, 80); c.closePath();
-                });
-            },
-
-            /* 王：王冠 + 十字 */
-            king(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(24, 78); c.lineTo(24, 40); c.lineTo(34, 54); c.lineTo(43, 34);
-                    c.lineTo(50, 48); c.lineTo(57, 34); c.lineTo(66, 54); c.lineTo(76, 40);
-                    c.lineTo(76, 78); c.closePath();
-                });
-                dot(ctx, 24, 36, 3.5);
-                dot(ctx, 76, 36, 3.5);
-                line(ctx, 50, 34, 50, 8, SOLID);
-                line(ctx, 40, 18, 60, 18, SOLID);
-                line(ctx, 24, 88, 76, 88);
-            },
-
-            /* 后：后冠（五尖 + 五珠） */
-            queen(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(22, 80); c.lineTo(18, 48);
-                    c.lineTo(28, 28); c.lineTo(36, 44); c.lineTo(44, 20);
-                    c.lineTo(50, 38); c.lineTo(56, 20); c.lineTo(64, 44); c.lineTo(72, 28);
-                    c.lineTo(82, 48); c.lineTo(78, 80); c.closePath();
-                });
-                dot(ctx, 18, 42, 3.2); dot(ctx, 28, 24, 3.2); dot(ctx, 50, 13, 3.2);
-                dot(ctx, 72, 24, 3.2); dot(ctx, 82, 42, 3.2);
-                line(ctx, 22, 90, 78, 90);
-                line(ctx, 44, 32, 50, 44);
-            },
-
-            /* 相：着官服半身像（展脚幞头 + 竖直持笏） */
-            chancellor(ctx) {
-                path(ctx, (c) => {                       // 宽肩官服
-                    c.moveTo(24, G); c.quadraticCurveTo(26, 76, 50, 66);
-                    c.quadraticCurveTo(74, 76, 76, G);
-                });
-                ring(ctx, 50, 48, 13, LW);               // 头
-                path(ctx, (c) => {                       // 幞头圆顶
-                    c.moveTo(34, 36); c.bezierCurveTo(34, 12, 66, 12, 66, 36); c.closePath();
-                });
-                line(ctx, 33, 36, 67, 36);
-                poly(ctx, [[33, 32], [14, 26], [12, 36], [33, 41]], true, LW);   // 左翅（厚）
-                poly(ctx, [[67, 32], [86, 26], [88, 36], [67, 41]], true, LW);   // 右翅
-                dot(ctx, 50, 10, 3.5);
-                line(ctx, 62, 96, 62, 68, SOLID);        // 朝天笏
-                line(ctx, 57, 66, 67, 66);
-            },
-
-            /* 砲：长管炮 + 弹丸（炮口朝左上） */
-            trebuchet(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(24, 34); c.lineTo(70, 62); c.lineTo(62, 76); c.lineTo(16, 48);
-                    c.closePath();
-                });
-                line(ctx, 18, 40, 26, 46);
-                line(ctx, 68, 56, 76, 62);
-                dot(ctx, 18, 18, 8);
-                path(ctx, (c) => {
-                    c.moveTo(34, 78); c.lineTo(72, 78); c.lineTo(78, G); c.lineTo(28, G);
-                    c.closePath();
-                });
-                ring(ctx, 54, 92, 15, LW);
-                dot(ctx, 54, 92, 3);
-            },
-
-            /* 軳：正交炮（炮口水平向右，喷火） */
-            artillery‌(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(30, 46); c.lineTo(74, 46); c.lineTo(74, 62); c.lineTo(30, 62);
-                    c.closePath();
-                });
-                line(ctx, 46, 46, 46, 62);
-                line(ctx, 62, 46, 62, 62);
-                path(ctx, (c) => {                       // 三条火舌
-                    c.moveTo(74, 54);
-                    c.bezierCurveTo(84, 44, 82, 34, 86, 22);
-                    c.bezierCurveTo(92, 32, 96, 40, 94, 54);
-                    c.closePath();
-                });
-                path(ctx, (c) => {
-                    c.moveTo(28, 62); c.lineTo(76, 62); c.lineTo(82, 76); c.lineTo(22, 76);
-                    c.closePath();
-                });
-                ring(ctx, 36, 94, 14, LW);
-                dot(ctx, 36, 94, 3);
-            },
-
-            /* 包：越过障碍（低矮砖墙 + 折线轨迹，顶点一枚抛过墙的球、落点带箭头）—— 只能融合 */
-            bundle(ctx) {
-                path(ctx, (c) => {                          // 低矮砖墙
-                    c.moveTo(24, 92); c.lineTo(76, 92); c.lineTo(76, 108); c.lineTo(24, 108);
-                    c.closePath();
-                });
-                line(ctx, 24, 100, 76, 100, DETAIL);        // 砖缝：一横一竖
-                line(ctx, 50, 92, 50, 100, DETAIL);
-                line(ctx, 2, 96, 46, 30, SOLID);            // 上升段
-                line(ctx, 46, 30, 96, 96, SOLID);           // 下落段
-                dot(ctx, 46, 18, 8);                        // 抛过墙顶的球
-                poly(ctx, [[96, 96], [80, 88], [86, 108]], true, SOLID);   // 落点箭头
-            },
-
-            /* 驡：祥云（云头 + 云卷 + 飘带）—— 驡行云；不再画馬，也不取龙形，与「龍」及诸馬形都不重样 */
-            loongma(ctx) {
-                path(ctx, (c) => {                          // 云头：连绵的圆弧轮廓
-                    c.moveTo(16, 72);
-                    c.quadraticCurveTo(2, 70, 6, 58);
-                    c.quadraticCurveTo(10, 46, 24, 50);
-                    c.quadraticCurveTo(28, 30, 48, 32);
-                    c.quadraticCurveTo(60, 18, 74, 28);
-                    c.quadraticCurveTo(90, 30, 90, 48);
-                    c.quadraticCurveTo(100, 56, 93, 68);
-                    c.quadraticCurveTo(86, 78, 73, 73);
-                    c.quadraticCurveTo(62, 84, 48, 78);
-                    c.quadraticCurveTo(34, 86, 26, 77);
-                    c.closePath();
-                });
-                for (const [cx, cy, r, a0] of [[32, 58, 9, 0.5], [54, 50, 8, 0.9], [74, 56, 7, 1.3]]) {
-                    ctx.beginPath();                        // 云卷：螺旋弧（留口）
-                    ctx.arc(cx, cy, r, a0, a0 + 4.6);
-                    ctx.lineWidth = DETAIL;
-                    ctx.stroke();
+            /* ===== 清线棋子。路径只构建一次，棋盘、驹台和说明共用。 ===== */
+            const pieceArt = (() => {
+                const stroke = (d, width = 6.7) => ({ path: new Path2D(d), width });
+                const solid = (d, width = 2) => ({ ...stroke(d, width), fill: true });
+                function ring(x, y, radius, width = 6.7) {
+                    const path = new Path2D();
+                    path.arc(x, y, radius, 0, 2 * Math.PI);
+                    return { path, width };
                 }
-                quad(ctx, 24, 82, 12, 94, 2, 92, DETAIL);   // 飘带
-                quad(ctx, 48, 84, 40, 99, 28, 99, DETAIL);
-            },
-
-            /* 衛：行囊（沿用原「包」的布包图形；驮在馬背上的行装） */
-            guard(ctx) {
-                path(ctx, (c) => {
-                    c.moveTo(24, 50);
-                    c.quadraticCurveTo(15, 70, 19, 90);
-                    c.quadraticCurveTo(24, 104, 50, 104);
-                    c.quadraticCurveTo(76, 104, 81, 90);
-                    c.quadraticCurveTo(85, 70, 76, 50);
-                    c.closePath();
-                });
-                line(ctx, 32, 57, 68, 57);
-                line(ctx, 50, 52, 50, 104);
-                path(ctx, (c) => {
-                    c.moveTo(34, 50); c.quadraticCurveTo(40, 23, 50, 23);
-                    c.quadraticCurveTo(60, 23, 66, 50);
-                });
-                dot(ctx, 50, 19, 4);
-                line(ctx, 50, 19, 38, 4);
-                line(ctx, 50, 19, 62, 4);
-            },
-
-        steed(ctx) {
-            path(ctx, (c) => {                          // 星头：四角星
-                c.moveTo(74, 8);
-                c.lineTo(80, 26); c.lineTo(98, 32);
-                c.lineTo(80, 38); c.lineTo(74, 56);
-                c.lineTo(68, 38); c.lineTo(50, 32);
-                c.lineTo(68, 26);
-                c.closePath();
-            });
-            poly(ctx, [[58, 46], [6, 102], [20, 108], [66, 52]], true, LW);       // 尾迹三道
-            poly(ctx, [[66, 58], [34, 106], [46, 108], [72, 62]], true, DETAIL);
-            poly(ctx, [[76, 66], [58, 108], [68, 108], [82, 70]], true, DETAIL);
-        },
-
-        /* 驍：后腿蹬地、前腿腾空的跃馬（无騎手、无甲）—— 与「馬」四腿站立的姿态完全不同 */
-        xiao(ctx) {
-            path(ctx, (c) => {                          // 躯干：自左下（臀）向右上（肩）腾起
-                c.moveTo(16, 80);
-                c.quadraticCurveTo(20, 52, 46, 44);
-                c.quadraticCurveTo(68, 38, 78, 26);
-            });
-            path(ctx, (c) => {                          // 颈与头（朝右上）
-                c.moveTo(72, 34);
-                c.lineTo(82, 22); c.lineTo(91, 18); c.lineTo(89, 9);
-                c.lineTo(97, 5); c.lineTo(85, 8);
-                c.quadraticCurveTo(78, 16, 70, 28);
-            });
-            dot(ctx, 86, 14, 2.4);                      // 馬眼
-            quad(ctx, 17, 78, 3, 92, 13, 103, LW);      // 后腿：蹬地
-            quad(ctx, 30, 66, 21, 90, 31, 101, LW);
-            quad(ctx, 60, 40, 74, 55, 90, 57, LW);      // 前腿：腾空
-            quad(ctx, 52, 44, 62, 59, 77, 63, LW);
-            curve(ctx, 16, 78, 3, 76, 0, 62, 11, 52, SOLID);   // 尾：飘起
-        },
-
-        /* 大炮：炮身厚度约为「砲」「軳」的两倍，配大炮弹与双轮炮座 —— 两门炮合一，一眼更粗 */
-        cannon(ctx) {
-            path(ctx, (c) => {                          // 粗炮身（45°，厚 ~49，另两门炮约 16）
-                c.moveTo(30, 10); c.lineTo(80, 44); c.lineTo(56, 88); c.lineTo(6, 54);
-                c.closePath();
-            });
-            line(ctx, 18, 32, 68, 66, DETAIL);          // 炮身中线
-            line(ctx, 30, 10, 6, 54, SOLID);            // 炮口加厚
-            dot(ctx, 28, 14, 12);                       // 大炮弹
-            path(ctx, (c) => {                          // 炮座
-                c.moveTo(28, 88); c.lineTo(78, 88); c.lineTo(86, 100); c.lineTo(20, 100);
-                c.closePath();
-            });
-            ring(ctx, 34, 104, 11, LW);                 // 双轮：两门炮合一
-            ring(ctx, 66, 104, 11, LW);
-            dot(ctx, 34, 104, 2.6);
-            dot(ctx, 66, 104, 2.6);
-        },
-
-        /* 督：撫冠 + 十字（与「撫」的顶珠、「王」的皇冠区分） */
-        archbishop(ctx) {
-            path(ctx, (c) => {
-                c.moveTo(33, 82);
-                c.bezierCurveTo(23, 62, 31, 32, 50, 14);
-                c.bezierCurveTo(69, 32, 77, 62, 67, 82);
-                c.closePath();
-            });
-            line(ctx, 50, 34, 50, 0, 11);               // 大十字：再加长加粗
-            line(ctx, 30, 15, 70, 15, 11);
-            line(ctx, 36, 56, 58, 34, SOLID);
-            line(ctx, 36, 68, 64, 68);
-            path(ctx, (c) => {
-                c.moveTo(24, 86); c.lineTo(76, 86); c.quadraticCurveTo(82, 86, 82, 94);
-                c.lineTo(82, 100); c.lineTo(18, 100); c.lineTo(18, 94);
-                c.quadraticCurveTo(18, 86, 24, 86); c.closePath();
-            });
-        },
-
-        /* 龍：龙首（长吻 + 双角 + 龙须 + 牙） */
-            /* 龍：盘曲的龙身（S 形）＋ 龙首、双角、长须、龙爪与鳍尾 —— 与所有馬形彻底分开 */
-            loong(ctx) {
-                const prevCap = ctx.lineCap, prevW = ctx.lineWidth;
-                ctx.lineCap = 'round';
-                ctx.lineWidth = 9;
-                ctx.beginPath();
-                ctx.moveTo(24, 104);
-                ctx.bezierCurveTo(4, 88, 28, 66, 50, 72);
-                ctx.bezierCurveTo(74, 79, 88, 60, 72, 44);
-                ctx.stroke();
-                ctx.lineWidth = prevW;
-                ctx.lineCap = prevCap;
-                path(ctx, (c) => {                          // 龙首（右上）
-                    c.moveTo(72, 44);
-                    c.lineTo(80, 30); c.lineTo(97, 25);
-                    c.lineTo(84, 17);
-                    c.lineTo(90, 2);  c.lineTo(74, 11);
-                    c.lineTo(64, 3);  c.lineTo(62, 21);
-                    c.quadraticCurveTo(58, 36, 72, 44);
-                    c.closePath();
-                });
-                dot(ctx, 82, 26, 3);                        // 眼
-                quad(ctx, 66, 20, 52, 26, 46, 38, DETAIL);  // 长须
-                quad(ctx, 92, 32, 102, 42, 104, 56, DETAIL);
-                poly(ctx, [[36, 84], [26, 92], [40, 94]], true, DETAIL);   // 龙爪
-                poly(ctx, [[62, 78], [56, 90], [70, 88]], true, DETAIL);
-                path(ctx, (c) => {                          // 鳍尾
-                    c.moveTo(24, 104); c.lineTo(8, 114); c.lineTo(26, 116); c.lineTo(32, 106);
-                    c.closePath();
-                });
-            },
-        };
-
-        const LABELS = {
-            rook: '車', horse: '馬', elephant: '象', scholar: '士',
-            general: '將', marshal: '帥', soldier: '兵', pawn: '卒',
-            knight: '騎', bishop: '撫', king: '王', queen: '后',
-            chancellor: '相', trebuchet: '砲', artillery‌: '軳',
-            flag: '旗', bundle: '包', loongma: '驡', loong: '龍',
-            cannon: '炮', xiao: '驍', steed: '驥',
-            guard: '衛', archbishop: '督'
-        };
-
-        /** 通用底座（所有棋子共用，保证风格统一） */
-        function drawBase(ctx) {
-            ctx.beginPath();
-            ctx.ellipse(CX, G + 4, 30, 7, 0, 0, Math.PI * 2);
-            ctx.lineWidth = LW;
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.ellipse(CX, G + 4, 30, 7, 0, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        /**
-         * 在 (cx, cy) 处以高 size 绘制一个棋子符号
-         * @param {CanvasRenderingContext2D} ctx
-         * @param {string} kind  SYMBOLS 的键
-         * @param {number} cx 水平中心
-         * @param {number} cy 垂直中心
-         * @param {number} size 高度（盒子 120 单位 → size 像素）
-         * @param {string} color 单色
-         * @param {{base?: boolean}} [opts]
-         */
-        function drawSymbol(ctx, kind, cx, cy, size, color, opts) {
-            const fn = SYMBOLS[kind];
-            if (!fn) return;
-            const k = size / H;
-            ctx.save();
-            ctx.translate(cx - (W / 2) * k, cy - (H / 2) * k);
-            ctx.scale(k, k);
-            ctx.strokeStyle = color;
-            ctx.fillStyle = color;
-            ctx.lineJoin = 'round';
-            ctx.lineCap = 'round';
-            ctx.miterLimit = 2;
-            if (!opts || opts.base !== false) drawBase(ctx);
-            fn(ctx);
-            ctx.restore();
-        }
-
-        global.QiXiangqiSymbols = { SYMBOLS, LABELS, drawSymbol, BOX: { W, H, GROUND: G } };
-    })(typeof window !== 'undefined' ? window : globalThis);
+                const dot = (x, y, r) => ({ ...ring(x, y, r, 0), fill: true });
+                const wheel = (x, y, r) => [ring(x, y, r, 7), dot(x, y, 3.6)];
+                const flip = new DOMMatrix([-1, 0, 0, 1, 100, 0]);
+                function mirror(...parts) {
+                    return parts.concat(parts.map(part => {
+                        const path = new Path2D();
+                        path.addPath(part.path, flip);
+                        return { ...part, path };
+                    }));
+                }
+                const cross = stroke('M50 8V36M37 20H63', 8);
+                const base = solid('M16 108Q19 102 30 102H70Q81 102 84 108Q77 114 50 114T16 108Z', 1.6);
+                const symbols = {
+                    flag: [ // 旗
+                        stroke('M24 105V16', 8),
+                        dot(24, 12, 6.7),
+                        stroke('M25 24C45 8 62 36 90 20L77 42L90 61C63 79 49 48 25 63Z'),
+                        stroke('M34 41C45 35 55 45 66 45', 5)
+                    ],
+                    scholar: [ // 士
+                        stroke('M50 11Q68 21 84 22V50Q84 77 50 99Q16 77 16 50V22Q32 21 50 11Z'),
+                        stroke('M28 72L68 29', 8)
+                    ],
+                    pawn: [ // 卒
+                        ring(41, 31, 14),
+                        stroke('M17 98V58Q38 48 59 58V98Z'),
+                        stroke('M38 64V87', 4.7),
+                        stroke('M65 75Q66 32 88 13', 9),
+                        stroke('M57 63L77 69M66 75L64 91', 6)
+                    ],
+                    bundle: [ // 包
+                        stroke('M9 77C23 17 77 17 91 77', 6.5),
+                        solid('M76 70L97 63L92 85Z'),
+                        dot(50, 17, 10),
+                        stroke('M24 97V66H76V97Z'),
+                        stroke('M25 81H75M50 67V80', 4.2)
+                    ],
+                    elephant: [ // 象
+                        ...mirror(stroke('M29 35Q4 18 7 55Q10 77 31 67'), solid('M35 63Q32 82 19 83Q29 91 42 73Z')),
+                        stroke('M38 67Q23 57 26 36Q28 15 50 15Q72 15 74 36Q77 57 60 67L57 84Q55 98 39 94L37 85Q45 88 44 81Z'),
+                        ...mirror(stroke('M36 45L40 48', 6)),
+                        stroke('M43 27Q50 31 57 27', 4.5)
+                    ],
+                    soldier: [ // 兵
+                        stroke('M14 46Q14 22 37 21Q60 22 60 46Z'),
+                        dot(37, 16, 6),
+                        stroke('M9 47H65M24 48Q25 67 37 67Q50 67 51 48'),
+                        stroke('M13 99L20 78Q37 67 54 78L61 99'),
+                        stroke('M78 101V29', 7),
+                        solid('M78 6L88 31L78 38L68 31Z')
+                    ],
+                    marshal: [ // 帥
+                        stroke('M50 15V104', 8),
+                        solid('M50 4L58 20L50 28L42 20Z'),
+                        ...mirror(stroke('M46 31Q30 33 14 19Q24 43 10 68Q26 53 46 54Z')),
+                        stroke('M36 75H64M39 87H61', 5),
+                        ...mirror(stroke('M23 34L35 42', 4.7))
+                    ],
+                    general: [ // 將
+                        solid('M44 21Q33 4 61 6L74 13Q52 9 53 24Z'),
+                        stroke('M22 48Q22 19 50 19Q78 19 78 48Z'),
+                        stroke('M16 49H84', 7),
+                        stroke('M26 51L18 82L32 79L31 96H69L68 79L82 82L74 51Z'),
+                        stroke('M34 62L43 66M57 66L66 62', 5.6),
+                        stroke('M50 72V89', 4.7),
+                        stroke('M50 26V43', 4.7)
+                    ],
+                    king: [ // 王
+                        cross,
+                        stroke('M16 96L8 43L32 62L50 36L68 62L92 43L84 96Z'),
+                        stroke('M18 82H82', 5),
+                        stroke('M50 55L57 65L50 75L43 65Z', 3)
+                    ],
+                    trebuchet: [ // 砲
+                        dot(15, 15, 8),
+                        stroke('M21 39L34 22L87 61L73 79Z'),
+                        stroke('M15 42L36 16', 8),
+                        stroke('M35 33L23 48', 4.3),
+                        stroke('M47 62L25 97M74 76L80 97'),
+                        ...wheel(45, 82, 16)
+                    ],
+                    artillery: [ // 軳
+                        stroke('M11 38H74V61H11Q2 50 11 38Z'),
+                        stroke('M74 31V68', 8),
+                        stroke('M60 40V59', 5),
+                        solid('M81 47L94 31L91 46L98 54L83 60Z'),
+                        stroke('M29 63L70 75L82 98'),
+                        ...wheel(29, 82, 16)
+                    ],
+                    cannon: [ // 炮
+                        stroke('M31 57L12 20L33 9L50 40L67 9L88 20L69 57Z'),
+                        stroke('M7 23L37 7M63 7L93 23', 7),
+                        ...mirror(stroke('M25 30L37 51', 4)),
+                        stroke('M24 62H76L87 77H13Z'),
+                        ...wheel(29, 88, 11),
+                        ...wheel(71, 88, 11)
+                    ],
+                    horse: [ // 馬
+                        stroke('M23 101Q29 86 42 72Q51 61 48 49L24 61Q15 59 12 49L30 29L39 26L39 10L54 22Q83 28 82 63L78 100Z'),
+                        stroke('M42 36L39 38', 6),
+                        stroke('M58 33Q78 58 60 89', 6),
+                        stroke('M23 40L31 54', 4.7)
+                    ],
+                    guard: [ // 衛
+                        ...mirror(stroke('M48 28Q27 31 32 13Q50 13 50 36', 5.6)),
+                        stroke('M34 38Q14 50 13 76Q12 97 50 97Q88 97 87 76Q86 50 66 38Z'),
+                        stroke('M29 36H71', 7),
+                        stroke('M50 47V86M25 62Q50 72 75 62', 5)
+                    ],
+                    knight: [ // 騎
+                        stroke('M33 98Q48 76 40 59L19 69L10 57L31 36L51 29Q91 34 88 98Z'),
+                        stroke('M28 35L35 19L62 19L72 36Z'),
+                        solid('M44 17Q58 -4 87 15Q66 11 55 24Z'),
+                        stroke('M36 47L41 45', 6),
+                        stroke('M54 39L62 64L80 74M57 65L47 82L72 91', 5.4)
+                    ],
+                    xiao: [ // 驍
+                        stroke('M13 96L27 76Q19 58 45 55L57 33L61 13L72 23L91 36L83 47L67 41L63 62L46 78L34 77L42 97', 7),
+                        stroke('M64 59L85 58L90 74M57 68L72 75L69 88', 6),
+                        solid('M25 66Q2 74 7 39Q9 58 39 55Z'),
+                        dot(71, 30, 3.4)
+                    ],
+                    steed: [ // 驥
+                        stroke('M66 6L74 29L96 37L74 45L66 68L58 45L36 37L58 29Z'),
+                        stroke('M39 54L8 85M47 66L25 92M53 79L42 96', 7),
+                        stroke('M17 22H33M25 14V30', 5)
+                    ],
+                    bishop: [ // 撫
+                        dot(50, 12, 6),
+                        stroke('M31 82Q18 65 32 42L50 18L68 42Q82 65 69 82Z'),
+                        stroke('M34 39L52 61', 7),
+                        stroke('M24 96L31 84H69L76 96')
+                    ],
+                    rook: [ // 車
+                        stroke('M14 14H29V29H42V14H58V29H71V14H86V43L74 51L70 82L80 98H20L30 82L26 51L14 43Z'),
+                        stroke('M26 51H74M31 81H69', 5),
+                        stroke('M50 61V71', 6)
+                    ],
+                    loongma: [ // 驡
+                        stroke('M25 72Q5 71 8 52Q10 34 27 35Q30 13 52 15Q68 14 75 33Q93 33 93 51Q93 69 70 72Z'),
+                        stroke('M26 71Q51 67 47 51C44 38 27 43 32 54M54 39Q66 24 73 45Q76 58 62 58', 5.5),
+                        stroke('M12 91Q26 82 47 86T83 83', 7)
+                    ],
+                    loong: [ // 龍
+                        stroke('M65 43L49 25L66 26L70 7L78 19L92 12L85 28L95 37L78 42Q87 71 54 74Q18 70 35 98Q5 89 19 68Q27 55 51 57Q67 58 65 43Z'),
+                        stroke('M74 30L77 31', 5),
+                        stroke('M60 37Q42 29 28 44M43 76L53 91H65', 5.5),
+                        solid('M34 96L51 82L48 99Z')
+                    ],
+                    archbishop: [ // 督
+                        cross,
+                        stroke('M50 34Q66 42 71 61L86 78L62 91L50 79L38 91L14 78L29 61Q34 42 50 34Z'),
+                        stroke('M37 60L50 70L63 60', 6)
+                    ],
+                    chancellor: [ // 相
+                        stroke('M31 35V26Q50 6 69 26V35Z'),
+                        ...mirror(stroke('M29 32L7 24L9 36L31 40', 6)),
+                        ring(50, 51, 14),
+                        stroke('M14 98Q15 71 37 69L50 81L64 69Q86 71 86 98Z'),
+                        stroke('M64 68L45 95', 6)
+                    ],
+                    queen: [ // 后
+                        stroke('M11 47Q28 64 28 30Q46 61 50 19Q54 61 72 30Q72 64 89 47L74 84Q50 77 26 84Z'),
+                        dot(50, 12, 6.8),
+                        ...mirror(dot(28, 24, 5.4), dot(10, 43, 5.4)),
+                        stroke('M50 54L56 63L50 72L44 63Z', 4.5),
+                        stroke('M27 94Q50 88 73 94', 5)
+                    ]
+                };
+                for (const parts of Object.values(symbols)) parts.push(base);
+                return symbols;
+            })();
 
             /* ================= 画布与几何 ================= */
             const LOGICAL = 560;         // 逻辑画布边长（正方形，与国际象棋一致）
@@ -992,30 +633,27 @@ window.RoomPlugins["hybrid-xiangqi"] = {
             }
 
             /* ================= 绘制 ================= */
-            function symbolsReady() { return !!(window.QiXiangqiSymbols && window.QiXiangqiSymbols.drawSymbol); }
             function drawPieceSymbol(g, side, type, cx, cy, size) {
-                if (!symbolsReady() || !g) return;
-                const S = window.QiXiangqiSymbols;
-                const kind = PIECES[type] && PIECES[type].kind;
-                if (!kind) return;
+                const parts = pieceArt[PIECES[type]?.kind];
+                if (!g || !parts) return;
                 g.save();
-                g.lineJoin = 'round';
-                g.lineCap = 'round';
-                if (side === 'white') {
-                    // 白方：纯白棋身 + 纯黑硬边（八向偏移描边，不用模糊光晕）
-                    const off = Math.max(1.2, size * 0.04);
-                    g.shadowColor = '#241a10';          // 与黑棋同色
-                    g.shadowBlur = 0;
-                    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]]) {
-                        g.shadowOffsetX = dx * off;
-                        g.shadowOffsetY = dy * off;
-                        S.drawSymbol(g, kind, cx, cy, size, '#ffffff');
+                g.translate(cx, cy);
+                g.scale(size / 134, size / 134);
+                g.translate(-50, -60);
+                g.lineJoin = g.lineCap = 'round';
+                function paint(ink, extra) {
+                    g.fillStyle = g.strokeStyle = ink;
+                    for (const { path, width, fill } of parts) {
+                        if (fill) g.fill(path);
+                        if (width + extra > 0) {
+                            g.lineWidth = width + extra;
+                            g.stroke(path);
+                        }
                     }
-                    g.shadowOffsetX = 0;
-                    g.shadowOffsetY = 0;
-                } else {
-                    S.drawSymbol(g, kind, cx, cy, size, '#241a10');
                 }
+                // 白方先画整枚棋子的深色轮廓，再铺白线，避免交接处出现黑缝。
+                if (side === 'white') paint('#2b201a', 7);
+                paint(side === 'white' ? '#fff' : '#251b13', 0);
                 g.restore();
             }
 
@@ -1147,7 +785,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                         if (!code) continue;
                         const d = toDisplayCoord(r, c);
                         const p = squareCenter(d.row, d.col);
-                        drawPieceSymbol(ctx2d, sideOfCode(code), typeOf(code), p.x, p.y - cellSize * 0.01, cellSize * 0.74);
+                        drawPieceSymbol(ctx2d, sideOfCode(code), typeOf(code), p.x, p.y, cellSize * 0.83);
                     }
                 }
                 drawCheckBanner();
@@ -1198,13 +836,12 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                     JSON.stringify(ps.hand.white || {}), JSON.stringify(ps.hand.black || {}),
                     ps.selKind === 'hand' ? ps.selMaterial : '',
                     ps.tryPlayMode ? ps.tryPlaySide : viewSideToMove(),
-                    ps.mySlot || '',
-                    window.QiXiangqiSymbols ? '1' : '0'
+                    ps.mySlot || ''
                 ].join('|');
                 if (sig === bagSig) return;
                 bagSig = sig;
-                const canPick = (side) => window.QiXiangqiSymbols
-                    && (ps.tryPlayMode ? ps.tryPlaySide === side : (ps.mySlot && sideOfSlot(ps.mySlot) === side));
+                const canPick = (side) => ps.tryPlayMode ? ps.tryPlaySide === side
+                    : (ps.mySlot && sideOfSlot(ps.mySlot) === side);
                 const fill = (row, side) => {
                     row.innerHTML = '';
                     const wrap = document.createElement('div');
@@ -1227,7 +864,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                         btn.type = 'button';
                         btn.className = 'hx-bag-item' + (ps.selKind === 'hand' && ps.selMaterial === m && canPick(side) ? ' sel' : '');
                         btn.disabled = !canPick(side);
-                        const h = 30, w = (100 / 120) * h, dpr = 2;
+                        const h = 30, w = h, dpr = 2;
                         const cv = document.createElement('canvas');
                         cv.width = w * dpr; cv.height = h * dpr;
                         cv.style.width = w + 'px'; cv.style.height = h + 'px';
@@ -1590,11 +1227,11 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 cv.height = Math.round(px * dpr);
                 const g = cv.getContext('2d');
                 g.scale(dpr, dpr);
-                drawPieceSymbol(g, 'black', type, px / 2, px / 2 + px * 0.04, px * 0.92);
+                drawPieceSymbol(g, 'black', type, px / 2, px / 2, px);
                 return cv.toDataURL();
             }
             function decorateRulesHtml(html) {
-                if (!symbolsReady() || !html) return html;
+                if (!html) return html;
                 const byName = {};
                 for (const t of Object.keys(PIECES)) byName[PIECES[t].name] = t;
                 let out = html;

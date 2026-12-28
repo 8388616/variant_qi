@@ -286,6 +286,7 @@ const BOARD_MARK_CHAR_LIST = (() => {
         }
 
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
+            stoneMotion: 'rotation',
             enableEditBoard: true,
             recordDownloadPrefix,
             minLib,

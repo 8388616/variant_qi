@@ -195,8 +195,7 @@ class BaseGameRoom
     }
 
     getChatRole(client) {
-        const seated = this.players.has(client) || this.localPlay?.client === client
-            || (Array.isArray(this.gameLogic?.seats) && this.gameLogic.seats.includes(client));
+        const seated = this.players.has(client) || this.localPlay?.client === client;
         return seated ? 'player' : 'observer';
     }
 
@@ -443,10 +442,6 @@ class BaseGameRoom
     }
 
     getSeatedCount() {
-        if (this.getSoloMode()) return this.getHumanCount();
-        const logic = this.gameLogic;
-        // DFW 的座位由棋种自己管理，其连接都登记为 observer。
-        if (logic && Array.isArray(logic.seats)) return logic.seats.filter(Boolean).length;
         return this.getHumanCount();
     }
 
@@ -510,14 +505,14 @@ function findGameIdByRoomId(roomId) {
     return null;
 }
 
-function initGameLogic(room, restoring = false) {
+function initGameLogic(room, restoring = false, subGameId) {
     const gameModulePath = findGameModulePath(room.gameType);
     if (!gameModulePath) throw new Error('游戏模块不存在');
     const gamesDir = path.dirname(gameModulePath) + path.sep;
     if (!restoring) for (const key of Object.keys(require.cache)) {
         if (key.startsWith(gamesDir)) delete require.cache[key];
     }
-    require(gameModulePath).initRoom(room);
+    require(gameModulePath).initRoom(room, subGameId);
     try { attachKatagoOpponent(room); } catch (e) { console.error('挂载 KataGo 人机失败', e); }
     localPlay.install(room);
     installRecordTree(room);
@@ -527,7 +522,7 @@ function initGameLogic(room, restoring = false) {
 function installRecordTree(room) {
     recordTree.install(room, (source) => {
         const scratch = new BaseGameRoom('', source.gameType, false, null);
-        require(findGameModulePath(source.gameType)).initRoom(scratch);
+        require(findGameModulePath(source.gameType)).initRoom(scratch, source.gameType === 'attachment-weiqi' ? source.gameLogic.subGameId : undefined);
         return scratch;
     }, disposeRoom, { canAddVariations: () => !!room.getSoloMode() });
 }
@@ -601,9 +596,10 @@ function switchRoomGame(room, client, game) {
 Express.post('/qi/create', (request, response) => {
     try {
         const { game: requestedGame, password } = request.body;
-        let game = requestedGame;
+        const catalog = currentGameCatalog();
+        let game = catalog.seriesId(requestedGame);
         if (requestedGame === 'random') {
-            const pool = currentGameCatalog().games.filter(g => g.enabled && g.supportsAI);
+            const pool = catalog.games.filter(g => g.enabled && g.supportsAI);
             if (!pool.length) return response.json({ success: false, error: '暂无可随机选择的棋类' });
             game = pool[crypto.randomInt(pool.length)].id;
         }
@@ -645,7 +641,9 @@ Express.post('/qi/create', (request, response) => {
 
         try {
             const gameModule = require(gameModulePath);
-            gameModule.initRoom(room);
+            const sub = requestedGame === 'random' ? undefined : (request.body.subGameId || requestedGame);
+            const variant = game === 'attachment-weiqi' && catalog.attachmentGames.find(v => v.id === sub);
+            gameModule.initRoom(room, variant?.id);
             // 公共人机：有 katagos/{gameId}/{katago,model.bin.gz,gtp.cfg} 则挂载
             try { attachKatagoOpponent(room); } catch (e) { console.error('挂载 KataGo 人机失败', e); }
             localPlay.install(room);
@@ -699,6 +697,7 @@ Express.get('/qi/rooms', (request, response) => {
         response.setHeader('Cache-Control', 'no-store');
         const describeRoom = room => ({
             roomId: room.roomId,
+            subGameId: room.gameType === 'attachment-weiqi' ? room.gameLogic.subGameId : undefined,
             hasPassword: room.hasPassword,
             playerCount: room.getPlayerCount(),
             maxPlayers: room.getSeatCapacity()
@@ -870,8 +869,12 @@ Express.get('/qi/tsumego-host.css', (request, response) => sendPublicFile(respon
 Express.get('/qi/tsumego-view', (request, response) => {
     const games = currentGameCatalog().games.filter((g) => g.enabled && g.category !== '其它').map((g) => g.id);
     const requestedGame = gameCatalog.normalizeGameId(request.query.game);
-    const game = games.includes(requestedGame) ? requestedGame : 'weiqi';
-    const injection = '<script>window.__qiTsumego=true;window.__qiTsumegoGameIds=' + JSON.stringify(games) + ';window.__qiRoomRoute=' + JSON.stringify({ gameType: game, roomId: '' }) +
+    const parent = gameCatalog.seriesId(requestedGame);
+    const game = games.includes(parent) ? parent : 'weiqi';
+    const subGameId = game === 'attachment-weiqi'
+        ? gameCatalog.attachmentGames.find(v => v.id === (request.query.subGameId || requestedGame))?.id || 'hole-weiqi'
+        : undefined;
+    const injection = '<script>window.__qiTsumego=true;window.__qiTsumegoGameIds=' + JSON.stringify(games) + ';window.__qiRoomRoute=' + JSON.stringify({ gameType: game, subGameId, roomId: '' }) +
         ';</script><link rel="stylesheet" href="/qi/tsumego.css"><script src="/qi/tsumego-rules/' + game +
         '.js"></script><script src="/qi/tsumego.js"></script>';
     return sendPublicHtmlInjected(response, 'room.html', injection);
@@ -922,12 +925,6 @@ Express.get("/qi/room-plugins/:plugin", (request, response) => {
     if (!/^[a-zA-Z0-9_-]+-room\.js$/.test(plugin)) return response.status(400).send('Invalid plugin');
     return sendCachedPublic(response, path.join(PUBLIC_ROOT, "room-plugins", plugin));
 });
-// 第三方库（three.js 等）——必须在 /qi/:game/:roomId 之前注册
-Express.get("/qi/vendor/:file", (request, response) => {
-    const f = request.params.file;
-    if (!/^[a-zA-Z0-9._-]+$/.test(f)) return response.status(400).send('Invalid');
-    return sendCachedPublic(response, path.join(PUBLIC_ROOT, "vendor", f));
-});
 Express.get("/qi/xiangqi-rules.js", (request, response) =>
     sendCachedPublic(response, path.join(PUBLIC_ROOT, 'xiangqi-rules.js')));
 // 字体必须在 /qi/:game/:roomId 之前注册，否则 /qi/fonts/... 会被当成房间页返回 HTML
@@ -968,8 +965,11 @@ const wss = new ws.Server({ noServer: true, maxPayload: 1024 * 1024 });
 const Server_ = Express.listen(PORT, '127.0.0.1', () => {
     // 成功绑定端口后同步恢复，第一条连接进来之前完成，避免端口冲突误消费快照。
     snapshots.restore(rooms, saved => {
-        const room = new BaseGameRoom(saved.roomId, saved.gameType, !!saved.passwordHash, saved.passwordHash, saved.maxPlayers);
-        initGameLogic(room, true);
+        const game = gameCatalog.seriesId(saved.gameType);
+        const room = new BaseGameRoom(saved.roomId, game, !!saved.passwordHash, saved.passwordHash, saved.maxPlayers);
+        const variant = game === 'attachment-weiqi' ? saved.logic.subGameId ||
+            (saved.gameType !== game ? saved.gameType : undefined) : undefined;
+        initGameLogic(room, true, variant);
         return room;
     }, detachClientFromRoom);
     function shutdown() {

@@ -138,6 +138,9 @@ const shell = {
 
 function createVariant(ps) {
     const pair = { ...DEFAULT_RULES };
+    const syncStoneShape = () => window.QiRoomPreferences?.setStoneShapeSource?.(
+        usesArrows(pair) ? 'directed-weiqi' : null);
+    syncStoneShape();
     const fields = ['blackRule', 'whiteRule'];
     const controls = [];
     let waiting = false;
@@ -282,6 +285,7 @@ function createVariant(ps) {
             analysisCache = null;
             pair.blackRule = state.blackRule;
             pair.whiteRule = state.whiteRule;
+            syncStoneShape();
             const enabled = usesArrows(pair);
             const tool = document.getElementById('editToolSelect');
             if (tool) {

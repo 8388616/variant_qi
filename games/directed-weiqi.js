@@ -494,8 +494,12 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
         return this.topology.tryPlaceStone(boardBefore, row, col, playerVal);
     }
 
+    getKomi() {
+        return qiEffectiveKomi(this, 4);
+    }
+
     computeLead() {
-        const komi = qiEffectiveKomi(this, this.boardSize <= 8 ? 4.5 : 4.0);
+        const komi = this.getKomi();
         const liveBoard = this.topology.removeDeadAndDying(this.board);
         const territory = this.topology.assignTerritoryWithRange(liveBoard);
         const { blackTotal, whiteTotal } = this.topology.computeScore(liveBoard, territory);
@@ -534,7 +538,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
             subGameId: this.subGameId,
             directedEdges: this.topology.edges,
             brokenEdges: this.topology.cutEdges,
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
+            komi: this.getKomi(),
             board: this.board,
             initialBoard,
             numberOfHands: 1 + this.historyBoards.length,
@@ -804,7 +808,7 @@ class DirectedWeiqiRoom extends QiTwoPlayerRoomBase
             boardSize: this.boardSize,
             directedEdges: this.topology.edges,
             ...(this.subGameId === FULLY_DIRECTED_ID ? { brokenEdges: this.topology.cutEdges } : {}),
-            komi: qiEffectiveKomi(this, this.boardSize <= 8 ? 4 : 3),
+            komi: this.getKomi(),
             players: { player1: null, player2: null },
             initialPosition: encodeOpeningPositionCompact(this),
             moves: this.moveCoords.map(m => {

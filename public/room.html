@@ -10,7 +10,7 @@
          400/500 权重分包；CDN 不可达时回退 --qi-room-font 字体栈（楷体/系统）。 -->
     <link rel="stylesheet" href="https://cdn.jsdmirror.com/npm/lxgw-wenkai-gb-web@1.522.0/lxgwwenkaigb-regular/result.css">
     <link rel="stylesheet" href="https://cdn.jsdmirror.com/npm/lxgw-wenkai-gb-web@1.522.0/lxgwwenkaigb-medium/result.css">
-    <link rel="stylesheet" href="/qi/room.css?v=7">
+    <link rel="stylesheet" href="/qi/room.css?v=8">
     <link rel="stylesheet" href="/qi/auth-client.css">
     <script>
     (function () {
@@ -132,11 +132,11 @@
         <p id="roomPreferencesStatus" class="room-preferences-status" role="status" hidden></p>
     </dialog>
 
-    <div id="rulesModal" class="rules-modal">
+    <div id="rulesModal" class="rules-modal" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
         <div class="rules-content">
-            <span class="close-rules" id="closeRulesBtn">&times;</span>
+            <button type="button" class="close-rules" id="closeRulesBtn" aria-label="关闭说明">&times;</button>
             <h3 id="rulesTitle">围棋</h3>
-            <p id="rulesBody"></p>
+            <div id="rulesBody" tabindex="0"></div>
         </div>
     </div>
 

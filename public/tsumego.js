@@ -34,6 +34,14 @@
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('题目必须是 JSON 对象');
         if (data.firstPlayer !== undefined && (typeof data.firstPlayer !== 'string' || !Object.hasOwn(colorNames, data.firstPlayer)))
             throw new Error('firstPlayer 须使用棋子颜色，例如 black、white、red、blue');
+        const variants = window.QiGameCatalog.attachmentGames;
+        const legacy = variants.find(v => v.id === (data.gameId || data.gameType) || (!data.gameId && v.name === data.gameType));
+        if (legacy) data = { ...data, gameId: 'attachment-weiqi', subGameId: data.subGameId || legacy.id };
+        if (data.gameId === 'attachment-weiqi') {
+            const subGameId = data.subGameId || route.subGameId || variants[0].id;
+            if (!variants.some(v => v.id === subGameId)) throw new Error('未知的附加物围棋规则');
+            data = { ...data, subGameId };
+        }
         const out = { ...clone(data), gameId: gameId(data), firstPlayer: data.firstPlayer, komi: data.komi ?? null };
         window.QiRecordTree.parse(out.moves || [], { terminals: true });
         return out;
@@ -44,6 +52,7 @@
     function recordUrl(data, authoring, local = true) {
         const url = new URL('/qi/tsumego', location.origin);
         url.searchParams.set('game', data.gameId);
+        if (data.gameId === 'attachment-weiqi' && data.subGameId) url.searchParams.set('subGameId', data.subGameId);
         if (authoring) url.searchParams.set('mode', 'author');
         else if (local) url.searchParams.set('mode', 'local');
         else url.searchParams.set('index', String(index));
@@ -142,7 +151,7 @@
             this.gameType = data.gameId; this.roomId = ''; this.players = new Map();
             this.slotOccupancy = new Map(); this.observers = new Set(); this.maxPlayers = 2;
             this.messages = []; this.silent = true;
-            Rules.game.initRoom(this, data.boardSize);
+            Rules.game.initRoom(this, data.gameId === 'attachment-weiqi' ? data.subGameId : data.boardSize);
             const game = this.gameLogic;
             if (typeof game.importRecord !== 'function' || typeof game.exportRecord !== 'function')
                 throw new Error('该棋类尚无棋谱导入规则');
@@ -820,7 +829,7 @@
         else if (files.length) {
             index = ((index % files.length) + files.length) % files.length;
             record = normalize(await readQuestion(index));
-        } else record = { format: 'muzei-tsumego', version: 2, gameId: route.gameType, gameType: route.gameType, komi: null, moves: [] };
+        } else record = { format: 'muzei-tsumego', version: 2, gameId: route.gameType, gameType: route.gameType, subGameId: route.subGameId, komi: null, moves: [] };
         if (record.gameId !== route.gameType) { navigate(record, api.authoring, params.has('mode')); return; }
         firstSelect.value = record.firstPlayer; titleInput.value = record.title || ''; refreshUI();
     }

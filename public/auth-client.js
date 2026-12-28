@@ -55,7 +55,10 @@
       const previousId = window.qiAccountUserId;
       user = nextUser;
       window.qiAccountUserId = user?.id ?? null;
-      if (previousId !== window.qiAccountUserId) window.dispatchEvent(new Event("qiAccountChanged"));
+      if (previousId !== window.qiAccountUserId) {
+        window.dispatchEvent(new Event("qiAccountChanged"));
+        document.getElementById('qiTcFriendlyMatch')?.dispatchEvent(new Event('qiSeatsChanged'));
+      }
       const chars = user ? [...user.username] : [];
       const label = login.querySelector(".room-mobile-label") || login;
       label.textContent = user ? chars.slice(0, 8).join("") + (chars.length > 8 ? "…" : "") : "登入";
@@ -300,8 +303,13 @@
           if (this._qiAuthRefreshPending) void refreshSocket(this);
         }
         const identities = msg.playerIdentities || state.playerIdentities;
-        if (identities) window.__qiPlayerIdentities = identities;
-        if (identities) queueMicrotask(updateTitles);
+        if (identities) {
+          const old = window.__qiPlayerIdentities;
+          window.__qiPlayerIdentities = identities;
+          if (!old || old.player1?.id !== identities.player1?.id || old.player2?.id !== identities.player2?.id)
+            document.getElementById('qiTcFriendlyMatch')?.dispatchEvent(new Event('qiSeatsChanged'));
+          queueMicrotask(updateTitles);
+        }
         if (msg.type === "accountAuthenticated" || msg.type === "playerIdentities") e.stopImmediatePropagation();
       });
     }

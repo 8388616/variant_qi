@@ -115,9 +115,7 @@ window.RoomPlugins['magnetism-weiqi'] = {
             userBoardMarks: Object.create(null),
             hoverRow: -1,
             hoverCol: -1,
-            isHoverValid: false,
-            moveCoordsFull: null,
-            replayMovesFull: null
+            isHoverValid: false
         };
         (function initSquareGeometry() {
             const g = QiSquareWeiqiCanvas.computePaddingAndCell(ps.BOARD_SIZE);
@@ -174,7 +172,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
         }
 
-        function magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize) {
+        function magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize, ids) {
             const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
             for (const [dr, dc] of dirs) {
                 let step = 1;
@@ -200,12 +198,13 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (newR >= 0 && newR < boardSize && newC >= 0 && newC < boardSize && board[newR][newC] === 0) {
                     board[newR][newC] = targetColor;
                     board[targetR][targetC] = 0;
+                    if (ids) { ids[newR][newC] = ids[targetR][targetC]; ids[targetR][targetC] = 0; }
                 }
             }
             return board;
         }
 
-        function magneticApplyOneRoundClient(board, row, col, playerVal, boardSize) {
+        function magneticApplyOneRoundClient(board, row, col, playerVal, boardSize, ids) {
             const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
             const ownList = [];
             const oppList = [];
@@ -224,6 +223,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             }
             ownList.sort((a, b) => b.step - a.step || a.dirIdx - b.dirIdx);
             oppList.sort((a, b) => a.step - b.step || a.dirIdx - b.dirIdx);
+            let moved = false;
             const tryShift = (r, c, dr, dc, color) => {
                 const moveDr = (color === playerVal) ? dr : -dr;
                 const moveDc = (color === playerVal) ? dc : -dc;
@@ -232,6 +232,8 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (newR >= 0 && newR < boardSize && newC >= 0 && newC < boardSize && board[newR][newC] === 0) {
                     board[newR][newC] = color;
                     board[r][c] = 0;
+                    moved = true;
+                    if (ids) { ids[newR][newC] = ids[r][c]; ids[r][c] = 0; }
                 }
             };
             for (const item of ownList) {
@@ -248,20 +250,20 @@ const scoreTitle = document.getElementById('scoreTitle');
                 if (color === playerVal) continue;
                 tryShift(r, c, dr, dc, color);
             }
-            return board;
+            return moved;
         }
 
-        function magneticApplyMoveClient(board, row, col, playerVal, boardSize) {
-            if (MAGNETISM === 'weak') return magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize);
+        function magneticApplyMoveClient(board, row, col, playerVal, boardSize, ids) {
+            if (MAGNETISM === 'weak') return magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize, ids);
             if (MAGNETISM === 'strong') {
                 let guard = 0;
                 const maxRounds = boardSize * boardSize * boardSize * 8 + 1000;
-                while (magneticApplyOneRoundClient(board, row, col, playerVal, boardSize)) {
+                while (magneticApplyOneRoundClient(board, row, col, playerVal, boardSize, ids)) {
                     if (++guard > maxRounds) break;
                 }
                 return board;
             }
-            magneticApplyOneRoundClient(board, row, col, playerVal, boardSize);
+            magneticApplyOneRoundClient(board, row, col, playerVal, boardSize, ids);
             return board;
         }
 
@@ -275,191 +277,22 @@ const scoreTitle = document.getElementById('scoreTitle');
             return newBoard;
         }
 
-        function magneticApplyMoveWeakClientWithNum(board, numGrid, row, col, playerVal, boardSize) {
-            const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-            for (const [dr, dc] of dirs) {
-                let step = 1;
-                let targetR = -1;
-                let targetC = -1;
-                while (true) {
-                    const nr = row + dr * step;
-                    const nc = col + dc * step;
-                    if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) break;
-                    if (board[nr][nc] !== 0) {
-                        targetR = nr;
-                        targetC = nc;
-                        break;
-                    }
-                    step++;
-                }
-                if (targetR === -1) continue;
-                const targetColor = board[targetR][targetC];
-                const moveDr = (targetColor === playerVal) ? dr : -dr;
-                const moveDc = (targetColor === playerVal) ? dc : -dc;
-                const newR = targetR + moveDr;
-                const newC = targetC + moveDc;
-                if (newR >= 0 && newR < boardSize && newC >= 0 && newC < boardSize && board[newR][newC] === 0) {
-                    board[newR][newC] = targetColor;
-                    board[targetR][targetC] = 0;
-                    const t = numGrid[targetR][targetC];
-                    numGrid[targetR][targetC] = 0;
-                    numGrid[newR][newC] = t;
-                }
-            }
-            return board;
-        }
-
-        function magneticApplyOneRoundClientWithNum(board, numGrid, row, col, playerVal, boardSize) {
-            const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-            const ownList = [];
-            const oppList = [];
-            for (let dirIdx = 0; dirIdx < dirs.length; dirIdx++) {
-                const [dr, dc] = dirs[dirIdx];
-                for (let step = 1; ; step++) {
-                    const nr = row + dr * step;
-                    const nc = col + dc * step;
-                    if (nr < 0 || nr >= boardSize || nc < 0 || nc >= boardSize) break;
-                    if (board[nr][nc] === 0) continue;
-                    const color = board[nr][nc];
-                    const entry = { r: nr, c: nc, step, dirIdx, dr, dc, color };
-                    if (color === playerVal) ownList.push(entry);
-                    else oppList.push(entry);
-                }
-            }
-            ownList.sort((a, b) => b.step - a.step || a.dirIdx - b.dirIdx);
-            oppList.sort((a, b) => a.step - b.step || a.dirIdx - b.dirIdx);
-            const tryShift = (r, c, dr, dc, color) => {
-                const moveDr = (color === playerVal) ? dr : -dr;
-                const moveDc = (color === playerVal) ? dc : -dc;
-                const newR = r + moveDr;
-                const newC = c + moveDc;
-                if (newR >= 0 && newR < boardSize && newC >= 0 && newC < boardSize && board[newR][newC] === 0) {
-                    board[newR][newC] = color;
-                    board[r][c] = 0;
-                    const t = numGrid[r][c];
-                    numGrid[r][c] = 0;
-                    numGrid[newR][newC] = t;
-                }
-            };
-            for (const item of ownList) {
-                const { r, c, dr, dc } = item;
-                if (board[r][c] === 0) continue;
-                const color = board[r][c];
-                if (color !== playerVal) continue;
-                tryShift(r, c, dr, dc, color);
-            }
-            for (const item of oppList) {
-                const { r, c, dr, dc } = item;
-                if (board[r][c] === 0) continue;
-                const color = board[r][c];
-                if (color === playerVal) continue;
-                tryShift(r, c, dr, dc, color);
-            }
-            return board;
-        }
-
-        function magneticApplyMoveClientWithNum(board, numGrid, row, col, playerVal, boardSize) {
-            if (MAGNETISM === 'weak') return magneticApplyMoveWeakClientWithNum(board, numGrid, row, col, playerVal, boardSize);
-            if (MAGNETISM === 'strong') {
-                let guard = 0;
-                const maxRounds = boardSize * boardSize * boardSize * 8 + 1000;
-                while (magneticApplyOneRoundClientWithNum(board, numGrid, row, col, playerVal, boardSize)) {
-                    if (++guard > maxRounds) break;
-                }
-                return board;
-            }
-            magneticApplyOneRoundClientWithNum(board, numGrid, row, col, playerVal, boardSize);
-            return board;
-        }
-
-        function magneticTryPlaceStoneWithNum(boardBefore, numGridBefore, row, col, playerVal, moveNum) {
-            const boardSize = ps.BOARD_SIZE;
-            if (boardBefore[row][col] !== 0) return null;
-            const newBoard = QiSquareWeiqiCanvas.deepCopyBoard(boardBefore);
-            const newNum = numGridBefore.map(r => r.slice());
-            newBoard[row][col] = playerVal;
-            newNum[row][col] = moveNum;
-            magneticApplyMoveClientWithNum(newBoard, newNum, row, col, playerVal, boardSize);
-            magneticRemoveDeadGroupsClient(newBoard, boardSize, playerVal);
-            // 被提的棋子不再携带序号或标记。
-            for (let r = 0; r < boardSize; r++) {
-                for (let c = 0; c < boardSize; c++) {
-                    if (newBoard[r][c] === 0) newNum[r][c] = 0;
-                }
-            }
-            return { board: newBoard, numGrid: newNum };
-        }
-
+        // 和落子复用同一套磁力计算。保留提子前的位置，让被提的棋子先移到位。
         window.QiBoardMarks._stoneMoves = (previous, move, size) => {
             if (move.type !== 'move' || !Number.isInteger(move.row) || !Number.isInteger(move.col)) return null;
-            // 用棋谱序号层追踪每一颗原有棋子经过磁力后的准确位置。
             const ids = previous.map((line, r) => line.map((value, c) => value > 0 ? r * size + c + 1 : 0));
             const color = move.color ?? (move.player === 'player1' ? 1 : 2);
-            const result = magneticTryPlaceStoneWithNum(previous, ids, move.row, move.col, color, 0);
-            if (!result) return null;
+            const placed = QiSquareWeiqiCanvas.deepCopyBoard(previous);
+            placed[move.row][move.col] = color;
+            magneticApplyMoveClient(placed, move.row, move.col, color, size, ids);
             const moves = [];
-            result.numGrid.forEach((line, row) => line.forEach((id, col) => {
+            ids.forEach((line, row) => line.forEach((id, col) => {
                 if (!id) return;
                 const fromRow = Math.floor((id - 1) / size), fromCol = (id - 1) % size;
                 if (fromRow !== row || fromCol !== col) moves.push({ fromRow, fromCol, row, col });
             }));
             return moves;
         };
-
-        function emptyNumGrid(n) {
-            return Array(n).fill().map(() => Array(n).fill(0));
-        }
-
-        function computeMagneticStoneNumbers() {
-            const n = ps.BOARD_SIZE;
-            const applySeq = (moves, upTo) => {
-                let numGrid = emptyNumGrid(n);
-                let board = QiSquareWeiqiCanvas.initBoardArray(n);
-                let mi = 0;
-                const lim = upTo == null ? moves.length : upTo;
-                for (let j = 0; j < lim; j++) {
-                    const mv = moves[j];
-                    if (!mv || mv.type === 'pass') continue;
-                    if (mv.type !== 'move') continue;
-                    mi++;
-                    const pv = mv.player === 'player1' ? 1 : 2;
-                    const r = magneticTryPlaceStoneWithNum(board, numGrid, mv.row, mv.col, pv, mi);
-                    if (r) {
-                        board = r.board;
-                        numGrid = r.numGrid;
-                    }
-                }
-                return numGrid;
-            };
-
-            if (ps.replayMode && ps.tryPlayMode) {
-                let numGrid = emptyNumGrid(n);
-                let board = QiSquareWeiqiCanvas.initBoardArray(n);
-                for (let i = 1; i <= ps.tryPlayStep; i++) {
-                    const markers = ps.tryPlayMarkers[i];
-                    if (markers && markers.length > 0) {
-                        const m = markers[0];
-                        const r = magneticTryPlaceStoneWithNum(board, numGrid, m.row, m.col, m.color, i);
-                        if (r) {
-                            board = r.board;
-                            numGrid = r.numGrid;
-                        }
-                    }
-                }
-                return numGrid;
-            }
-            if (ps.replayMode) {
-                const moves = ps.replayMovesFull || [];
-                return applySeq(moves, ps.replayStep);
-            }
-            if (ps.liveReplayBoards.length && ps.liveViewStep < ps.liveReplayBoards.length - 1) {
-                const moves = ps.moveCoordsFull || [];
-                return applySeq(moves, ps.liveViewStep);
-            }
-            return applySeq(ps.moveCoordsFull || [], null);
-        }
-
-        const pageHolder = {};
 
         const domPage = {
             turnDisplay,
@@ -474,63 +307,6 @@ const scoreTitle = document.getElementById('scoreTitle');
             boardMarkSelect,
             colorStatus
         };
-        function magneticDrawBoard() {
-            const d = QiSquareWeiqiCanvas.draw;
-            const cs = QiSquareWeiqiCanvas.DEFAULT_CANVAS_SIZE;
-            const cellSize = ps.CELL_SIZE;
-            const dom = domPage;
-            d.clear(dom.ctx, cs);
-            d.grid(dom.ctx, ps.BOARD_SIZE, ps.PADDING, cellSize, cs);
-            d.starPoints(dom.ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            d.coordLabels(dom.ctx, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            const stoneRadius = cellSize * 0.44;
-            const markLenDefault = cellSize * 0.352;
-            const lowerLastMoveMarker = ps.showMoveNumbers || ps.showEstimateActive;
-            if (lowerLastMoveMarker) {
-                d.lastMoveMarkersLower(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, stoneRadius, ps.BOARD_SIZE);
-            }
-            d.stonesBlackWhite(dom.ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, stoneRadius, ps.showMoveNumbers);
-            if (!lowerLastMoveMarker) {
-                d.lastMoveMarkersUpper(dom.ctx, ps.lastMoveMarkers, ps.PADDING, cellSize, markLenDefault, ps.BOARD_SIZE);
-            }
-            function isUserBoardMarkVisibleAt(r, c) {
-                if (ps.showEstimateActive) return false;
-                if (r < 0 || r >= ps.BOARD_SIZE || c < 0 || c >= ps.BOARD_SIZE) return false;
-                if (ps.board[r][c] !== 0) return false;
-                return true;
-            }
-            d.userBoardMarks(dom.ctx, ps.userBoardMarks, ps.BOARD_SIZE, ps.PADDING, cellSize, isUserBoardMarkVisibleAt,
-                { board: ps.board, stoneMarks: QiSquareWeiqiCanvas.stoneMarksForView(ps), live: true });
-            if (ps.showMoveNumbers) {
-                const nums = computeMagneticStoneNumbers();
-                d.moveNumbersOnStones(dom.ctx, nums, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize);
-            }
-            d.hoverPreviewStone(dom.ctx, ps.hoverRow, ps.hoverCol, ps.board, ps.PADDING, cellSize, {
-                tryPlayMode: ps.tryPlayMode,
-                tryPlayCurrentPlayer: ps.tryPlayCurrentPlayer,
-                gameOver: ps.gameOver,
-                isMyTurn: ps.isMyTurn,
-                mySlot: ps.mySlot,
-                isHoverValid: ps.isHoverValid,
-                hoverCapture: !!ps.hoverCapture,
-                pageState: ps,
-                editModeEnabled: !!ps.editModeEnabled,
-                editTool: ps.editTool
-            });
-            if (ps.hoverCapture) {
-                d.hoverCaptureRing(dom.ctx, ps.hoverRow, ps.hoverCol, ps.PADDING, cellSize, stoneRadius, {
-                    tryPlayMode: ps.tryPlayMode,
-                    gameOver: ps.gameOver,
-                    isMyTurn: ps.isMyTurn,
-                    isHoverValid: ps.isHoverValid,
-                    hoverCapture: !!ps.hoverCapture,
-                    boardSize: ps.BOARD_SIZE
-                });
-            }
-            if (ps.showEstimateActive && ps.cachedLiveBoard && ps.cachedTerritory) {
-                d.estimateOverlay(dom.ctx, ps.board, ps.BOARD_SIZE, ps.PADDING, cellSize, ps.cachedLiveBoard, ps.cachedTerritory);
-            }
-        }
 
         // 标准围棋：形势判断/数点用 Benson 档（公共钩子；档位见 shell.useBenson）
         const scoringHooks = QiWeiqiSquarePageRuntime.weiqiScoringHooks(config.useBenson !== false, {
@@ -538,7 +314,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             maxWeakLiberties: 2
         });
 
-const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
+        const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
             recordDownloadPrefix,
             minLib,
@@ -549,14 +325,13 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             roomPassword,
             isMouseDevice,
             tryPlaceStone: magneticTryPlaceStone,
-            drawBoard: magneticDrawBoard,
+            stoneMotion: 'magnetism',
             enterReplayMode(data) {
-                ps.replayMovesFull = data.moves || [];
                 const built = QiWeiqiSquarePageRuntime.buildReplayFromImportData(
                     data,
                     magneticTryPlaceStone,
                     QiSquareWeiqiCanvas.deepCopyBoard,
-                    () => pageHolder.page.initBoardArray(ps.BOARD_SIZE)
+                    () => page.initBoardArray(ps.BOARD_SIZE)
                 );
                 ps.replayBoards = built.replayBoards;
                 ps.replayMarkers = built.replayMarkers;
@@ -565,11 +340,10 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
                 ps.replayMode = true;
                 const slider = document.getElementById('replaySlider');
                 slider.max = ps.replayTotalSteps;
-                pageHolder.page.setReplayStep(ps.replayTotalSteps);
-                pageHolder.page.updateReplayUI();
+                page.setReplayStep(ps.replayTotalSteps);
+                page.updateReplayUI();
             }
         });
-        pageHolder.page = page;
         const {
             mobileTwoStepPlacing,
             clearMobileMovePreview,
@@ -581,7 +355,7 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             showScoreConfirm,
             hideScoreConfirm,
             enterReplayMode,
-            exitReplayMode: exitReplayModeBase,
+            exitReplayMode,
             setReplayStep,
             updateReplayUI,
             enterTryPlay,
@@ -604,7 +378,6 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
         } = page;
 
         function syncState(state) {
-            if (state.moveCoords) ps.moveCoordsFull = state.moveCoords;
             if (state.magnetism && state.magnetism !== MAGNETISM) {
                 MAGNETISM = state.magnetism;
                 const sel = document.getElementById('subGameSelect');
@@ -627,11 +400,6 @@ const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
         function refreshKomiInfo() {
             ps.KOMI = komiForMagnetism(MAGNETISM, ps.BOARD_SIZE);
             QiWeiqiSquarePageRuntime.writeKomiInfoText(document.getElementById('komiInfo'), ps.KOMI, ps.BOARD_SIZE * ps.BOARD_SIZE);
-        }
-
-        function exitReplayMode() {
-            ps.replayMovesFull = null;
-            exitReplayModeBase();
         }
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({

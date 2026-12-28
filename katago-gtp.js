@@ -8,7 +8,7 @@ const KATAGOS_ROOT = path.join(__dirname, 'katagos');
 const SITUATIONAL_SUPERKO_GAMES = new Set([
     'weiqi', 'biliberty-weiqi', 'bridge-weiqi', 'broken-line-weiqi',
     'cairo-pentagon-weiqi', 'directed-weiqi', 'fotte-weiqi', 'greedy-weiqi',
-    'hexagon-weiqi', 'hole-weiqi', 'rus-weiqi', 'snub-quadrangle-weiqi', 'sonar-weiqi',
+    'hexagon-weiqi', 'hole-weiqi', 'radar-weiqi', 'rus-weiqi', 'snub-quadrangle-weiqi', 'sonar-weiqi',
     'symmetry-weiqi', 'torus-weiqi', 'translocation-weiqi', 'triliberty-weiqi',
     'twisted-space-weiqi', 'weak-magnetism-weiqi', 'weight-weiqi'
 ]);
@@ -328,12 +328,56 @@ function normalizeEdgeTopology(edges, height, width, kind) {
     return [...unique.values()].sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2] || a[3]-b[3]);
 }
 
+// 只用一次引擎应答。单次访问没有已展开的子节点，直接读一次策略与价值头。
+function endField(text, field) {
+    const value = Number(text?.match(new RegExp('(?:^|\\s)' + field + '\\s+(\\S+)'))?.[1]);
+    return Number.isFinite(value) ? value : NaN;
+}
+
+function endByEvaluation(raw, late) {
+    const policy = raw.match(/(?:^|\n)policy\s+([\s\S]*?)\s+policyPass\s/);
+    if (!policy) return false;
+    const pass = endField(raw, 'policyPass');
+    const best = policy[1].trim().split(/\s+/).reduce((max, p) => Math.max(max, Number(p) || 0), 0);
+    if (!(pass > 0 && pass <= 1)) return false;
+    if (pass >= best) return true;
+    // 单次评估没有各分支的分差，只有胜负明确、价值波动小且虚着也有足够权重时才放宽。
+    const certainty = Math.max(endField(raw, 'whiteWin'), endField(raw, 'whiteLoss'));
+    const variance = endField(raw, 'varTimeLeft');
+    return late && certainty >= 0.99 && variance >= 0 && variance <= 1 && pass >= best * 0.25;
+}
+
+function endByAnalysis(raw, late, rus) {
+    const play = raw.trim().match(/(?:^|\n)play\s+([^\n]+)$/i)?.[1]?.trim();
+    if (play?.toLowerCase() === 'pass') return true;
+    const last = raw.trim().split('\n').reverse().find(line => line.includes('info move '));
+    if (!last) return false;
+    const [list, root] = last.split('rootInfo');
+    const moves = list.split(/\binfo move /).slice(1);
+    const chosen = rus ? moves[0] : moves.find(m => m.startsWith(play + ' visits '));
+    if (!chosen) return false;
+    if (/^pass\s/i.test(chosen)) return true;
+    if (!late) return false;
+    const pass = moves.find(m => /^pass\s/i.test(m));
+    const rate = endField(root, 'winrate');
+    if (!pass || !(rate >= 0.99 || rate <= 0.01)) return false;
+    if (endField(pass, 'visits') > 0 && endField(chosen, 'visits') > 0)
+        return Math.abs(endField(pass, 'scoreLead') - endField(chosen, 'scoreLead')) <= 1
+            && Math.abs(endField(pass, 'winrate') - endField(chosen, 'winrate')) <= 0.01;
+    // 未访问的点可能只带有根节点的估值，不能当作两种下法真的等价。
+    const variance = endField(root, 'rawVarTimeLeft');
+    return variance >= 0 && variance <= 1 && endField(pass, 'prior') > 0
+        && endField(pass, 'prior') >= endField(chosen, 'prior') * 0.25;
+}
+
 class KatagoGtpSession {
     /**
      * @param {string} gameId
      */
     constructor(gameId) {
         this.gameId = gameId;
+        this.viewProtocol = gameId === 'radar-weiqi' ? { name: '雷达围棋', command: 'radar_observe' }
+            : gameId === 'sonar-weiqi' ? { name: '声呐围棋', command: 'sonar_observe' } : null;
         this.proc = null;
         this.buf = '';
         this.queue = [];
@@ -406,6 +450,10 @@ class KatagoGtpSession {
                     overrides.push(`defaultBoardXSize=${boardWidth}`, `defaultBoardYSize=${boardHeight}`);
                     // 空覆盖删除通用配置的固定 19×19 缓冲，让 GTP 在预热和换路数时按实际网格分配。
                     overrides.push('maxBoardXSizeForNNBuffer=', 'maxBoardYSizeForNNBuffer=');
+                }
+                if (opts.gomoku) {
+                    // 新版五子棋按实际尺寸分配输入。配置样例中的固定 19 路缓冲会限制大棋盘。
+                    overrides.push('maxBoardXSizeForNNBuffer=', 'maxBoardYSizeForNNBuffer=', 'maxBoardSizeForNNBuffer=');
                 }
                 if (overrides.length) args.push('-override-config', overrides.join(','));
                 this.proc = spawn(exe, args, {
@@ -569,7 +617,9 @@ class KatagoGtpSession {
             const extra = lines.slice(1).join('\n').trim();
             p.resolve(extra ? (rest ? rest + '\n' + extra : extra) : rest);
         } else {
-            p.reject(new Error(first.slice(1).trim() || 'GTP error'));
+            // 只记录指令名和参数名，避免在日志里展开完整局面或观察历史。
+            const command = p.cmd.split(/\s+/).slice(0, /^kata-(get|set)-param /.test(p.cmd) ? 2 : 1).join(' ');
+            p.reject(new Error((first.slice(1).trim() || 'GTP error') + ' [GTP: ' + command + ']'));
         }
         this._pump();
     }
@@ -884,14 +934,14 @@ class KatagoGtpSession {
             ? normalizeEdgeTopology(edgeKind === 'broken' ? opts.brokenEdges : opts.directedEdges,
                 boardHeight, boardWidth, edgeKind)
             : null;
-        const komi = Number(opts.komi);
+        const komi = opts.gomoku ? NaN : Number(opts.komi);
         // 同步期间先作废「引擎着法史手数」基准：中途抛错时基于陈旧基准的判断会误报（见 verifyEngineState）
         this.lastSyncMoveNum = null;
         this.lastSyncSiteMoveCount = null;
         this.lastSyncReplayed = false;
         // 轮到白时（opts.lastMove）：最后一手不 set_position（set_position 后引擎行棋方恒为黑，
         // 重放最后一手才能翻转为白），先把这一手从盘面上撤掉，重放时才合法
-        const lastMove = opts.lastMove || null;
+        const lastMove = opts.gomoku ? null : opts.lastMove || null;
         let board = opts.board;
         if (lastMove && Array.isArray(board)) {
             board = board.map((r) => r.slice());
@@ -941,6 +991,10 @@ class KatagoGtpSession {
             if (got.length !== cellNumbers.length || got.some((value, i) => value !== cellNumbers[i]))
                 throw new Error('Twist-space cell-number synchronization failed: engine topology differs from room');
         }
+        if (opts.gomoku) {
+            const rules = JSON.parse(await this.command('kata-get-rules'));
+            if (rules.rules !== 'freestyle') throw new Error('五子棋引擎未启用无禁手规则');
+        }
         if (Number.isFinite(komi)) await this.command(`komi ${komi}`);
         if (integration) {
             const rules = JSON.parse(await this.command('kata-get-rules'));
@@ -950,10 +1004,18 @@ class KatagoGtpSession {
                 throw new Error('点数积分围棋每手贴点与网站不一致，请检查 ignoreGTPAndForceKomi');
         }
         await this.disableResignation();
-        if (this.gameId === 'sonar-weiqi') {
-            // 绝不能继续执行下面的 set_position 或重放完整着法。
-            if ((await this.command('known_command sonar_observe')).trim() !== 'true')
-                throw new Error('声呐围棋需要支持 sonar_observe 的引擎');
+        if (this.viewProtocol) {
+            // 视野局只接受座位观察，禁止退回完整盘面或真实着法重放。
+            const { name, command } = this.viewProtocol;
+            for (const cmd of [command, 'kata-search']) {
+                if ((await this.command('known_command ' + cmd)).trim() !== 'true')
+                    throw new Error(name + '需要支持 ' + cmd + ' 的引擎');
+            }
+            const rules = JSON.parse(await this.command('kata-get-rules'));
+            if (rules.ko !== 'SITUATIONAL')
+                throw new Error(name + '引擎未启用情境禁全同规则');
+            if (Number.isFinite(komi) && Number(await this.command('get_komi')) !== komi)
+                throw new Error(name + '引擎贴点与房间不一致');
             return;
         }
 
@@ -992,7 +1054,8 @@ class KatagoGtpSession {
         // （禁全同知识、重复局面罚分、虚着计数全丢），把整段着法一手手重放回去能一并还原。
         // 此时基准盘面是**开局盘面**（棋子由重放摆回来），行棋方也由重放自然得出，不需要 lastMove 那套翻转技巧。
         const replayHistory = Array.isArray(opts.replayHistory) ? opts.replayHistory : null;
-        const historyGame = integration ? '点数积分围棋' : symmetry ? '对称围棋' : this.gameId === 'rus-weiqi' ? '罗斯围棋' : null;
+        const historyGame = opts.gomoku ? '五子棋' : integration ? '点数积分围棋'
+            : symmetry ? '对称围棋' : this.gameId === 'rus-weiqi' ? '罗斯围棋' : null;
         if (historyGame && opts.moveCount > 0
             && (!replayHistory || replayHistory.length !== opts.moveCount || !Array.isArray(opts.initialBoard))) {
             throw new Error(`${historyGame}需要完整着法历史来同步引擎`);
@@ -1024,7 +1087,7 @@ class KatagoGtpSession {
                 // 先一各二围棋：重放后引擎自己数得对（这条等于空跑），但轮到「同一个人连走两手」的
                 // 中间那一手时，重放推不出站点的手数基准，还是显式对齐一次最稳。
                 if (integration) await this.verifyPointDiff(opts.expectedPointDiff);
-                else if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
+                else if (!opts.gomoku && siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
                 if (symmetry) await this.setSymmetryAxis(opts.symmetryAxis, true);
                 return;
             }
@@ -1060,7 +1123,7 @@ class KatagoGtpSession {
         } else {
             this.lastSyncMoveNum = 0;                       // 只发了 set_position，引擎着法史为空
             this.lastSyncSiteMoveCount = siteCount;
-            if (symmetry || integration) this.lastSyncReplayed = true;
+            if (symmetry || integration || opts.gomoku) this.lastSyncReplayed = true;
         }
 
         // 先一各二围棋（fotte-weiqi）：这一盘到目前已经下过几手要告诉引擎，它的「第一位连走两手」
@@ -1068,7 +1131,7 @@ class KatagoGtpSession {
         // 整段重放时引擎自己数得对（这条等于空跑），快照同步/中途导入时才是必需的。
         // 老引擎没有这条命令 → 探测一次就记下，之后不再发（其他棋种完全不受影响）。
         if (integration) await this.verifyPointDiff(opts.expectedPointDiff);
-        else if (siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
+        else if (!opts.gomoku && siteCount != null) await this.setMoveNumberAlreadyPlayed(siteCount);
         if (symmetry) await this.setSymmetryAxis(opts.symmetryAxis, true);
     }
 
@@ -1133,7 +1196,7 @@ class KatagoGtpSession {
         try {
             await this.command(pairs.length ? `set_position ${pairs.join(' ')}` : 'set_position');
         } catch (err) {
-            if (this.gameId === 'symmetry-weiqi' || this.gameId === 'directed-weiqi' || this.gameId === 'point-integration-weiqi') throw err;
+            if (opts?.gomoku || this.gameId === 'symmetry-weiqi' || this.gameId === 'directed-weiqi' || this.gameId === 'point-integration-weiqi') throw err;
             // 仅黑白时回退 play（无特殊格的旧引擎）
             const onlyBW = pairs.every((p, i) => i % 2 === 1 || p === 'B' || p === 'W');
             if (!onlyBW || !pairs.length) throw err;
@@ -1257,30 +1320,6 @@ class KatagoGtpSession {
         return this.parseSyncMove(raw);
     }
 
-    async querySyncMoveAtZeroTemperature(slot, isCurrent) {
-        await this.restorePendingTemperatures(isCurrent);
-        if (!isCurrent()) return null;
-        const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
-        const saved = [];
-        for (const name of names) {
-            const value = Number(await this.command('kata-get-param ' + name));
-            if (!isCurrent()) return null;
-            if (!Number.isFinite(value) || value < 0 || value > 10) throw new Error('KataGo 温度参数无效');
-            saved.push(value);
-        }
-        this._pendingTemperatureRestore = saved;
-        try {
-            for (const name of names) {
-                await this.command('kata-set-param ' + name + ' 0');
-                if (!isCurrent()) return null;
-            }
-            const raw = await this.command('sync_choose ' + slotToGtpColor(slot), { timeoutMs: GENMOVE_TIMEOUT_MS });
-            return isCurrent() ? this.parseSyncMove(raw) : null;
-        } finally {
-            if (isCurrent()) await this.restorePendingTemperatures(isCurrent);
-        }
-    }
-
     parseSyncMove(raw) {
         const move = fromGtpVertex(raw, this.boardWidth, this.boardHeight);
         if (!raw.trim() || !move || move.resign) throw new Error('同步围棋引擎返回了无效着法：' + raw);
@@ -1344,48 +1383,73 @@ class KatagoGtpSession {
     }
 
     // 每次搜索前原子替换一方的完整观察历史，不复用上局、上一手或悔棋前的视野。
-    async observeSonar(slot, frames) {
+    async observeSeat(slot, frames) {
         if (!['black', 'white'].includes(slot) || !frames?.startsWith('s:-1:'))
-            throw new Error('声呐围棋缺少有效的座位视野');
-        await this.command('sonar_observe ' + slotToGtpColor(slot) + ' ' + frames);
+            throw new Error(this.viewProtocol.name + '缺少有效的座位视野');
+        await this.command(this.viewProtocol.command + ' ' + slotToGtpColor(slot) + ' ' + frames);
     }
 
-    /** 以零温度查询当前行棋方是否推荐虚着；kata-search 不写入着法。 */
+    /** 沿用本局搜索预算。普通引擎在玩家回合临时虚着，查询结束后恢复原局面。 */
     async canEndGame(slot, opts = {}) {
         const isCurrent = () => !this.dead && (!opts.isCurrent || opts.isCurrent());
         const canSearch = () => isCurrent() && (!opts.canSearch || opts.canSearch());
-        if (this.gameId === 'sync-weiqi') {
-            if (!canSearch()) return false;
-            const move = await this.querySyncMoveAtZeroTemperature(slot, isCurrent);
-            return canSearch() && move?.pass === true;
-        }
         if (!canSearch()) return false;
-        await this.restorePendingTemperatures(isCurrent);
-        const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
-        const saved = [];
-        for (const name of names) {
-            if (!canSearch()) return false;
-            const value = Number(JSON.parse(await this.command(`kata-get-param ${name}`)));
-            if (!Number.isFinite(value) || value < 0 || value > 5) throw new Error('KataGo 温度参数无效');
-            saved.push(value);
-        }
-        this._pendingTemperatureRestore = saved;
+        const sync = this.gameId === 'sync-weiqi';
+        const rus = this.gameId === 'rus-weiqi';
+        const color = slotToGtpColor(slot);
+        const late = opts.allowEndHeuristic === true;
+        let passed = 0;
         try {
-            for (const name of names) {
-                if (!canSearch()) return false;
-                await this.command(`kata-set-param ${name} 0`);
+            if (this.viewProtocol) await this.observeSeat(slot, opts.viewFrames);
+            else if (!sync) {
+                for (let i = 0; i < opts.virtualPasses; i++) {
+                    if (!canSearch()) return false;
+                    await this.play(slot === 'black' ? 'white' : 'black', null, null, opts);
+                    passed++;
+                }
+                if (this.gameId === 'symmetry-weiqi' && canSearch())
+                    await this.setSymmetryAxis(opts.symmetryAxis);
             }
             if (!canSearch()) return false;
-            if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts.symmetryAxis);
+            const timeout = { timeoutMs: GENMOVE_TIMEOUT_MS };
+            if (!sync && !rus && this.maxVisits === 1) {
+                const raw = await this.command('kata-raw-nn 0', timeout);
+                return canSearch() && endByEvaluation(raw, late);
+            }
+            // 同步和罗斯有独立 GTP 实现，分别直接选择零温度着法、按访问量排列复合着法。
+            if (sync || (rus && this.maxVisits > 1)) {
+                const raw = await this.command('kata-search_analyze ' + color + ' 10000 maxmoves 32', timeout);
+                return canSearch() && endByAnalysis(raw, late, rus);
+            }
+            await this.restorePendingTemperatures(isCurrent);
+            const names = ['chosenMoveTemperature', 'chosenMoveTemperatureEarly'];
+            const saved = [];
+            for (const name of names) {
+                if (!canSearch()) return false;
+                const value = Number(JSON.parse(await this.command('kata-get-param ' + name)));
+                if (!Number.isFinite(value) || value < 0 || value > 5) throw new Error('KataGo 温度参数无效');
+                saved.push(value);
+            }
+            this._pendingTemperatureRestore = saved;
+            for (const name of names) {
+                if (!canSearch()) return false;
+                await this.command('kata-set-param ' + name + ' 0');
+            }
             if (!canSearch()) return false;
-            if (this.gameId === 'sonar-weiqi') await this.observeSonar(slot, opts.sonarFrames);
-            if (!canSearch()) return false;
-            const raw = await this.command(`kata-search ${slotToGtpColor(slot)}`, { timeoutMs: GENMOVE_TIMEOUT_MS });
-            return canSearch() && /^pass$/i.test(String(raw).trim());
+            // 罗斯单次访问没有子节点，普通落点概率表又合并了不同形状，直接取最佳复合着法。
+            if (rus) {
+                const raw = await this.command('kata-search ' + color, timeout);
+                return canSearch() && /^pass$/i.test(raw.trim());
+            }
+            const raw = await this.command('kata-search_analyze ' + color + ' 10000 minmoves 32 maxmoves 32 rootInfo true', timeout);
+            return canSearch() && endByAnalysis(raw, late, false);
         } finally {
             if (isCurrent()) {
-                try { await this.restorePendingTemperatures(isCurrent); }
-                catch (err) { this.destroy(); throw err; }
+                try {
+                    if (passed) await this.undoMoves(passed);
+                    if (passed && this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts.symmetryAxis);
+                    await this.restorePendingTemperatures(isCurrent);
+                } catch (err) { this.destroy(); throw err; }
             }
         }
     }
@@ -1399,11 +1463,10 @@ class KatagoGtpSession {
         if (!isCurrent()) return null;
         if (this.gameId === 'symmetry-weiqi') await this.setSymmetryAxis(opts?.symmetryAxis);
         if (!isCurrent()) return null;
-        // 声呐引擎只负责选点，命中隐身子、提子和禁全同由服务器的真实局面裁定。
-        const sonar = this.gameId === 'sonar-weiqi';
-        if (sonar) await this.observeSonar(slot, opts?.sonarFrames);
+        // 视野引擎只负责选点，命中隐身子、提子和禁全同由服务器裁定。
+        if (this.viewProtocol) await this.observeSeat(slot, opts?.viewFrames);
         if (!isCurrent()) return null;
-        const raw = await this.command((sonar ? 'kata-search ' : 'genmove ') + color, { timeoutMs: GENMOVE_TIMEOUT_MS });
+        const raw = await this.command((this.viewProtocol ? 'kata-search ' : 'genmove ') + color, { timeoutMs: GENMOVE_TIMEOUT_MS });
         const bs = this.boardWidth || (this.boardSize | 0);
         const bh = this.boardHeight || bs;
         const mv = fromGtpMove(raw, bs, bh);

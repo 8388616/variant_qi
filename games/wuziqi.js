@@ -348,10 +348,10 @@ class WuziqiRoom extends QiTwoPlayerRoomBase {
                 return;
             }
             const playerVal = slot === 'player1' ? 1 : 2;
+            this.historyBoards.push(this.copyBoard(this.board));
             this.board[row][col] = playerVal;
             this.lastMoveMarkers = [{ row, col, color: playerVal }];
             this.moveHistory.push({ player: slot, row, col });
-            this.historyBoards.push(this.copyBoard(this.board));
 
             if (!this.importReplayNoJudge && this.checkWin(row, col, playerVal)) {
                 this.gameOver = true;
@@ -439,6 +439,7 @@ class WuziqiRoom extends QiTwoPlayerRoomBase {
                     return;
                 }
                 const playerVal = this.currentPlayer === 1 ? 1 : 2;
+                this.historyBoards.push(this.copyBoard(this.board));
                 this.board[row][col] = playerVal;
                 this.lastMoveMarkers = [{ row, col, color: playerVal }];
                 this.moveHistory.push({ player: slot, row, col });
@@ -452,7 +453,6 @@ class WuziqiRoom extends QiTwoPlayerRoomBase {
                     return;
                 }
 
-                this.historyBoards.push(this.copyBoard(this.board));
                 this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
                 this._syncClockAfterTurnChange();
 
