@@ -2,18 +2,12 @@
 
 const { WeiqiSuperkoHistory, qiApplyRecordKomi, qiEffectiveKomi, QiTwoPlayerRoomBase, qiProtocol, qiMatchTimeControl, squareWeiqiRules, applyInitialPositionCompact, encodeInitialPositionCompact, qiBoardSeatOverlay, encodeOpeningPositionCompact, computeBensonWeiqiLead, squareWeiqiScoringOps } = require('../common');
 
-/** 短气围棋（二气/三气/四气合并为一种棋类）：子棋类 id 沿用旧棋类 id */
-const SHORT_LIBERTY_SUB_GAME_ID = {
-    bi: 'biliberty-weiqi',
-    tri: 'triliberty-weiqi',
-    quad: 'quadriliberty-weiqi'
-};
-/** 各子棋类最少气数（落子后己方棋群不足此气判负；数点判死同口径） */
-const SHORT_LIBERTY_MIN_LIB = {
-    bi: 2,
-    tri: 3,
-    quad: 4
-};
+const DEFAULT_SUB_GAME = 'biliberty-weiqi';
+const SUB_GAMES = new Map([
+    ['biliberty-weiqi', { liberty: 'bi', minLib: 2 }],
+    ['triliberty-weiqi', { liberty: 'tri', minLib: 3 }],
+    ['quadriliberty-weiqi', { liberty: 'quad', minLib: 4 }]
+]);
 
 /** 二气围棋贴目（按路数） */
 function komiForSizeBi(boardSize) {
@@ -52,11 +46,9 @@ function komiForSizeTri(boardSize) {
 
 class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
 {
-    constructor(room, initialSize = 19, liberty = 'bi') {
+    constructor(room, initialSize = 19, subGameId = DEFAULT_SUB_GAME) {
         super(room);
-        this.liberty = liberty;          // 'bi' | 'tri' | 'quad'
-        this.subGameId = SHORT_LIBERTY_SUB_GAME_ID[liberty] || 'biliberty-weiqi';   // 子棋类 id（引擎检查用）
-        this.minLib = SHORT_LIBERTY_MIN_LIB[liberty] || 2;
+        this._applySubGame(subGameId);
         this.boardSize = initialSize;
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         this.openingBoard = this.copyBoard(this.board);
@@ -283,7 +275,7 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
             ? this.copyBoard(this.openingBoard)
             : this.copyBoard(this.board);
         return {
-            subGameId: SHORT_LIBERTY_SUB_GAME_ID[this.liberty] || 'biliberty-weiqi',
+            subGameId: this.subGameId,
             liberty: this.liberty,
             minLib: this.minLib,
             boardSize: this.boardSize,
@@ -319,7 +311,7 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
             ? this.copyBoard(this.openingBoard)
             : this.copyBoard(this.board);
         return {
-            subGameId: SHORT_LIBERTY_SUB_GAME_ID[this.liberty] || 'biliberty-weiqi',
+            subGameId: this.subGameId,
             liberty: this.liberty,
             minLib: this.minLib,
             board: this.board,
@@ -383,9 +375,8 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
                 qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
 
-            case 'setLiberty':
-                // 被拒绝（已开局/有人入座）时回推当前状态：客户端是「本地乐观切换」，不回推会与服务端脱钩
-                if (!this.setLiberty(msg.liberty, ws)) this.sendState(ws);
+            case 'setSubGame':
+                if (!this.setSubGame(msg.subGameId, ws)) this.sendState(ws);
                 break;
 
             case 'move': {
@@ -578,20 +569,23 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
         return true;
     }
 
-    /** 切换子棋类（二气/三气/四气）：少于两人落座时可改，切换后重新开局。 */
-    setLiberty(liberty, requesterWs) {
-        if (liberty !== 'bi' && liberty !== 'tri' && liberty !== 'quad') {
+    _applySubGame(subGameId) {
+        this.subGameId = SUB_GAMES.has(subGameId) ? subGameId : DEFAULT_SUB_GAME;
+        const { liberty, minLib } = SUB_GAMES.get(this.subGameId);
+        this.liberty = liberty;
+        this.minLib = minLib;
+    }
+
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAMES.has(subGameId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
             return false;
         }
-        if (!qiProtocol.canChangeRoomSettings(this)) {
-            return false;
-        }
+        if (subGameId === this.subGameId || !qiProtocol.canChangeRoomSettings(this)) return false;
         qiProtocol.prepareRoomSettingsChange(this);
-        this.liberty = liberty;
-        this.subGameId = SHORT_LIBERTY_SUB_GAME_ID[liberty] || 'biliberty-weiqi';
-        this.minLib = SHORT_LIBERTY_MIN_LIB[liberty] || 2;
-        this.broadcast({ type: 'libertyChanged', ...this.getState() });
+        this._applySubGame(subGameId);
+        this.openingBoard = this.copyBoard(this.board);
+        this.broadcast({ type: 'subGameChanged', ...this.getState() });
         return true;
     }
 
@@ -609,7 +603,7 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
             version: 2,
             gameType: '短气围棋',
             gameId: 'short-liberty-weiqi',
-            subGameId: SHORT_LIBERTY_SUB_GAME_ID[this.liberty] || 'biliberty-weiqi',
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: this._komi(),
             players: { player1: null, player2: null },
@@ -670,17 +664,13 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要短气围棋棋谱）。' }));
             return;
         }
-        const subGameId = data.subGameId;
-        const liberty = subGameId === 'triliberty-weiqi' ? 'tri' : subGameId === 'quadriliberty-weiqi' ? 'quad' : 'bi';
-        this.liberty = liberty;
-        this.subGameId = SHORT_LIBERTY_SUB_GAME_ID[liberty] || 'biliberty-weiqi';
-        this.minLib = SHORT_LIBERTY_MIN_LIB[liberty] || 2;
         const newSize = data.boardSize || 19;
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中棋盘大小无效' }));
             return;
         }
 
+        this._applySubGame(data.subGameId);
         this.boardSize = newSize;
         this.resetToEmpty();
 
@@ -790,8 +780,8 @@ class ShortLibertyWeiqiRoom extends QiTwoPlayerRoomBase
 }
 
 module.exports = {
-    initRoom(room) {
-        room.gameLogic = new ShortLibertyWeiqiRoom(room);
+    initRoom(room, subGameId) {
+        room.gameLogic = new ShortLibertyWeiqiRoom(room, undefined, subGameId);
         qiBoardSeatOverlay.install(room.gameLogic);
         if (typeof qiProtocol.installStandardEditBoard === 'function') qiProtocol.installStandardEditBoard(room.gameLogic);
         room.maxPlayers = 2;

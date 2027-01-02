@@ -838,6 +838,10 @@ return {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             ctx2d.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
             const angles = [0, 60, 120, 180, 240, 300].map(deg => deg * Math.PI / 180);
             const outerVerts = angles.map(angle => ({
@@ -896,55 +900,7 @@ return {
                 const piece = ps.board[v];
                 if (!piece) continue;
                 const { x, y } = displayPos(v);
-                const radius = cellSize * 0.42;
-                // 与普通象棋相同视觉比例：半径≈25 时约等于 offsetY=5、blur=10
-                                // 天天象棋式：单色圆片 + 环绕侧影（上缘宽度 0，向下平滑过渡到最宽）
-                ctx2d.shadowOffsetY = radius * 0.16;
-                ctx2d.shadowBlur = radius * 0.28;
-                ctx2d.shadowColor = 'rgba(0,0,0,0.35)';
-                ctx2d.beginPath();
-                ctx2d.fillStyle = '#fbdea5';
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                    ctx2d.fill();
-                ctx2d.shadowBlur = 0;
-                ctx2d.shadowOffsetY = 0;
-                ctx2d.save();
-                ctx2d.beginPath();
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                ctx2d.clip();
-                
-                // 侧影内边界随角度变化：上(3π/2)=0、下(π/2)最宽，72 段细分平滑
-                for (let si = 0; si < 72; si++) {
-                    const t1 = (si / 72) * Math.PI * 2;
-                    const t2 = ((si + 1) / 72) * Math.PI * 2;
-                    const tm = (t1 + t2) / 2;
-                    const wShade = radius * 0.30 * (1 + Math.sin(tm)) / 2;
-                    const innerR = radius - wShade;
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius, t1, t2);
-                    ctx2d.arc(x, y, innerR, t2, t1, true);
-                    ctx2d.closePath();
-                    ctx2d.fillStyle = 'rgba(200,160,104,0.8)';
-                    ctx2d.fill();
-                }
-                ctx2d.restore();
-
-                ctx2d.beginPath();
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                ctx2d.strokeStyle = 'rgba(200,160,104,0.8)';
-                ctx2d.lineWidth = 1.5;
-                ctx2d.stroke();
-                const color = piece[0] === 'r' ? '#932c13' : '#222';
-                ctx2d.fillStyle = color;
-                ctx2d.font = `${cellSize * 0.5}px XiangqiPiece, "Segoe UI", sans-serif`;
-                ctx2d.textAlign = 'center';
-                ctx2d.textBaseline = 'middle';
-                ctx2d.fillText(R.pieceLabel(piece), x, y - radius * 0.15 + cellSize * 0.02);
-                ctx2d.beginPath();
-                ctx2d.arc(x, y - radius * 0.15, radius * 0.72, 0, Math.PI * 2);
-                ctx2d.strokeStyle = color;
-                ctx2d.lineWidth = 1.2;
-                ctx2d.stroke();
+                QiSquareWeiqiCanvas.drawXiangqiPiece(ctx2d, x, y, cellSize, R.pieceLabel(piece), piece[0] === 'r' ? 'red' : 'black');
             }
 
             if (ps.selectedVertex >= 0) {
@@ -1249,7 +1205,9 @@ return {
             if (!ps.ws || ps.ws.readyState !== 1) return;
             const a = koordOf(from), b = koordOf(to);
             if (!a || !b) return;
-            ps.ws.send(JSON.stringify({ type: 'move', fromRow: a[0], fromCol: a[1], toRow: b[0], toCol: b[1] }));
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', fromRow: a[0], fromCol: a[1], toRow: b[0], toCol: b[1] }, {
+                board: R.applyMoveOnBoard(ps.board, from, to), lastFrom: from, lastTo: to, selectedVertex: -1
+            });
         }
 
         function getNearestVertex(canvasX, canvasY) {

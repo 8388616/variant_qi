@@ -501,6 +501,10 @@ return {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             calcGeometry();
             const n = boardSize();
             ctx2d.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
@@ -950,13 +954,20 @@ return {
             return true;
         }
 
-        function commitMove(fromRow, fromCol, toRow, toCol) {
-            const msg = JSON.stringify({ type: 'move', fromRow, fromCol, toRow, toCol });
+        function commitMove(fromRow, fromCol, toRow, toCol, candidate) {
+            const msg = { type: 'move', fromRow, fromCol, toRow, toCol };
             if (!ps.ws || ps.ws.readyState !== 1) {
-                ps.pendingMoveMsg = msg;
+                ps.pendingMoveMsg = JSON.stringify(msg);
                 return;
             }
-            ps.ws.send(msg);
+            if (fog?.active()) {
+                ps.ws.send(JSON.stringify(msg));
+                return;
+            }
+            const board = R.applyMoveOnBoard(ps.board, boardSize(), candidate);
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, msg, board && {
+                board, lastMove: { ...msg, path: candidate.path }, hopPath: [], candidateMoves: [], swapTargets: []
+            });
         }
 
         function getRowColFromClient(clientX, clientY) {
@@ -975,7 +986,7 @@ return {
 
         function playMove(mv) {
             if (ps.tryPlayMode) tryPlayMove(mv.from.row, mv.from.col, mv.to.row, mv.to.col);
-            else commitMove(mv.from.row, mv.from.col, mv.to.row, mv.to.col);
+            else commitMove(mv.from.row, mv.from.col, mv.to.row, mv.to.col, mv);
         }
 
         function handleBoardClick(clientX, clientY) {

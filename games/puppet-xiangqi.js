@@ -494,35 +494,9 @@ class PuppetXiangqiRoom extends QiTwoPlayerRoomBase {
                 this.broadcast({ type: 'broadcast', action: 'move', ...this.getState(), showCheck: !!r.gaveCheck && !this.gameOver });
                 break;
             }
-            case 'requestUndo': {
-                if (!slot || this.gameOver) return;
-                if (this.moveHistory.length === 0) return;
-                const opp = slot === 'player1' ? 'player2' : 'player1';
-                const oppWs = this.room.getPlayerBySlot(opp);
-                if (!oppWs) {
-                    // 无对手：直接退到请求方回合开始
-                    this._undoToTurnStart(slot);
-                    this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                    return;
-                }
-                this.pendingUndo = { requester: ws };
-                oppWs.send(JSON.stringify({ type: 'undoRequest' }));
-                break;
-            }
-            case 'undoResponse': {
-                if (!this.pendingUndo) return;
-                const requester = this.pendingUndo.requester;
-                this.pendingUndo = null;
-                if (!msg.accept) {
-                    if (requester && requester.readyState === 1) {
-                        requester.send(JSON.stringify({ type: 'undoRejected' }));
-                    }
-                    return;
-                }
-                this._undoToTurnStart(this.room.getSlotByWs(requester) || null);
-                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                break;
-            }
+            case 'requestUndo':
+            case 'undoResponse':
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot);
             case 'resign':
                 if (slot && !this.gameOver) {
                     this.recordResultText = slot === 'player1' ? '红方认输，黑胜' : '黑方认输，红胜';
@@ -574,26 +548,12 @@ class PuppetXiangqiRoom extends QiTwoPlayerRoomBase {
         this.importReplayNoJudge = false;
         this.winner = null;
         this.recordResultText = null;
-        if (this.tcClock && this.tcClock.timed) this._syncClockAfterTurnChange();
     }
 
-    /**
-     * 悔棋：一直退到「请求方的回合、第一阶段」之前 ——
-     * 也就是把自己回合的走子（己方那手 + 操控对方的那手）一起撤回；
-     * 若正处在对方回合中途，则连对方这一手也一起退掉（否则回不到自己的第一阶段）。
-     */
-    _undoToTurnStart(requesterSlot) {
-        if (!requesterSlot) {
-            this._undoOne();
-            return;
-        }
-        const mySide = R.sideFromSlot(requesterSlot);
-        let popped = 0;
-        while (this.moveHistory.length > 0 && popped < 3) {
-            this._undoOne();
-            popped++;
-            if (this.phase === 1 && this.sideToMove === mySide) break;
-        }
+    // 第二阶段记录的是被操控方的棋子，只按第一阶段定位实际操作者。
+    undoStepsFor(slot) {
+        const i = this.moveHistory.findLastIndex(m => m.phase === 1 && m.player === slot);
+        return i < 0 ? 0 : this.moveHistory.length - i;
     }
 
     resetGame() {

@@ -47,34 +47,16 @@ window.RoomPlugins['magnetism-weiqi'] = {
 
         (function () {
 // ======================== 配置 ========================
-        // 子棋类：weak 弱磁性 / medium 中磁性 / strong 强磁性
-        let MAGNETISM = 'weak';
-        function magnetismKomiForSize(boardSize) {
-            switch (boardSize) {
-                case 3: return 1.5;
-                case 4: return 3.5;
-                case 5: return 4.5;
-                case 6: return 2.0;
-                case 7: return 3.5;
-                case 8: return 2.0;
-                case 9: return 3.5;
-                case 10: return 2.25;
-                case 11: return 3.0;
-                case 12: return 2.25;
-                default:
-                    if (boardSize % 2 === 0) return 1.75;
-                    return 2.25;
-            }
-        }
-        /** 客户端显示贴目（沿用各子棋类原口径）：弱磁性按尺寸查表；中/强磁性固定 3.5 */
-        function komiForMagnetism(magnetism, boardSize) {
-            if (magnetism === 'weak') return magnetismKomiForSize(boardSize);
-            return 3.5;
-        }
+        const SUB_GAMES = new Map([
+            ['weak-magnetism-weiqi', { label: '弱磁性' }],
+            ['medium-magnetism-weiqi', { label: '中磁性' }],
+            ['strong-magnetism-weiqi', { label: '强磁性' }]
+        ]);
 
         const ps = {
+            subGameId: 'weak-magnetism-weiqi',
             BOARD_SIZE: 9,
-            KOMI: komiForMagnetism('weak', 9),
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,
@@ -158,7 +140,7 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function magneticRemoveDeadGroupsClient(board, boardSize, playerVal) {
             // 与服务端一致，弱磁性先提对方再提己方。
-            const order = MAGNETISM === 'weak' ? [3 - playerVal, playerVal] : [null];
+            const order = ps.subGameId === 'weak-magnetism-weiqi' ? [3 - playerVal, playerVal] : [null];
             for (const color of order) {
                 for (let i = 0; i < boardSize; i++) {
                     for (let j = 0; j < boardSize; j++) {
@@ -254,8 +236,8 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         function magneticApplyMoveClient(board, row, col, playerVal, boardSize, ids) {
-            if (MAGNETISM === 'weak') return magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize, ids);
-            if (MAGNETISM === 'strong') {
+            if (ps.subGameId === 'weak-magnetism-weiqi') return magneticApplyMoveWeakClient(board, row, col, playerVal, boardSize, ids);
+            if (ps.subGameId === 'strong-magnetism-weiqi') {
                 let guard = 0;
                 const maxRounds = boardSize * boardSize * boardSize * 8 + 1000;
                 while (magneticApplyOneRoundClient(board, row, col, playerVal, boardSize, ids)) {
@@ -378,28 +360,12 @@ const scoreTitle = document.getElementById('scoreTitle');
         } = page;
 
         function syncState(state) {
-            if (state.magnetism && state.magnetism !== MAGNETISM) {
-                MAGNETISM = state.magnetism;
-                const sel = document.getElementById('subGameSelect');
-                if (sel) sel.value = MAGNETISM;
-                refreshKomiInfo();
-            }
-            // 棋盘尺寸变化由 syncStateBase 统一处理（内部重建棋盘并更新几何/贴目显示），
-            // 切勿在此先改 ps.BOARD_SIZE——会跳过 syncStateBase 的几何更新导致换路数后棋格不变化
+            if (SUB_GAMES.has(state.subGameId)) ps.subGameId = state.subGameId;
             syncStateBase(state);
-            // 子棋类选择器显示时机与路数选择器一致（开局前可改）
-            updateSubGameSelectVisibility();
-        }
-
-        function updateSubGameSelectVisibility() {
-            const sel = document.getElementById('subGameSelect');
-            if (!sel) return;
-            window.QiRoomGameSwitcher.syncSettingsSelect(sel);
-        }
-
-        function refreshKomiInfo() {
-            ps.KOMI = komiForMagnetism(MAGNETISM, ps.BOARD_SIZE);
-            QiWeiqiSquarePageRuntime.writeKomiInfoText(document.getElementById('komiInfo'), ps.KOMI, ps.BOARD_SIZE * ps.BOARD_SIZE);
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher.syncSettingsSelect(subGameSelect);
+            }
         }
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
@@ -440,7 +406,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             colorStatus,
             scoreTitle,
             turnDisplay,
-syncState,
+            syncState,
             updateBoardGeometry,
             initBoardArray,
             exitReplayMode,
@@ -458,25 +424,6 @@ syncState,
             boardSeatOverlay: true,
             timeControlMainByoScale: 2
         });
-        const _baseHandleMessage = _weiqiBindings.handleMessage;
-        const updateVsComputerBtn = _weiqiBindings.updateVsComputerBtn;
-        const handleMessage = (msg) => {
-            if (msg && msg.type === 'magnetismChanged') {
-                // 子棋类变更广播（带完整 state）：全量同步
-                syncState(msg);
-                // 切换弱/中/强磁性后「对电脑对战」可用性立即更新（服务端已按新子棋类重查引擎）
-                if (Object.prototype.hasOwnProperty.call(msg, 'katagoAvailable'))
-                    ps.katagoAvailable = !!msg.katagoAvailable;
-                if (Object.prototype.hasOwnProperty.call(msg, 'computerSlot'))
-                    ps.computerSlot = msg.computerSlot || null;
-                if (typeof updateVsComputerBtn === 'function') updateVsComputerBtn();
-                return;
-            }
-            _baseHandleMessage(msg);
-        };
-        const updateRecordButtons = _weiqiBindings.updateRecordButtons;
-        const updateRadioStyles = _weiqiBindings.updateRadioStyles;
-
         let suppressCanvasClickAfterLongMark = false;
 
         canvas.addEventListener('contextmenu', (e) => {
@@ -634,33 +581,19 @@ syncState,
         // 子棋类选择器：弱磁性/中磁性/强磁性（开局前与路数选择器同显）
         const subGameSelect = document.getElementById('subGameSelect');
         if (subGameSelect) {
-            subGameSelect.innerHTML = '';
-            const opts = [
-                { value: 'weak', label: '弱磁性' },
-                { value: 'medium', label: '中磁性' },
-                { value: 'strong', label: '强磁性' }
-            ];
-            for (const o of opts) {
-                const opt = document.createElement('option');
-                opt.value = o.value;
-                opt.textContent = o.label;
-                if (o.value === MAGNETISM) opt.selected = true;
-                subGameSelect.appendChild(opt);
+            subGameSelect.replaceChildren();
+            for (const [id, { label }] of SUB_GAMES) {
+                subGameSelect.add(new Option(label, id));
             }
+            subGameSelect.value = ps.subGameId;
             subGameSelect.addEventListener('change', () => {
-                const v = subGameSelect.value;
-                if (!v || v === MAGNETISM) return;
-                // 本地立即切换（乐观更新）；服务器广播 magnetismChanged 回来时已相同
-                MAGNETISM = v;
-                refreshKomiInfo();
-                if (ps.ws && ps.ws.readyState === 1) {
-                    ps.ws.send(JSON.stringify({ type: 'setMagnetism', magnetism: v }));
-                }
-                drawBoard();
+                const subGameId = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (subGameId !== ps.subGameId && SUB_GAMES.has(subGameId) && ps.ws?.readyState === 1)
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId }));
             });
         }
-
-        connectWebSocket(handleMessage);
+        connectWebSocket(_weiqiBindings.handleMessage);
         })();
     }
 };

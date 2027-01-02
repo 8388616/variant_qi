@@ -638,20 +638,19 @@ class RandomInstabilityWuziqiRoom extends QiTwoPlayerRoomBase {
         });
     }
 
-    /** 随机失稳五子：悔棋固定悔 1 手 */
-    undoStepsFor(slot, isMyTurn) {
-        return 1;
-    }
-
-    /** 由公共悔棋协议调用：恢复 1 手（含寿命/预览）并广播 */
     performUndoSteps(steps) {
-        this.board = this.copyBoard(this.historyBoards.pop());
-        this.lifetimes = this.copyLifetimes(this.historyLifetimes.pop());
-        this.moveLog.pop();
-        this.lastMoveMarkers = [];
-        this.currentPlayer = (this.currentPlayer === 'player1') ? 'player2' : 'player1';
-        this.moveCount--;
-        this.generateNextPreview();
+        const target = this.moveLog.length - steps;
+        const previous = this.moveLog[target];
+        this.board = this.historyBoards[target];
+        this.historyBoards.length = this.moveLog.length = target;
+        this.currentPlayer = previous.player;
+        const last = this.moveLog.at(-1);
+        this.lastMoveMarkers = last && last.type !== 'pass'
+            ? [{ row: last.row, col: last.col, color: last.player === 'player1' ? 1 : 2 }] : [];
+        this.lifetimes = this.historyLifetimes[target];
+        this.historyLifetimes.length = this.moveCount = target;
+        this.nextLifetimePreview = previous.previewBefore;
+        this._syncClockAfterTurnChange();
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
     }
 

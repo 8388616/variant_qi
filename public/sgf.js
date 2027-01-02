@@ -33,7 +33,7 @@
         'noweiqi', 'reverse-noweiqi', 'nopincer', 'reversi-weiqi', 'wxd',
         // 五子棋族 + 放牛棋 + 黑白棋
         'wuziqi', 'choice-weiqi', 'choice-wuziqi', 'fotte-weiqi', 'nowuziqi', 'drift-wuziqi',
-        'rotation-wuziqi', 'magnetism-wuziqi', 'guess-wuziqi', 'match-wuziqi', 'random-instability-wuziqi',
+        'rotation-wuziqi', 'magnetism-wuziqi', 'guess-wuziqi', 'match-wuziqi', 'mutual-wuziqi', 'random-instability-wuziqi',
         'nort', 'reversi'
     ]);
 
@@ -51,7 +51,7 @@
     /** 五子棋族用 GM[4]（Gomoku/Renju），其余围棋类（含先一各二/放牛棋/黑白棋）用 GM[1] */
     const GM4 = new Set([
         'wuziqi', 'choice-wuziqi', 'nowuziqi', 'drift-wuziqi', 'rotation-wuziqi',
-        'magnetism-wuziqi', 'guess-wuziqi', 'match-wuziqi', 'random-instability-wuziqi'
+        'magnetism-wuziqi', 'guess-wuziqi', 'match-wuziqi', 'mutual-wuziqi', 'random-instability-wuziqi'
     ]);
 
     const ALLOWED_GM = new Set([1, 4]);
@@ -139,6 +139,16 @@
 
     const MOVE_RE = /^([BW])(?:(\d+),(\d+)(?:@[^@]*)?|(p))$/;
 
+    // 互助五子棋用两个普通落子节点表示一手，用标准 MN 属性为两枚棋子标上同一手数。
+    function sgfMove(entry, id) {
+        if (typeof entry !== 'string') return null;
+        const pair = id === 'mutual-wuziqi' && /^([BW])(\d+,\d+);(\d+),(\d+)$/.exec(entry);
+        if (!pair) return MOVE_RE.exec(entry);
+        const move = MOVE_RE.exec(pair[1] + pair[2]);
+        if (move) move.second = { row: Number(pair[3]), col: Number(pair[4]) };
+        return move;
+    }
+
     /**
      * 这一盘能不能表达成 SGF（棋种白名单 + 记录级闸门）。
      * 返回 { ok: true } 或 { ok: false, reason }
@@ -154,12 +164,14 @@
         if (!Number.isInteger(size) || size < 1 || size > 52) return { ok: false, reason: '路数超出 SGF 能表达的范围（1–52）' };
         const moves = Array.isArray(record.moves) ? record.moves : [];
         for (const entry of moves) {
-            const m = typeof entry === 'string' ? MOVE_RE.exec(entry) : null;
+            const m = sgfMove(entry, id);
             if (!m) return { ok: false, reason: '着法含本站特有信息（交换/踩雷/翻洞/复合子等），SGF 表达不了' };
             if (m[4] !== 'p') {
                 const row = Number(m[2]);
                 const col = Number(m[3]);
-                if (!(row >= 0 && row < size && col >= 0 && col < size)) return { ok: false, reason: '着法坐标越界' };
+                if (!(row >= 0 && row < size && col >= 0 && col < size)
+                    || (m.second && (m.second.row >= size || m.second.col >= size)))
+                    return { ok: false, reason: '着法坐标越界' };
             }
         }
         return { ok: true };
@@ -206,14 +218,19 @@
 
         const body = [];
         const moves = Array.isArray(record.moves) ? record.moves : [];
-        for (const entry of moves) {
-            const m = MOVE_RE.exec(String(entry));
+        for (const [index, entry] of moves.entries()) {
+            const m = sgfMove(entry, id);
             if (!m) continue;
             const color = m[1];
-            if (m[4] === 'p') body.push(';' + color + '[]');
+            const number = id === 'mutual-wuziqi' ? 'MN[' + (index + 1) + ']' : '';
+            if (m[4] === 'p') body.push(';' + color + '[]' + number);
             else {
                 const pt = encodePoint(Number(m[2]), Number(m[3]), size);
-                if (pt) body.push(';' + color + '[' + pt + ']');
+                if (pt) body.push(';' + color + '[' + pt + ']' + number);
+                if (m.second) {
+                    const other = encodePoint(m.second.row, m.second.col, size);
+                    body.push(';' + (color === 'B' ? 'W' : 'B') + '[' + other + ']' + number);
+                }
             }
         }
         return head.join('') + body.join('') + ')\n';
@@ -380,6 +397,16 @@
             }
         }
 
+        // 棋种：房间指定 > 标记（RU[muzei/<id>]）> 名字匹配 > GM 缺省
+        let gameId = opts.gameId ? String(opts.gameId) : null;
+        if (!gameId) {
+            const ru = first('RU') || '';
+            const marked = /muzei\/([A-Za-z0-9-]+)/.exec(ru);
+            if (marked) gameId = marked[1];
+            else if (typeof opts.resolveGameId === 'function')
+                gameId = opts.resolveGameId({ gm, ru, gn: first('GN') || '' }) || null;
+            if (!gameId) gameId = gm === 4 ? 'wuziqi' : 'weiqi';
+        }
         const moves = [];
         let passUsed = false;
         for (let n = 1; n < nodes.length; n++) {
@@ -394,20 +421,16 @@
                 }
                 const pt = decodePoint(raw, size);
                 if (!pt) return { ok: false, error: `第 ${moves.length + 1} 手坐标非法或越界（${raw}）` };
-                moves.push(`${color}${pt.row},${pt.col}`);
+                const coords = pt.row + ',' + pt.col;
+                if (gameId === 'mutual-wuziqi' && node.MN?.[0] === String(moves.length)) {
+                    const firstMove = moves.at(-1);
+                    if (!firstMove || firstMove[0] === color || !/^([BW])\d+,\d+$/.test(firstMove))
+                        return { ok: false, error: '互助五子棋的第二枚棋子缺少对应的第一枚。' };
+                    moves[moves.length - 1] += ';' + coords;
+                } else moves.push(color + coords);
             }
         }
 
-        // 棋种：房间指定 > 标记（RU[muzei/<id>]）> 名字匹配 > GM 缺省
-        let gameId = opts.gameId ? String(opts.gameId) : null;
-        if (!gameId) {
-            const ru = first('RU') || '';
-            const marked = /muzei\/([A-Za-z0-9-]+)/.exec(ru);
-            if (marked) gameId = marked[1];
-            else if (typeof opts.resolveGameId === 'function')
-                gameId = opts.resolveGameId({ gm, ru, gn: first('GN') || '' }) || null;
-            if (!gameId) gameId = gm === 4 ? 'wuziqi' : 'weiqi';
-        }
         if (SGF_IMPORT_REFUSE[gameId]) return { ok: false, error: SGF_IMPORT_REFUSE[gameId] };
         if (passUsed && SGF_NO_PASS.has(gameId))
             return { ok: false, error: '该棋谱含虚着，本棋种不支持虚着' };

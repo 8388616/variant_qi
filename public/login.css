@@ -1,8 +1,8 @@
 :root {
   color-scheme: light;
   font-family: "LXGW WenKai GB", "Kaiti SC", "STKaiti", "KaiTi", serif;
-  color: #4e3219;
-  background: #f6f0e3;
+  color: var(--ink);
+  background: var(--bg);
 }
 * {
   box-sizing: border-box;
@@ -12,7 +12,7 @@ body {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at top, #fffcf3, #eadcc2);
+  background: radial-gradient(ellipse at top, var(--bg), var(--soft));
   padding: 28px 16px;
 }
 button,
@@ -26,13 +26,13 @@ a {
 .account-card {
   width: min(100%, 430px);
   padding: 30px;
-  background: #fffaf0;
-  border: 1px solid #d5c4a7;
+  background: var(--paper);
+  border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: 0 12px 40px #5f3f1917;
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--ink) 10%, transparent);
 }
 .back {
-  color: #86694a;
+  color: var(--muted);
   text-decoration: none;
   font-size: 14px;
 }
@@ -54,7 +54,7 @@ a {
 }
 .tabs {
   display: flex;
-  border-bottom: 1px solid #dfd1bc;
+  border-bottom: 1px solid var(--line);
   margin-bottom: 24px;
   gap: 16px;
 }
@@ -63,13 +63,13 @@ a {
   padding: 12px;
   border: 0;
   background: transparent;
-  color: #967c60;
+  color: var(--muted);
   cursor: pointer;
   border-bottom: 3px solid transparent;
 }
 .tabs button[aria-selected="true"] {
-  color: #694626;
-  border-bottom-color: #9a6b3c;
+  color: var(--accent-strong);
+  border-bottom-color: var(--accent);
   font-weight: bold;
 }
 label {
@@ -81,16 +81,16 @@ input {
   display: block;
   width: 100%;
   margin-top: 8px;
-  border: 1px solid #d6c5ab;
+  border: 1px solid var(--line);
   border-radius: 7px;
   padding: 11px 12px;
-  background: #fffdf8;
-  color: #463224;
+  background: var(--bg);
+  color: var(--ink);
   outline: none;
 }
 input:focus {
-  border-color: #a77b4c;
-  box-shadow: 0 0 0 3px #a77b4c18;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .captcha-row {
   display: flex;
@@ -104,10 +104,10 @@ input:focus {
   flex: 1;
 }
 .captcha-row button {
-  border: 1px solid #d6c5ab;
+  border: 1px solid var(--line);
   padding: 0;
   border-radius: 6px;
-  background: #faf3e6;
+  background: var(--soft);
   cursor: pointer;
   width: 150px;
   overflow: hidden;
@@ -125,14 +125,14 @@ input:focus {
 .submit {
   width: 100%;
   padding: 12px;
-  border: 1px solid #8e633b;
+  border: 1px solid var(--accent);
   border-radius: 8px;
-  background: #997046;
-  color: #fff8ea;
+  background: var(--accent);
+  color: var(--on-accent);
   cursor: pointer;
 }
 .submit:hover {
-  background: #855c35;
+  background: var(--accent-strong);
 }
 .submit:disabled {
   opacity: 0.55;

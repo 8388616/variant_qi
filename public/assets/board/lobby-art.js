@@ -79,7 +79,7 @@
             g.shadowOffsetX = size * .009;
             g.shadowOffsetY = size * .041;
         }
-        if (symbol === 'p') g.filter = 'saturate(1.65)';
+        if (symbol === 'p' && g.filter === 'none') g.filter = 'saturate(1.65)';
         if (symbol === 'o') {
             g.filter = 'hue-rotate(27deg) saturate(1.25) brightness(1.52)';
         }
@@ -92,6 +92,55 @@
         g.restore();
         if (symbol === 'o') grooves(g,x,y,size*.44,'#883a04','#ffda86');
     }
+
+    // 仅在展开系列时绘制小图标，复用大厅图集，无需引入房间脚本。
+    const seriesTiles = {
+        'hole-weiqi': 'h', 'bridge-weiqi': 'p', 'neutral-stone-weiqi': 'n',
+        'shared-stone-weiqi': 'o', 'mirror-weiqi': 's'
+    };
+    let seal;
+    async function drawSeriesIcon(canvas, id, index) {
+        const g = canvas.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        if (id === 'seal-weiqi') {
+            const knot = await (seal ||= image('ruyi-seal.webp'));
+            if (knot) g.drawImage(knot, 0, 0, 64, 64);
+            return;
+        }
+        if (id === 'directed-weiqi' || id === 'fully-directed-weiqi') {
+            g.lineWidth = 5;
+            g.lineCap = g.lineJoin = 'round';
+            g.strokeStyle = '#765637';
+            g.stroke(new Path2D('M5 32H57M40 15L57 32 40 49'));
+            if (id === 'fully-directed-weiqi') g.stroke(new Path2D('M13 16V48'));
+            return;
+        }
+        const [atlas] = await materials();
+        if (!atlas) return;
+        if (seriesTiles[id]) {
+            stone(g, atlas, seriesTiles[id], 32, 32, 60);
+        } else if (id === 'flyover-weiqi') {
+            g.strokeStyle = '#9c74b4';
+            g.lineWidth = 12;
+            for (const p of [21, 43]) {
+                g.beginPath();
+                g.arc(p,p,12,0,tau);
+                g.stroke();
+            }
+            g.filter = 'hue-rotate(68deg) saturate(1.5)';
+            stone(g, atlas, 'p', 32, 32, 60);
+        } else if (id === 'family-weiqi') {
+            stone(g, atlas, 'h', 22, 22, 40);
+            stone(g, atlas, 'n', 42, 42, 40);
+        } else {
+            stone(g, atlas, 'b', 32, 32, 62);
+            g.fillStyle = '#fff';
+            g.textAlign = 'center';
+            g.font = 'bold 36px sans-serif';
+            g.fillText(String(index + 1), 32, 45);
+        }
+    }
+    window.QiLobbyArt = { drawSeriesIcon };
 
     // 纸笔围棋的禁入点，按需绘制一次，四个方向共用。
     let forbiddenStamp;
@@ -679,6 +728,7 @@
         'choice-wuziqi':      ['..b.w*.', '.*bwb..', '..w*...'],
         'guess-wuziqi':       ['..b.w..', '.wgbr..', '..b..w.'],
         'random-instability-wuziqi':['...wb..', '.bbbww.', '...wb..'],
+        'mutual-wuziqi':      ['..wb.w.', '.wbbw..', '..b.ww.'],
         'match-wuziqi':       ['..ww.b.', '.bbbbb.', '.w..ww.'],
         'square-diagonal-four':['..wbb..', '.w.ww..', '..bb...'],
         'random-colour-wuziqi':['..wbb..', '.bwbww.', '..wb.b.'],
@@ -721,6 +771,46 @@
         g.restore();
     }
 
+    function taikyokuPosition(g) {
+        // 大局将棋中央对阵的局部，沿用房间中的木质五边形驹。
+        const rows = [
+            '歩兵 飛将 竪豹 獅鷹 大将 狛犬 酔象 王将 太子 鉤行 歩兵',
+            '角行 歩兵 - 角鷹 - 猛龍 - 竪馬 獅子 - 歩兵',
+            '犬 - 犬 - 奔王 - 天狗 - 仲人 歩兵 -',
+            '歩兵 歩兵 - 獅子 - 龍王 - 奔鷲 - 猛虎 歩兵',
+            '竪豹 角行 盲虎 飛龍 太子 王将 香車 副将 歩兵 横行 鳳凰'
+        ];
+        g.strokeStyle = ink;
+        g.lineWidth = 1.6;
+        for (let i=-6; i<=6; i++) {
+            g.beginPath();
+            g.moveTo(i*55-27.5,-300); g.lineTo(i*55-27.5,300);
+            g.moveTo(-300,i*60-30); g.lineTo(300,i*60-30);
+            g.stroke();
+        }
+        rows.forEach((line,r) => line.split(' ').forEach((name,c) => {
+            if (name === '-') return;
+            g.save();
+            g.translate((c-5)*55,(r-2)*60);
+            const down = r < 2 || (r === 2 && c >= 6);
+            if (down) g.rotate(Math.PI);
+            const wood = g.createLinearGradient(0,-24,0,24);
+            wood.addColorStop(0,down ? '#e7b574' : '#fff0cc');
+            wood.addColorStop(1,down ? '#fff0cc' : '#e7b574');
+            g.beginPath();
+            g.moveTo(0,-25); g.lineTo(18,-14); g.lineTo(22,24); g.lineTo(-22,24); g.lineTo(-18,-14); g.closePath();
+            g.shadowColor = '#512b1477'; g.shadowOffsetY = down ? -4 : 4; g.shadowBlur = 4;
+            g.fillStyle = wood; g.fill();
+            g.shadowColor = 'transparent';
+            g.lineWidth = 1; g.strokeStyle = '#9c6535'; g.stroke();
+            g.fillStyle = '#2e2017'; g.textAlign = 'center'; g.textBaseline = 'middle';
+            g.font = 'bold 20px "Yu Mincho",serif';
+            [...name].forEach((ch,i) => g.fillText(ch,0,2 + (i-(name.length-1)/2)*20));
+            g.restore();
+        }));
+    }
+
+
     function drawPosition(g, atlas, id, seed) {
         const rand = randomSequence(seed);
         const compact = id==='skip-adjacency-weiqi' || id==='symmetry-weiqi';
@@ -747,6 +837,37 @@
         // 保证四个漂移方向和五连两端在横幅裁切后仍然可见。
         const angle = id.startsWith('drift-') ? tilt*.45 : id==='match-wuziqi' ? tilt*.60 : tilt;
         g.rotate(angle);
+        if (id==='random-xiangqi') {
+            g.beginPath();
+            for (let i=-4;i<=4;i++) {
+                line(i*step,-300,i*step,300);
+                line(-300,i*step,300,i*step);
+            }
+            g.stroke();
+            for (const [c,r,name,red,up] of [
+                [-3,0,'风',1],[-2,-1,'山',0],[-2,1,'月',1],[-1,0,'星',1,1],
+                [0,-1,'王',0],[0,1,'云',1],[1,0,'月',0],[2,-1,'星',0],[2,1,'王',1],[3,0,'山',1]
+            ]) {
+                const x=c*step, y=r*step, color=red?'#932c13':'#222';
+                g.save();
+                g.shadowColor='#381d0b66'; g.shadowBlur=8; g.shadowOffsetY=5;
+                disk(x,y,30,'#c29864');
+                g.shadowColor='transparent';
+                disk(x,y-4,27,'#fbdea5');
+                g.strokeStyle=color; g.lineWidth=1.7;
+                disk(x,y-4,22);
+                if (up) disk(x,y-4,25);
+                g.fillStyle=color;
+                g.font='500 31px "LXGW WenKai GB", KaiTi, serif';
+                g.textAlign='center'; g.textBaseline='alphabetic';
+                const m=g.measureText(name);
+                g.fillText(name, x+(m.actualBoundingBoxLeft-m.actualBoundingBoxRight)/2,
+                    y-4+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
+                g.restore();
+            }
+            return;
+        }
+        if (id==='taikyoku-shogi') return taikyokuPosition(g);
         if (compact) g.translate(0,-11);
         if (id.startsWith('magnetism-')) g.translate(tilt < 0 ? -22 : 14,12);
         if (id.startsWith('rotation-')) return rotation(g,atlas,id==='rotation-wuziqi',step);
@@ -916,6 +1037,7 @@
             stone(g,atlas,c,x,y,step,directed && (id !== 'ggzqq-weiqi' || c === 'w'));
             g.globalAlpha=1;
             if ((id==='fotte-weiqi' && !y && c==='b') ||
+                (id==='mutual-wuziqi' && y===0 && (x===0 || x===step)) ||
                 (id==='skip-adjacency-weiqi' && x===-step && y===0) ||
                 (id==='symmetry-weiqi' && ((x===0 && y===step) || (x===step && y===0)))) {
                 g.fillStyle=c==='w' ? '#222' : '#fff';

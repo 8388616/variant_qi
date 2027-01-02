@@ -270,11 +270,16 @@ class AtaxxRoom extends QiTwoPlayerRoomBase {
         return true;
     }
 
-    undoStepsFor() { return 1; }
+    undoStepsFor(slot) {
+        return qiProtocol.undoStepsToLastMove(this.moveHistory, slot);
+    }
 
-    performUndoSteps() {
-        const last = this.moveHistory.pop();
-        this.board = this.historyBoards.pop();
+    performUndoSteps(steps = 1) {
+        const target = this.moveHistory.length - steps;
+        if (target < 0) return;
+        const last = this.moveHistory[target];
+        this.board = this.historyBoards[target];
+        this.historyBoards.length = this.moveHistory.length = target;
         this.sideToMove = R.sideFromSlot(last.player);
         this.currentPlayer = last.player === 'player1' ? 1 : 2;
         this.lastMove = this.moveHistory.at(-1) || null;

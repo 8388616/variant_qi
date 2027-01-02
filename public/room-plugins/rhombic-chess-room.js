@@ -529,6 +529,10 @@ const R = (function () {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             ctx2d.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
             // 正六角形木质外框（与六角国际象棋同款）
             ctx2d.shadowBlur = 0;
@@ -770,7 +774,11 @@ const R = (function () {
         function commitMove(fromId, toId, promote) {
             if (!ps.ws || ps.ws.readyState !== 1) return;
             const fc = R.CELLS[fromId], tc = R.CELLS[toId];
-            ps.ws.send(JSON.stringify({ type: 'move', fromRow: fc.row, fromCol: fc.col, toRow: tc.row, toCol: tc.col, promote: promote || null }));
+            const board = { ...ps.board };
+            R.applyMove(board, { from: fromId, to: toId, promote }, ps.lastEnPassant);
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', fromRow: fc.row, fromCol: fc.col, toRow: tc.row, toCol: tc.col, promote: promote || null }, {
+                board, lastFrom: { row: fromId }, lastTo: { row: toId }, selectedId: -1
+            });
         }
 
         let promoBar = document.getElementById('scPromoteBar');

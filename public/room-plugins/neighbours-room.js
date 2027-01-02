@@ -314,6 +314,10 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
             }
 
             function drawBoard() {
+                paintBoard(QiBoardRoomClient.moveView(ps));
+            }
+
+            function paintBoard(ps) {
                 // 底色由 canvas 的 CSS 背景提供（公共木纹），此处只画格线与棋子
                 ctx.clearRect(0, 0, 600, 600);
 
@@ -943,7 +947,13 @@ const boardSizeSelect = document.getElementById('boardSizeSelect');
 
             function tryCommitMove(fromRow, fromCol, toRow, toCol) {
                 if (ps.ws && ps.ws.readyState === 1) {
-                    ps.ws.send(JSON.stringify({ type: 'move', fromRow, fromCol, toRow, toCol }));
+                    const board = nbApplyOn(ps.board, ps.BOARD_SIZE, fromRow, fromCol, toRow, toCol).board;
+                    QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', fromRow, fromCol, toRow, toCol }, {
+                        board, lastMoveMarkers: [
+                            { row: fromRow, col: fromCol, color: ps.currentPlayer },
+                            { row: toRow, col: toCol, color: ps.currentPlayer }
+                        ]
+                    });
                 }
                 clearSelection();
             }

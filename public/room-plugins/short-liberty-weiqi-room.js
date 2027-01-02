@@ -44,56 +44,16 @@ window.RoomPlugins['short-liberty-weiqi'] = {
 
         (function () {
 // ======================== 配置 ========================
-        // 子棋类：bi 二气 / tri 三气 / quad 四气（subGameId 沿用旧棋类 id）
-        let LIBERTY = 'bi';
-        const SUB_GAME_ID = { bi: 'biliberty-weiqi', tri: 'triliberty-weiqi', quad: 'quadriliberty-weiqi' };
-        const MIN_LIB = { bi: 2, tri: 3, quad: 4 };
-
-        /** 二气围棋贴目（按路数） */
-        function komiForSizeBi(boardSize) {
-            if (boardSize === 3) return 4.5;
-            if (boardSize === 4) return 0.0;
-            if (boardSize === 5) return 12.5;
-            if (boardSize === 6) return 0.5;
-            if (boardSize === 7) return 5.5;
-            if (boardSize === 8) return 3.0;
-            if (boardSize === 9) return 3.0;
-            return 3.5;
-        }
-
-        /** 三气围棋贴目（按路数）；其余奇数路数默认 3.0 */
-        function komiForSizeTri(boardSize) {
-            switch (boardSize) {
-                case 3:
-                    return 4.5;
-                case 4:
-                case 6:
-                    return 0.0;
-                case 5:
-                case 7:
-                case 9:
-                case 11:
-                    return 2.5;
-                case 8:
-                case 10:
-                    return 2.0;
-                default:
-                    if (boardSize % 2 == 0)
-                        return 2.25;
-                    return 3.0;
-            }
-        }
-
-        /** 客户端显示贴目（与后端 _komi 一致）：二气/三气按尺寸查表（各自不同），四气固定 3.5 */
-        function komiForLiberty(liberty, boardSize) {
-            if (liberty === 'tri') return komiForSizeTri(boardSize);
-            if (liberty === 'quad') return 3.5;
-            return komiForSizeBi(boardSize);
-        }
+        const SUB_GAMES = new Map([
+            ['biliberty-weiqi', { label: '二气', minLib: 2 }],
+            ['triliberty-weiqi', { label: '三气', minLib: 3 }],
+            ['quadriliberty-weiqi', { label: '四气', minLib: 4 }]
+        ]);
 
         const ps = {
+            subGameId: 'biliberty-weiqi',
             BOARD_SIZE: 19,
-            KOMI: komiForLiberty('bi', 19),
+            KOMI: 3.5,
             PADDING: 0,
             CELL_SIZE: 0,
             numberOfHands: 1,
@@ -183,7 +143,7 @@ const scoreTitle = document.getElementById('scoreTitle');
         function shortLibertyTryPlaceStone(boardBefore, row, col, playerVal) {
             return R().tryPlaceStoneNLiberty(
                 boardBefore, row, col, playerVal, ps.BOARD_SIZE,
-                (b) => QiSquareWeiqiCanvas.deepCopyBoard(b), MIN_LIB[LIBERTY]
+                (b) => QiSquareWeiqiCanvas.deepCopyBoard(b), SUB_GAMES.get(ps.subGameId).minLib
             );
         }
 
@@ -203,15 +163,13 @@ const scoreTitle = document.getElementById('scoreTitle');
         // 短气围棋：Benson 档，弱气阈值随子棋类动态取（气数=档位气数）
         const scoringHooks = QiWeiqiSquarePageRuntime.weiqiScoringHooks(config.useBenson !== false, {
             boardSize: () => ps.BOARD_SIZE,
-            maxWeakLiberties: () => MIN_LIB[LIBERTY]
+            maxWeakLiberties: () => SUB_GAMES.get(ps.subGameId).minLib
         });
 
         const page = QiWeiqiSquarePageRuntime.create(ps, domPage, {
             enableEditBoard: true,
             editTools: config.editTools,
             recordDownloadPrefix,
-            minLib: MIN_LIB[LIBERTY],
-            maxWeakLiberties: MIN_LIB[LIBERTY],
             ...scoringHooks,
             tryPlaceStone: shortLibertyTryPlaceStone,
             gameType,
@@ -276,29 +234,13 @@ const scoreTitle = document.getElementById('scoreTitle');
 
         function syncState(state) {
             ps.gameStarted = (state.numberOfHands || 1) > 1;
-            if (state.liberty && state.liberty !== LIBERTY) {
-                LIBERTY = state.liberty;
-                const sel = document.getElementById('subGameSelect');
-                if (sel) sel.value = LIBERTY;
-                refreshKomiInfo();
-            }
-            // 棋盘尺寸变化由 syncStateBase 统一处理（内部重建棋盘并更新几何/贴目显示），
-            // 切勿在此先改 ps.BOARD_SIZE——会跳过 syncStateBase 的几何更新导致换路数后棋格不变化
+            if (SUB_GAMES.has(state.subGameId)) ps.subGameId = state.subGameId;
             syncStateBase(state);
             updateEditModeUI();
-            // 子棋类与路数选择器统一按落座人数启用。
-            updateSubGameSelectVisibility();
-        }
-
-        function updateSubGameSelectVisibility() {
-            const sel = document.getElementById('subGameSelect');
-            if (!sel) return;
-            window.QiRoomGameSwitcher.syncSettingsSelect(sel);
-        }
-
-        function refreshKomiInfo() {
-            ps.KOMI = komiForLiberty(LIBERTY, ps.BOARD_SIZE);
-            QiWeiqiSquarePageRuntime.writeKomiInfoText(document.getElementById('komiInfo'), ps.KOMI, ps.BOARD_SIZE * ps.BOARD_SIZE);
+            if (subGameSelect) {
+                subGameSelect.value = ps.subGameId;
+                window.QiRoomGameSwitcher.syncSettingsSelect(subGameSelect);
+            }
         }
 
         const _weiqiBindings = QiBoardRoomClient.createWeiqiMessageBindings({
@@ -313,10 +255,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             setLiveViewStep,
             getWs: () => ps.ws,
             getBoardSize: () => ps.BOARD_SIZE,
-            setBoardSize: (n) => {
-                ps.BOARD_SIZE = n;
-                ps.KOMI = komiForLiberty(LIBERTY, n);
-            },
+            setBoardSize: (n) => { ps.BOARD_SIZE = n; },
             getKomi: () => ps.KOMI,
             setKomi: (n) => { ps.KOMI = n; },
             getBoard: () => ps.board,
@@ -339,7 +278,7 @@ const scoreTitle = document.getElementById('scoreTitle');
             colorStatus,
             scoreTitle,
             turnDisplay,
-syncState,
+            syncState,
             updateBoardGeometry,
             initBoardArray,
             exitReplayMode,
@@ -359,25 +298,6 @@ syncState,
                 clearEditModeUi();
             }
         });
-        const _baseHandleMessage = _weiqiBindings.handleMessage;
-        const updateVsComputerBtn = _weiqiBindings.updateVsComputerBtn;
-        const handleMessage = (msg) => {
-            if (msg && msg.type === 'libertyChanged') {
-                // 子棋类变更广播（带完整 state）：全量同步
-                syncState(msg);
-                // 切换二/三/四气后「对电脑对战」可用性立即更新（服务端已按新子棋类重查引擎）
-                if (Object.prototype.hasOwnProperty.call(msg, 'katagoAvailable'))
-                    ps.katagoAvailable = !!msg.katagoAvailable;
-                if (Object.prototype.hasOwnProperty.call(msg, 'computerSlot'))
-                    ps.computerSlot = msg.computerSlot || null;
-                if (typeof updateVsComputerBtn === 'function') updateVsComputerBtn();
-                return;
-            }
-            _baseHandleMessage(msg);
-        };
-        const updateRecordButtons = _weiqiBindings.updateRecordButtons;
-        const updateRadioStyles = _weiqiBindings.updateRadioStyles;
-
         let suppressCanvasClickAfterLongMark = false;
 
         canvas.addEventListener('contextmenu', (e) => {
@@ -534,32 +454,19 @@ syncState,
         // 子棋类选择器：二气/三气/四气，与路数选择器使用相同的人数限制。
         const subGameSelect = document.getElementById('subGameSelect');
         if (subGameSelect) {
-            subGameSelect.innerHTML = '';
-            const opts = [
-                { value: 'bi', label: '二气' },
-                { value: 'tri', label: '三气' },
-                { value: 'quad', label: '四气' }
-            ];
-            for (const o of opts) {
-                const opt = document.createElement('option');
-                opt.value = o.value;
-                opt.textContent = o.label;
-                if (o.value === LIBERTY) opt.selected = true;
-                subGameSelect.appendChild(opt);
+            subGameSelect.replaceChildren();
+            for (const [id, { label }] of SUB_GAMES) {
+                subGameSelect.add(new Option(label, id));
             }
+            subGameSelect.value = ps.subGameId;
             subGameSelect.addEventListener('change', () => {
-                const v = subGameSelect.value;
-                if (!v || v === LIBERTY) return;
-                // 本地立即切换（乐观更新）；服务器广播 libertyChanged 回来时已相同
-                LIBERTY = v;
-                refreshKomiInfo();
-                if (ps.ws && ps.ws.readyState === 1) {
-                    ps.ws.send(JSON.stringify({ type: 'setLiberty', liberty: v }));
-                }
-                drawBoard();
+                const subGameId = subGameSelect.value;
+                subGameSelect.value = ps.subGameId;
+                if (subGameId !== ps.subGameId && SUB_GAMES.has(subGameId) && ps.ws?.readyState === 1)
+                    ps.ws.send(JSON.stringify({ type: 'setSubGame', subGameId }));
             });
         }
-        connectWebSocket(handleMessage);
+        connectWebSocket(_weiqiBindings.handleMessage);
         })();
     }
 };

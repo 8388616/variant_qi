@@ -832,6 +832,10 @@ const scoreBoard = document.getElementById('scoreBoard');
             }
 
             function drawBoard() {
+                paintBoard(QiBoardRoomClient.moveView(ps));
+            }
+
+            function paintBoard(ps) {
                 ctx.clearRect(0, 0, 600, 600);
                 ctx.fillStyle = CELL_FILL;
                 ctx.fillRect(0, 0, 600, 600);
@@ -1304,7 +1308,12 @@ const scoreBoard = document.getElementById('scoreBoard');
                 if (!isMyTurn()) return;
                 const st = engineStateFromPs();
                 if (!Q.isLegalPawnMove(st, ps.mySlot, row, col)) return;
-                ps.ws && ps.ws.readyState === 1 && ps.ws.send(JSON.stringify({ type: 'quoridorPawn', row, col }));
+                const next = Q.cloneState(st);
+                Q.applyPawnMove(next, ps.mySlot, row, col);
+                QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'quoridorPawn', row, col }, {
+                    whiteRow: next.whiteRow, whiteCol: next.whiteCol, blackRow: next.blackRow, blackCol: next.blackCol,
+                    selectPawn: false, selectWall: false, hoverPawnValid: false, hoverWallValid: false
+                });
                 clearSelection();
             }
 
@@ -1314,7 +1323,12 @@ const scoreBoard = document.getElementById('scoreBoard');
                 if (ps.mySlot === 'player1' && ps.wallsWhiteLeft <= 0) return;
                 const st = engineStateFromPs();
                 if (!Q.wallPlacementLegal(st, orient, r, c)) return;
-                ps.ws && ps.ws.readyState === 1 && ps.ws.send(JSON.stringify({ type: 'quoridorWall', orient, r, c }));
+                const next = Q.cloneState(st);
+                Q.applyWall(next, ps.mySlot, orient, r, c);
+                QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'quoridorWall', orient, r, c }, {
+                    wallsH: next.wallsH, wallsV: next.wallsV,
+                    selectPawn: false, selectWall: false, hoverPawnValid: false, hoverWallValid: false
+                });
                 clearSelection();
             }
 

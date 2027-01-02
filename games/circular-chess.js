@@ -550,12 +550,12 @@ class RingChessRoom extends QiTwoPlayerRoomBase {
 
         const piece = this.board[R.key(fromRing, fromSector)];
         const applied = R.applyMoveOnBoard(this.board, fromRing, fromSector, toRing, toSector, promote);
+        this.historyBoards.push(JSON.stringify(this.board));
         this.board = applied.board;
         const captured = applied.captured;
         const opp = R.oppositeSide(side);
         const gaveCheck = R.isInCheck(this.board, opp);
 
-        this.historyBoards.push(JSON.stringify(this.board));
         this.historySides.push(this.sideToMove);
         this.historyHalfmoves.push(this.halfmoveClock);
 
@@ -751,37 +751,9 @@ class RingChessRoom extends QiTwoPlayerRoomBase {
                 this.broadcast({ type: 'broadcast', action: 'move', ...this.getState(), showCheck: !!r.gaveCheck && !this.gameOver });
                 break;
             }
-            case 'requestUndo': {
-                if (!slot || this.gameOver) return;
-                if (this.moveHistory.length === 0) return;
-                const opp = slot === 'player2' ? 'player1' : 'player2';
-                const oppWs = this.room.getPlayerBySlot(opp);
-                if (!oppWs) {
-                    this._undoOne();
-                    this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                    return;
-                }
-                this.pendingUndo = { requester: ws };
-                oppWs.send(JSON.stringify({ type: 'undoRequest' }));
-                break;
-            }
-            case 'undoResponse': {
-                if (!this.pendingUndo) return;
-                const requester = this.pendingUndo.requester;
-                this.pendingUndo = null;
-                if (!msg.accept) {
-                    requester.send(JSON.stringify({ type: 'undoDeclined' }));
-                    break;
-                }
-                const current = this.room.getSlotByWs(ws);
-                const requesterSlot = this.room.getSlotByWs(requester);
-                if (current !== requesterSlot) {
-                    this._undoOne();
-                }
-                this._undoOne();
-                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                break;
-            }
+            case 'requestUndo':
+            case 'undoResponse':
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot);
             case 'requestDraw': {
                 if (!slot || this.gameOver) return;
                 const opp = slot === 'player2' ? 'player1' : 'player2';
@@ -855,15 +827,15 @@ class RingChessRoom extends QiTwoPlayerRoomBase {
         this.sideToMove = this.historySides.pop();
         this.currentPlayer = this.sideToMove === 'white' ? 1 : 2;
         this.halfmoveClock = this.historyHalfmoves.pop() || 0;
-        this.lastFrom = null;
-        this.lastTo = null;
         this.moveHistory.pop();
+        const last = this.moveHistory.at(-1);
+        this.lastFrom = last ? { ring: last.fromRing, sector: last.fromSector } : null;
+        this.lastTo = last ? { ring: last.toRing, sector: last.toSector } : null;
         this.historyKeys.pop();
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
         this.recordResultText = null;
-        this._stopClockTicker();
     }
 }
 

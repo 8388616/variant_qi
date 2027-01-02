@@ -671,6 +671,7 @@ return {
         }
 
         function renderBags() {
+            const view = QiBoardRoomClient.moveView(ps);
             const redRow = document.getElementById('dyeingRedBagRow');
             const greenRow = document.getElementById('dyeingGreenBagRow');
             if (!redRow || !greenRow) return;
@@ -683,7 +684,7 @@ return {
                 const matchStarted = !!(ps.matchStarted || (ps.matchTime && ps.matchTime.settings));
                 const canSelect = (ps.tryPlayMode || (ps.isMyTurn && matchStarted)) && !ps.gameOver && !ps.replayMode;
                 const mySide = ps.tryPlayMode ? ps.tryPlaySide : (ps.mySlot ? sideOfSlot(ps.mySlot) : null);
-                const isMyHand = canSelect && mySide === side;
+                const isMyHand = view === ps && canSelect && mySide === side;
 
                 const cells = sorted.slice();
                 while (cells.length < 16) cells.push(null);
@@ -727,8 +728,8 @@ return {
                     rowEl.appendChild(btn);
                 }
             }
-            fill(redRow, ps.hands.red, 'red');
-            fill(greenRow, ps.hands.black, 'black');
+            fill(redRow, view.hands.red, 'red');
+            fill(greenRow, view.hands.black, 'black');
         }
 
         function drawGrid() {
@@ -846,6 +847,10 @@ return {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 
             if (ps.lastFrom) highlightSquare(ps.lastFrom, 'rgba(255, 251, 130, 0.45)');
@@ -1258,12 +1263,19 @@ return {
             if (!ps.ws || ps.ws.readyState !== 1) return;
             const msg = { type: 'move', fromRow, fromCol, toRow, toCol };
             if (promote) msg.promote = true;
-            ps.ws.send(JSON.stringify(msg));
+            const next = R.applyBoardMove(ps.board, ps.hands, fromRow, fromCol, toRow, toCol, promote);
+            QiBoardRoomClient.sendPreviewMove(ps, redrawWithHands, msg, next);
+        }
+
+        function redrawWithHands() {
+            drawBoard();
+            renderBags();
         }
 
         function commitDrop(pieceType, toRow, toCol) {
             if (!ps.ws || ps.ws.readyState !== 1) return;
-            ps.ws.send(JSON.stringify({ type: 'drop', pieceType, toRow, toCol }));
+            const next = R.applyDrop(ps.board, ps.hands, ps.sideToMove, pieceType, toRow, toCol);
+            if (next) QiBoardRoomClient.sendPreviewMove(ps, redrawWithHands, { type: 'drop', pieceType, toRow, toCol }, next);
         }
 
         function getRowColFromClient(clientX, clientY) {

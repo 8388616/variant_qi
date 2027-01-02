@@ -138,12 +138,7 @@ class DotsAndBoxesRoom extends QiTwoPlayerRoomBase {
     }
 
     undoStepsFor(slot) {
-        if (this.room.localPlay) return 1;
-        // 返回申请方上一次落子之前，期间对方可能连续走了多手。
-        for (let i = this.moveHistory.length - 1; i >= 0; i--) {
-            if (this.moveHistory[i].player === slot) return this.moveHistory.length - i;
-        }
-        return this.moveHistory.length + 1;
+        return qiProtocol.undoStepsToLastMove(this.moveHistory, slot);
     }
 
     performUndoSteps(steps) {

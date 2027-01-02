@@ -58,11 +58,20 @@ async function session(req) {
   if (!pool || !token) return null;
   return sessionByHash(hashToken(token));
 }
-async function sessionByHash(hash) {
-  const result = await pool.query(
-    "SELECT s.token_hash,s.expires_at,u.id,u.username FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id NOT IN (9000,9001,9002,9003)",
-    [hash],
-  );
+async function sessionByHash(hash, renew = false) {
+  // 只续期仍有效的会话。并发访问时，较早的请求不能把到期时间改回去。
+  const fields = "s.token_hash,s.expires_at,u.id,u.username";
+  const valid = "s.token_hash=$1 AND s.expires_at>now() AND u.id NOT IN (9000,9001,9002,9003)";
+  const result = renew
+    ? await pool.query(
+        `UPDATE user_sessions AS s SET expires_at=GREATEST(s.expires_at, $2)
+         FROM users AS u WHERE s.user_id=u.id AND ${valid} RETURNING ${fields}`,
+        [hash, new Date(Date.now() + TTL)],
+      )
+    : await pool.query(
+        `SELECT ${fields} FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE ${valid}`,
+        [hash],
+      );
   const row = result.rows[0];
   return row
     ? {
@@ -99,6 +108,11 @@ function bindSocket(ws, auth) {
     }
   });
   return true;
+}
+function syncSocketExpiry(hash, expiresAt) {
+  for (const ws of sockets.get(hash) || []) {
+    ws.auth.expiresAt = Math.max(ws.auth.expiresAt, expiresAt);
+  }
 }
 function revoke(hash) {
   for (const [token, expiresAt] of revokedSessions) if (expiresAt <= Date.now()) revokedSessions.delete(token);
@@ -229,10 +243,29 @@ function mount(app) {
       });
     },
   );
+  let renewalWarningShown = false;
   app.get("/qi/auth/me", async (req, res) => {
+    const token = cookieToken(req);
+    if (!pool || !token) return res.json({ user: null });
+    const hash = hashToken(token);
     try {
-      const s = await session(req);
-      res.json({ user: s ? s.user : null });
+      let auth;
+      try {
+        auth = await sessionByHash(hash, true);
+      } catch (err) {
+        // 未授予更新权限时仍可正常登入，但不能只续浏览器的 Cookie。
+        if (err.code !== "42501") throw err;
+        if (!renewalWarningShown) {
+          console.warn("[accounts] 无法续期，请检查 user_sessions.expires_at 的 UPDATE 权限");
+          renewalWarningShown = true;
+        }
+        auth = await sessionByHash(hash);
+        return res.json({ user: auth?.user ?? null });
+      }
+      if (!auth || revokedSessions.has(hash)) return res.json({ user: null });
+      setCookie(res, token, auth.expiresAt - Date.now());
+      syncSocketExpiry(hash, auth.expiresAt);
+      res.json({ user: auth.user });
     } catch (_) {
       res.status(503).json({ error: "账号服务暂时不可用。" });
     }
@@ -283,7 +316,7 @@ function mount(app) {
       const perGame = setting === "gameStoneShape";
       const valid = setting === "theme" ? themes.has(value)
         : setting === "holeStyle" ? holeStyles.has(value)
-        : setting === "greedyAutoSingleCapture" ? typeof value === "boolean"
+        : (setting === "greedyAutoSingleCapture" || setting === "moveSound") ? typeof value === "boolean"
         : setting === "whiteCellNextBlackMarker" ? whiteCellMarkers.has(value)
         : (setting === "stoneShape" || perGame) && (value === null || stoneShapes.has(value));
       const validGame = typeof game === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(game)
@@ -331,13 +364,13 @@ function mount(app) {
       res.json({ ticket });
     } catch (_) { res.status(503).json({ error: '账号服务暂时不可用。' }); }
   });
-  function setCookie(res, token, req) {
+  function setCookie(res, token, maxAge = TTL) {
     res.cookie(COOKIE, token, {
       httpOnly: true,
       secure: process.env.AUTH_COOKIE_SECURE !== "false",
       sameSite: "lax",
       path: "/",
-      maxAge: TTL,
+      maxAge,
     });
   }
   for (const action of ["register", "login"])
@@ -395,7 +428,7 @@ function mount(app) {
           ]);
           revoke(hashToken(previous));
         }
-        setCookie(res, token, req);
+        setCookie(res, token);
         res.json({ user });
       } catch (e) {
         if (e.code === "23505")
@@ -439,12 +472,16 @@ if (pool) {
     try {
       await pool.query("DELETE FROM user_sessions WHERE expires_at <= now()");
       if (sockets.size) {
+        const hashes = [...sockets.keys()];
         const active = await pool.query(
-          "SELECT token_hash FROM user_sessions WHERE token_hash=ANY($1::text[]) AND expires_at>now()",
-          [[...sockets.keys()]],
+          "SELECT token_hash,expires_at FROM user_sessions WHERE token_hash=ANY($1::text[]) AND expires_at>now()",
+          [hashes],
         );
-        const hashes = new Set(active.rows.map((r) => r.token_hash));
-        for (const hash of sockets.keys()) if (!hashes.has(hash)) revoke(hash);
+        const expiry = new Map(active.rows.map(r => [r.token_hash, new Date(r.expires_at).getTime()]));
+        for (const hash of hashes) {
+          if (!expiry.has(hash)) revoke(hash);
+          else syncSocketExpiry(hash, expiry.get(hash));
+        }
       }
     } catch (e) {
       console.error("[accounts] 会话维护失败:", e.message);

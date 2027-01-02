@@ -579,6 +579,10 @@ return {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             ctx2d.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
 
             // 木质圆形外框（直径 = LOGICAL_SIZE；内部线 R_OUT 不变，间距 = C - R_OUT = 20）
@@ -999,7 +1003,9 @@ return {
             if (!ps.ws || ps.ws.readyState !== 1) return;
             const msg = { type: 'move', fromRow, fromCol, toRow, toCol };
             if (promote) msg.promote = promote;
-            ps.ws.send(JSON.stringify(msg));
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, msg, {
+                board: R.applyMoveOnBoard(ps.board, fromRow, fromCol, toRow, toCol, promote).board
+            });
         }
 
         /** 命中：返回原坐标 { row: ring, col: sector }；中心圆/圆外返回 { row: -1, col: -1 } */

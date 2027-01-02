@@ -1039,34 +1039,9 @@ class JanggiRoom extends QiTwoPlayerRoomBase {
                 this.broadcast({ type: 'broadcast', action: 'setupDone', ...this.getState() });
                 break;
             }
-            case 'requestUndo': {
-                if (!slot || this.gameOver) return;
-                if (this.moveHistory.length === 0) return;
-                const opp = slot === 'player1' ? 'player2' : 'player1';
-                const oppWs = this.room.getPlayerBySlot(opp);
-                if (!oppWs) {
-                    this._undoOne();
-                    this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                    return;
-                }
-                this.pendingUndo = { requester: ws };
-                oppWs.send(JSON.stringify({ type: 'undoRequest' }));
-                break;
-            }
-            case 'undoResponse': {
-                if (!this.pendingUndo) return;
-                const requester = this.pendingUndo.requester;
-                this.pendingUndo = null;
-                if (!msg.accept) {
-                    if (requester && requester.readyState === 1) {
-                        requester.send(JSON.stringify({ type: 'undoRejected' }));
-                    }
-                    return;
-                }
-                this._undoOne();
-                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                break;
-            }
+            case 'requestUndo':
+            case 'undoResponse':
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot);
             case 'resign':
                 if (slot && !this.gameOver) {
                     this.recordResultText = slot === 'player1' ? '蓝认输红胜' : '红认输蓝胜';
@@ -1117,7 +1092,6 @@ class JanggiRoom extends QiTwoPlayerRoomBase {
         this.importReplayNoJudge = false;
         this.winner = null;
         this.recordResultText = null;
-        if (this.tcClock && this.tcClock.timed) this._syncClockAfterTurnChange();
     }
 
     resetGame() {

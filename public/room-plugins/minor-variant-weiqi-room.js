@@ -143,7 +143,7 @@ function createVariant(ps) {
 
 window.RoomPlugins[GAME_ID] = {
     shell: {
-        title: '微变围棋', recordDownloadPrefix: '微变围棋',
+        title: '小改动围棋', recordDownloadPrefix: '小改动围棋',
         scripts: ['/qi/room-plugins/weiqi-room.js'],
         rulesHtml: description(SIMULTANEOUS),
         defaultKomiText: '黑贴白3.5点', boardSizeMin: 7, boardSizeMax: 21, defaultBoardSize: 19,

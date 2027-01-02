@@ -271,6 +271,10 @@ window.RoomPlugins["watermelon"] = {
             }
 
             function drawBoard() {
+                paintBoard(QiBoardRoomClient.moveView(ps));
+            }
+
+            function paintBoard(ps) {
                 ctx.clearRect(0, 0, 600, 600);
                 ctx.save();
                 // 与六角围棋一样，只在棋盘外框内铺木纹。
@@ -924,7 +928,17 @@ window.RoomPlugins["watermelon"] = {
                 const move = selectMove(point.row, point.col);
                 if (!move) return;
                 if (ps.tryPlayMode) tryPlayTryMove(move);
-                else ps.ws.send(JSON.stringify(move));
+                else {
+                    const { fromRow, fromCol, toRow, toCol, capture } = move;
+                    const result = pendingCapture || simulate(ps.board, fromRow, fromCol, toRow, toCol, capture);
+                    pendingCapture = null;
+                    QiBoardRoomClient.sendPreviewMove(ps, drawBoard, move, result && {
+                        board: result.board, lastMoveMarkers: [
+                            { row: fromRow, col: fromCol, color: ps.currentPlayer },
+                            { row: toRow, col: toCol, color: ps.currentPlayer }
+                        ]
+                    });
+                }
             });
 
             if (isMouseDevice) {

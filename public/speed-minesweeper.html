@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0, user-scalable=yes">
+    <script src="/qi/assets/preferences.js"></script>
     <title>竞速扫雷</title>
     <link rel="icon" href="/qi/assets/brand/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48 64x64">
     <!-- 字体：CDN 分包按需加载（jsdmirror 国内镜像）；不可达时回退 --qi-room-font 字体栈 -->
@@ -173,8 +174,8 @@
             box-sizing: border-box;
             border: 1px solid var(--qi-room-line);
             border-radius: var(--qi-room-radius-lg);
-            background: linear-gradient(180deg, rgba(255, 251, 244, 0.92), rgba(255, 246, 233, 0.82));
-            box-shadow: 0 8px 20px rgba(94, 68, 38, 0.08);
+            background: var(--paper);
+            box-shadow: var(--qi-room-shadow);
         }
 
         body.qi-room.sms-page .sms-lobby[hidden] {
@@ -190,16 +191,16 @@
             padding: 8px 28px;
             border-radius: 999px;
             border: 1px solid var(--qi-room-line);
-            background: rgba(255, 250, 241, 0.96);
-            color: var(--qi-room-accent-strong);
-            box-shadow: 0 4px 12px rgba(94, 68, 38, 0.08);
+            background: var(--accent);
+            color: var(--on-accent);
+            box-shadow: var(--qi-room-shadow);
             cursor: pointer;
             transition: background 0.16s ease, border-color 0.16s ease;
         }
 
         .sms-start-btn:hover:not(:disabled),
         .sms-join-btn:hover:not(:disabled) {
-            background: #fff;
+            background: var(--accent-strong);
             border-color: var(--qi-room-accent);
         }
 
@@ -231,7 +232,7 @@
             padding: 4px 8px;
             border-radius: 999px;
             border: 1px solid var(--qi-room-line);
-            background: rgba(255, 249, 240, 0.96);
+            background: var(--bg);
             color: var(--qi-room-ink);
             font-family: inherit;
             font-weight: 500;
@@ -247,8 +248,8 @@
             border: 1px solid var(--qi-room-line);
             border-radius: var(--qi-room-radius-lg);
             overflow: hidden;
-            background: rgba(255, 250, 241, 0.9);
-            box-shadow: 0 8px 20px rgba(94, 68, 38, 0.08);
+            background: var(--paper);
+            box-shadow: var(--qi-room-shadow);
         }
 
         .sms-player-list th,
@@ -264,7 +265,7 @@
         }
 
         .sms-player-list th {
-            background: rgba(255, 246, 233, 0.96);
+            background: var(--soft);
             color: var(--qi-room-accent-strong);
             font-weight: 500;
         }
@@ -275,7 +276,7 @@
             gap: 6px;
             padding: 5px 14px;
             border-radius: 999px;
-            background: rgba(255, 250, 241, 0.92);
+            background: var(--paper);
             border: 1px solid var(--qi-room-line);
             color: var(--qi-room-ink);
             font-weight: 500;
@@ -319,6 +320,7 @@
         }
     </style>
     <link rel="stylesheet" href="/qi/auth-client.css">
+    <link rel="stylesheet" href="/qi/assets/themes.css">
 </head>
 <body class="qi-room sms-page">
     <div class="game-wrapper">

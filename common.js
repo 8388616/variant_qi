@@ -1219,6 +1219,46 @@ const qiProtocol = {
         self.pendingEnd = null;
     },
 
+    // 返回到申请人上一次行动前。连走、跳过回合时不能按奇偶手推算。
+    undoStepsToLastMove(history, slot) {
+        const index = history.findLastIndex(move => move.player === slot);
+        return index < 0 ? 0 : history.length - index;
+    },
+
+    // 移子棋每手记一条记录，逐手恢复专属状态，最后只同步一次时钟和盘面。
+    handleHistoryUndo(self, ws, msg, slot, history = self.moveHistory) {
+        if (!slot || self.gameOver) return;
+        let steps;
+        if (msg.type === 'requestUndo') {
+            steps = self.undoStepsFor ? self.undoStepsFor(slot) : qiProtocol.undoStepsToLastMove(history, slot);
+            if (!steps || steps > history.length) {
+                ws.send(JSON.stringify({ type: 'error', message: '无法悔棋。' }));
+                return;
+            }
+            const opponent = self.room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1');
+            if (opponent) {
+                self.pendingUndo = { requester: ws, opponent, steps, last: history.at(-1) };
+                opponent.send(JSON.stringify({ type: 'undoRequest' }));
+                return;
+            }
+        } else {
+            const pending = self.pendingUndo;
+            if (!pending || pending.opponent !== ws) return;
+            self.pendingUndo = null;
+            if (pending.requester !== self.room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1')) return;
+            if (!msg.accept || pending.last !== history.at(-1)) {
+                pending.requester.send(JSON.stringify({ type: 'error', message: msg.accept ? '局面已改变，请重新申请悔棋。' : '对方拒绝悔棋。' }));
+                return;
+            }
+            steps = pending.steps;
+        }
+        if (self.performUndoSteps) return self.performUndoSteps(steps);
+        for (let i = 0; i < steps; i++) self._undoOne();
+        if (self.tcClock?.timed) self._syncClockAfterTurnChange();
+        if (self.broadcastState) self.broadcastState('undoAccept');
+        else self.broadcast({ type: 'broadcast', action: 'undoAccept', ...self.getState() });
+    },
+
     /**
      * 五子棋类悔棋（统一协议）：requestUndo → undoRequest → undoResponse → undoAccept。
      * historyBoards 存落子前快照，悔棋时 pop 恢复；currentPlayer 可为 1/2 或 'black'/'white'。
@@ -1235,7 +1275,7 @@ const qiProtocol = {
         const steps = typeof self.undoStepsFor === 'function'
             ? self.undoStepsFor(slot, isMyTurn)
             : (isMyTurn ? 2 : 1);
-        if (self.historyBoards.length < steps) {
+        if (!steps || self.historyBoards.length < steps) {
             ws.send(JSON.stringify({ type: 'error', message: '无法悔棋。' }));
             return;
         }

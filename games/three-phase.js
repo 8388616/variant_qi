@@ -229,7 +229,7 @@ class ThreePhaseRoom extends QiTwoPlayerRoomBase {
     undoStepsFor(slot) {
         for (let i = this.moveHistory.length - 1; i >= 0; i--) {
             const move = this.moveHistory[i];
-            if (!move.forced && (this.room.localPlay || move.player === slot)) return this.moveHistory.length - i;
+            if (!move.forced && move.player === slot) return this.moveHistory.length - i;
         }
         return this.moveHistory.length + 1;
     }

@@ -50,6 +50,11 @@ function createInitialBoard() {
     b[9][0] = 'bp'; b[9][1] = 'bp'; b[9][2] = 'bb'; b[9][3] = 'bb';
     b[9][4] = 'bb'; b[9][5] = 'bp'; b[9][6] = 'bp';
     b[8][0] = ''; for (let c = 1; c <= 6; c++) b[8][c] = 'bp'; b[8][7] = '';
+    // 双方各在第四排中央补三兵。
+    for (let c = 3; c <= 5; c++) {
+        b[3][c] = 'wp';
+        b[7][c] = 'bp';
+    }
     return b;
 }
 
@@ -111,68 +116,21 @@ function hexNeighbors(r, c) {
     return out;
 }
 
-const BISHOP_THETAS = [30, 90, 150, 210, 270, 330];
+// 横坐标以半格为单位。象的每一步都从格心走到下一个同色格的格心。
+const BISHOP_STEPS = [[1, 3], [2, 0], [1, -3], [-1, -3], [-2, 0], [-1, 3]];
 
-function offsetOf(r) {
-    return (5 - Math.min(r, ROWS - 1 - r)) / 2;
-}
-
-/** 象线扫描：沿绝对方向 θ 找下一个格点（在格心直线上） */
-function bishopNext(r, c, theta) {
-    const rad = theta * Math.PI / 180;
-    const sinT = Math.sin(rad);
-    const cosT = Math.cos(rad);
-    if (Math.abs(sinT) < 1e-9) return null;
-    const dirR = sinT > 0 ? 1 : -1;
-    const x0 = offsetOf(r) + c;
-    for (let k = 1; k <= ROWS; k++) {
-        const rr = r + dirR * k;
-        if (rr < 0 || rr >= ROWS) return null;
-        // 线的 x 偏移（cell）：Δx = Δy·cotθ = (dirR·k·0.866)·cos/sin（Δy 带 dirR 符号）
-        const dxLine = dirR * k * 0.866 * cosT / sinT;
-        const xLine = x0 + dxLine;
-        const cFloat = xLine - offsetOf(rr);
-        const c1 = Math.round(cFloat);
-        // 容差 0.01：0.866×cos/sin 累积的浮点误差（实测 ~4e-5）
-        if (Math.abs(cFloat - c1) < 0.01 && isValidCoord(rr, c1)) {
-            // 中间格：线上起点与目标之间、与线距离 < 1 的**所有**格
-            // （线正好穿过半格处两格中间时，左右两个格都纳入检查）
-            const mids = [];
-            for (let kk = 1; kk < k; kk++) {
-                const r2 = r + dirR * kk;
-                const xLine2 = x0 + dirR * kk * 0.866 * cosT / sinT;
-                const cf2 = xLine2 - offsetOf(r2);
-                for (let cc = Math.floor(cf2 - 0.5); cc <= Math.ceil(cf2 + 0.5); cc++) {
-                    if (isValidCoord(r2, cc) && Math.abs(cf2 - cc) < 1) mids.push({ row: r2, col: cc });
-                }
-            }
-            return { row: rr, col: c1, mids };
-        }
-    }
-    return null;
-}
-
-/**
- * 象直线（6 绝对方向），含中间格检查。
- * 中间格 = 直线上起点与目标之间的格（线擦过的格，金斯基象不可跳过棋子）。
- */
 function bishopLineTargets(board, r, c, color) {
     const out = [];
-    for (const th of BISHOP_THETAS) {
-        let cur = { row: r, col: c };
-        while (true) {
-            const step = bishopNext(cur.row, cur.col, th);
-            if (!step) break;
-            // 半格处左右两格**都有**棋子才阻挡；一边有子不阻挡（线从另一边穿过）
-            const blocked = step.mids.length > 0 && step.mids.every((m) => board[m.row][m.col] !== '');
-            const targetVal = board[step.row][step.col];
-            if (blocked) break;
-            if (targetVal !== '') {
-                if (targetVal[0] !== color) out.push(step);
-                break;
-            }
-            out.push(step);
-            cur = { row: step.row, col: step.col };
+    for (const [dr, dx] of BISHOP_STEPS) {
+        // 每行居中，换行时按行长差修正列号。路径两侧的格子不挡象。
+        for (let k = 1; ; k++) {
+            const row = r + k * dr;
+            const col = c + (k * dx + rowLen(row) - rowLen(r)) / 2;
+            if (!isValidCoord(row, col)) break;
+            const piece = board[row][col];
+            if (piece && piece[0] === color) break;
+            out.push({ row, col });
+            if (piece) break;
         }
     }
     return out;
@@ -242,7 +200,7 @@ function pawnMoves(board, r, c, color, meta) {
     const side = color === 'w' ? 'white' : 'black';
     const forwardDirs = side === 'white' ? ['NW', 'NE'] : ['SW', 'SE'];
     const [FL, FR] = forwardDirs;
-    const startRows = side === 'white' ? [1, 2] : [8, 9];
+    const homeRow = side === 'white' ? r : ROWS - 1 - r;
     const ep = meta && meta.enPassant;
 
     const one = dirNeighbor(r, c, FL);
@@ -275,7 +233,7 @@ function pawnMoves(board, r, c, color, meta) {
         }
     }
     // 两步兵（起始行）：LL / LR / RL / RR（LR 与 RL 同目标）
-    if (startRows.indexOf(r) >= 0) {
+    if (homeRow === 1 || homeRow === 2 || (homeRow === 3 && c >= 3 && c <= 5)) {
         const twoStep = [
             [FL, FL], [FL, FR], [FR, FL], [FR, FR]
         ];
@@ -1164,34 +1122,9 @@ class HexagonalChessRoom extends QiTwoPlayerRoomBase {
                 this.broadcast({ type: 'broadcast', action: 'move', ...this.getState(), showCheck: !!r.gaveCheck && !this.gameOver });
                 break;
             }
-            case 'requestUndo': {
-                if (!slot || this.gameOver) return;
-                if (this.moveHistory.length === 0) return;
-                const opp = slot === 'player2' ? 'player1' : 'player2';
-                const oppWs = this.room.getPlayerBySlot(opp);
-                if (!oppWs) {
-                    this._undoOne();
-                    this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                    return;
-                }
-                this.pendingUndo = { requester: ws };
-                oppWs.send(JSON.stringify({ type: 'undoRequest' }));
-                break;
-            }
-            case 'undoResponse': {
-                if (!this.pendingUndo) return;
-                const requester = this.pendingUndo.requester;
-                this.pendingUndo = null;
-                if (!msg.accept) {
-                    if (requester && requester.readyState === 1) {
-                        requester.send(JSON.stringify({ type: 'undoRejected' }));
-                    }
-                    return;
-                }
-                this._undoOne();
-                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                break;
-            }
+            case 'requestUndo':
+            case 'undoResponse':
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot);
             case 'resign':
                 if (slot && !this.gameOver) {
                     this.recordResultText = slot === 'player2' ? '黑方认输，白胜' : '白方认输，黑胜';
@@ -1243,7 +1176,6 @@ class HexagonalChessRoom extends QiTwoPlayerRoomBase {
         this.importReplayNoJudge = false;
         this.winner = null;
         this.recordResultText = null;
-        if (this.tcClock && this.tcClock.timed) this._syncClockAfterTurnChange();
     }
 
     resetGame() {

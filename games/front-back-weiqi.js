@@ -424,9 +424,9 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
         return true;
     }
 
-    performUndoOneStep() {
-        if (this.historySnapshots.length <= 1) return;
-        this.historySnapshots.pop();
+    performUndoSteps(steps) {
+        if (this.historySnapshots.length <= steps) return;
+        this.historySnapshots.length -= steps;
         const prev = this.historySnapshots[this.historySnapshots.length - 1];
         this.boardA = this.copyBoard(prev.boardA);
         this.boardB = this.copyBoard(prev.boardB);
@@ -435,10 +435,11 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
         this.nextMoveNumber = prev.nextMoveNumber;
         this.passCounter = prev.passCounter;
         this.lastMoveMarkers = this.copyMarkers(prev.lastMoveMarkers);
-        if (this.moveCoords.length > 0) this.moveCoords.pop();
+        this.moveCoords.length -= steps;
         this.gameOver = false;
         this.winner = null;
         this.positionHistorySet.rewind(this.moveCoords.length);
+        this._syncClockAfterTurnChange();
         this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
     }
 
@@ -729,29 +730,8 @@ class FrontBackWeiqiRoom extends QiTwoPlayerRoomBase {
                 break;
 
             case 'requestUndo':
-                if (!slot || this.gameOver) return;
-                if (this.moveCoords.length === 0) {
-                    ws.send(JSON.stringify({ type: 'error', message: '无法悔棋。' }));
-                    return;
-                }
-                {
-                    const undoOpponent = room.getPlayerBySlot(slot === 'player1' ? 'player2' : 'player1');
-                    if (!undoOpponent) this.performUndoOneStep();
-                    else {
-                        this.pendingUndo = { requester: ws, opponent: undoOpponent };
-                        undoOpponent.send(JSON.stringify({ type: 'undoRequest' }));
-                    }
-                }
-                break;
-
             case 'undoResponse':
-                if (this.pendingUndo) {
-                    if (msg.accept) this.performUndoOneStep();
-                    else this.pendingUndo.requester.send(JSON.stringify({ type: 'error', message: '对方拒绝悔棋。' }));
-                }
-                this.pendingUndo = null;
-                break;
-
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot, this.moveCoords);
             case 'resign':
                 if (!slot || this.gameOver) return;
                 this.gameOver = true;

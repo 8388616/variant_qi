@@ -1,7 +1,6 @@
 /* 大厅和房间共用账号偏好。访客只保存到本机，账号缓存按用户隔离。 */
 (function () {
     'use strict';
-    if (window.__qiTsumego) return;
     const themes = new Map([
         ['wisteria', '藤紫'], ['bamboo', '竹青'], ['blue', '霁蓝'],
         ['persimmon', '柿红'], ['rose', '豆沙粉'], ['midnight', '夜墨金']
@@ -71,7 +70,7 @@
                 profile.loaded = true;
                 acceptServerValues(profile, data.preferences);
             }
-            while (profile === active && profile.pending.size) {
+            while (!window.__qiTsumego && profile === active && profile.pending.size) {
                 const [key, change] = profile.pending.entries().next().value;
                 const response = await fetch('/qi/auth/preferences', {
                     method: 'POST', keepalive: true,
@@ -189,7 +188,20 @@
         applyTheme(document.documentElement.dataset.theme);
     }
 
-    window.QiPreferences = {
+    // 身份返回前仅复用上次显示的颜色，绝不借用其他账号的对局选项。
+    let firstTheme = active.values.theme;
+    try { firstTheme = localStorage.getItem('qiLastTheme') || firstTheme; } catch (_) {}
+    applyTheme(firstTheme);
+    // 死活题外层只显示加载状态，跟随题目页的颜色，不重复请求账号偏好。
+    if (document.currentScript?.hasAttribute('data-theme-preview')) {
+        window.addEventListener('storage', event => {
+            if (event.key === 'qiLastTheme') applyTheme(event.newValue);
+        });
+        return;
+    }
+
+    // 解题和出题沿用账号主题，不启用房间的棋子、棋盘和自动落子设置。
+    if (!window.__qiTsumego) window.QiPreferences = {
         get values() { return active.values; },
         get loaded() { return active.loaded; },
         update,
@@ -206,11 +218,8 @@
             applyTheme(theme);
         }
     });
-    // 身份返回前仅复用上次显示的颜色，绝不借用其他账号的对局选项。
-    let firstTheme = active.values.theme;
-    try { firstTheme = localStorage.getItem('qiLastTheme') || firstTheme; } catch (_) {}
-    applyTheme(firstTheme);
     if (window.qiAccountUserId !== undefined) accountChanged();
+    if (window.__qiTsumego) return;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindThemes);
     else bindThemes();
 })();

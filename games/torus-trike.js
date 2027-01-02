@@ -163,8 +163,8 @@ class TorusTrikeRoom extends QiTwoPlayerRoomBase {
         return true;
     }
 
-    undoStepsFor(slot, isMyTurn) {
-        return this.room.localPlay || !isMyTurn ? 1 : 2;
+    undoStepsFor(slot) {
+        return qiProtocol.undoStepsToLastMove(this.moveHistory, slot);
     }
 
     performUndoSteps(steps) {

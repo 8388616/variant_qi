@@ -698,6 +698,10 @@ return {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             calcGeometry();
             ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
             ctx2d.lineWidth = 1.8;
@@ -1214,7 +1218,9 @@ return {
 
         function commitMove(fromRow, fromCol, toRow, toCol) {
             if (!ps.ws || ps.ws.readyState !== 1) return;
-            ps.ws.send(JSON.stringify({ type: 'move', fromRow, fromCol, toRow, toCol }));
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', fromRow, fromCol, toRow, toCol }, {
+                board: R.applyMoveOnBoard(ps.board, fromRow, fromCol, toRow, toCol)
+            });
         }
 
         function getRowColFromClient(clientX, clientY) {

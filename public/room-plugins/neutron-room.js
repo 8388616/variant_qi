@@ -301,6 +301,10 @@ window.RoomPlugins["neutron"] = {
         const drawNeutron = QiSquareWeiqiCanvas.createCachedPieceDrawer(ctx2d, LOGICAL_SIZE, QiSquareWeiqiCanvas.paintSharedStone);
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             calcGeometry();
             const n = boardSize();
             ctx2d.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
@@ -638,12 +642,13 @@ window.RoomPlugins["neutron"] = {
         }
 
         function commitMove(fromRow, fromCol, toRow, toCol) {
-            const msg = JSON.stringify({ type: 'move', fromRow, fromCol, toRow, toCol });
+            const msg = { type: 'move', fromRow, fromCol, toRow, toCol };
             if (!ps.ws || ps.ws.readyState !== 1) {
-                ps.pendingMoveMsg = msg;
+                ps.pendingMoveMsg = JSON.stringify(msg);
                 return;
             }
-            ps.ws.send(msg);
+            const next = R.play(currentPosition(), msg, ps.subGameId);
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, msg, next && { board: next.board, lastMove: next.lastMove });
         }
 
         function getRowColFromClient(clientX, clientY) {

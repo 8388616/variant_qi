@@ -20,12 +20,18 @@ function komiForSize(boardSize) {
     }
 }
 
+const DEFAULT_SUB_GAME = 'weak-magnetism-weiqi';
+const SUB_GAMES = new Map([
+    ['weak-magnetism-weiqi', 'weak'],
+    ['medium-magnetism-weiqi', 'medium'],
+    ['strong-magnetism-weiqi', 'strong']
+]);
+
 class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
 {
-    constructor(room, initialSize = 9, magnetism = 'weak') {
+    constructor(room, initialSize = 9, subGameId = DEFAULT_SUB_GAME) {
         super(room);
-        this.magnetism = magnetism;          // 'weak' | 'medium' | 'strong'
-        this.subGameId = (MagnetismWeiqiRoom.SUB_GAME_ID && MagnetismWeiqiRoom.SUB_GAME_ID[magnetism]) || 'weak-magnetism-weiqi';   // 子棋类 id（引擎检查兜底）
+        this._applySubGame(subGameId);
         this.boardSize = initialSize;
         this.board = Array(this.boardSize).fill().map(() => Array(this.boardSize).fill(0));
         if (this.openingBoard === undefined) this.openingBoard = (typeof this.copyBoard === 'function' ? this.copyBoard(this.board) : (Array.isArray(this.board[0]) ? this.board.map(r => r.slice()) : this.board.slice()));
@@ -152,13 +158,6 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
     removeGroup(board, row, col, color) {
         squareWeiqiRules.removeGroup(board, row, col, color, this.boardSize);
     }
-
-    /** 子棋类 id：棋谱中统一用 gameId=magnetism-weiqi，用 subGameId 区分三种磁性 */
-    static SUB_GAME_ID = {
-        weak: 'weak-magnetism-weiqi',
-        medium: 'medium-magnetism-weiqi',
-        strong: 'strong-magnetism-weiqi'
-    };
 
     /** 贴目（服务端数子口径）：弱磁性按尺寸查表；中/强磁性 ≤8 路 4.5，其余 3.5 */
     _komi() {
@@ -335,7 +334,7 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
     {
         return {
             magnetism: this.magnetism,
-            subGameId: (MagnetismWeiqiRoom.SUB_GAME_ID && MagnetismWeiqiRoom.SUB_GAME_ID[this.magnetism]) || 'weak-magnetism-weiqi',
+            subGameId: this.subGameId,
             boardSize: this.boardSize,
             komi: this._komi(),
             board: this.board,
@@ -392,9 +391,8 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
                 qiProtocol.setBoardSizeWeiqiObserver(this, ws, msg, slot);
                 break;
 
-            case 'setMagnetism':
-                // 被拒绝（已开局/有人入座）时回推当前状态：客户端是「本地乐观切换」，不回推会与服务端脱钩
-                if (!this.setMagnetism(msg.magnetism, ws)) this.sendState(ws);
+            case 'setSubGame':
+                if (!this.setSubGame(msg.subGameId, ws)) this.sendState(ws);
                 break;
 
             case 'move':
@@ -560,17 +558,21 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
         this.broadcast({ type: 'newGameStarted', ...this.getState(), slots: { player1: false, player2: false } });
     }
 
-    setMagnetism(magnetism, requesterWs) {
-        if (magnetism !== 'weak' && magnetism !== 'medium' && magnetism !== 'strong') {
+    _applySubGame(subGameId) {
+        this.subGameId = SUB_GAMES.has(subGameId) ? subGameId : DEFAULT_SUB_GAME;
+        this.magnetism = SUB_GAMES.get(this.subGameId);
+    }
+
+    setSubGame(subGameId, requesterWs) {
+        if (!SUB_GAMES.has(subGameId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '子棋类无效' }));
             return false;
         }
-        if (!qiProtocol.canChangeRoomSettings(this)) {
-            return false;
-        }
+        if (subGameId === this.subGameId || !qiProtocol.canChangeRoomSettings(this)) return false;
         qiProtocol.prepareRoomSettingsChange(this);
-        this.magnetism = magnetism;
-        this.broadcast({ type: 'magnetismChanged', ...this.getState() });
+        this._applySubGame(subGameId);
+        this.openingBoard = this.copyBoard(this.board);
+        this.broadcast({ type: 'subGameChanged', ...this.getState() });
         return true;
     }
 
@@ -597,7 +599,7 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
             version: 2,
             gameType: '磁性围棋',
             gameId: 'magnetism-weiqi',
-            subGameId: MagnetismWeiqiRoom.SUB_GAME_ID[this.magnetism] || 'weak-magnetism-weiqi',
+            subGameId: this.subGameId,
             magnetism: this.magnetism,
             boardSize: this.boardSize,
             komi: this._komi(),
@@ -663,20 +665,17 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
     importRecord(data, requesterWs) {
         // 棋谱统一用 gameId=magnetism-weiqi，用 subGameId 区分三种磁性；兼容旧版三个棋类 id
         const oldId = data && data.gameId;
-        const subGameId = data.subGameId || oldId;
-        const magnetism = data.magnetism
-            || (subGameId === 'medium-magnetism-weiqi' ? 'medium' : subGameId === 'strong-magnetism-weiqi' ? 'strong' : 'weak');
-        if (!data || (oldId !== 'magnetism-weiqi' && oldId !== 'weak-magnetism-weiqi' && oldId !== 'medium-magnetism-weiqi' && oldId !== 'strong-magnetism-weiqi')) {
+        if (oldId !== 'magnetism-weiqi' && !SUB_GAMES.has(oldId)) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱格式不匹配（需要磁性围棋棋谱）。' }));
             return;
         }
-        this.magnetism = magnetism;
         const newSize = data.boardSize || 9;
         if (!Number.isInteger(newSize) || newSize < 7 || newSize > 21) {
             requesterWs.send(JSON.stringify({ type: 'error', message: '棋谱中棋盘大小无效。' }));
             return;
         }
 
+        this._applySubGame(data.subGameId || (data.magnetism ? data.magnetism + '-magnetism-weiqi' : oldId));
         this.boardSize = newSize;
         this.resetToEmpty();
 
@@ -784,8 +783,8 @@ class MagnetismWeiqiRoom extends QiTwoPlayerRoomBase
 }
 
 module.exports = {
-    initRoom(room) {
-        room.gameLogic = new MagnetismWeiqiRoom(room);
+    initRoom(room, subGameId) {
+        room.gameLogic = new MagnetismWeiqiRoom(room, undefined, subGameId);
         qiBoardSeatOverlay.install(room.gameLogic);
         qiProtocol.installStandardEditBoard(room.gameLogic);
         room.maxPlayers = 2;

@@ -219,7 +219,8 @@
         if (window.qiAlert) window.qiAlert(e.message);
       } finally { logout.disabled = false; }
     };
-    async function load() {
+    let lastCheck = 0;
+    async function load({ quiet = false } = {}) {
       if (loading) { reloadPending = true; return; }
       loading = true;
       try {
@@ -227,6 +228,8 @@
         if (!response.ok) return;
         const nextUser = (await response.json()).user;
         const changed = String(user?.id || "") !== String(nextUser?.id || "");
+        lastCheck = Date.now();
+        if (quiet && !changed) return;
         render(nextUser);
         if (changed && user) for (const socket of roomSockets) void refreshSocket(socket);
       } catch (_) { /* 网络恢复后再次读取 */ }
@@ -235,7 +238,15 @@
         if (reloadPending) { reloadPending = false; void load(); }
       }
     }
-    window.addEventListener("pageshow", load);
+    // 长时间在同一页操作时续期。后台标签页和房间心跳不算访问。
+    function onActivity() {
+      if (!user || loading || document.hidden || Date.now() - lastCheck < 15 * 60000) return;
+      lastCheck = Date.now();
+      void load({ quiet: true });
+    }
+    window.addEventListener("pointerdown", onActivity, true);
+    window.addEventListener("keydown", onActivity, true);
+    window.addEventListener("pageshow", e => { if (e.persisted) void load(); });
     window.addEventListener("focus", load);
     window.addEventListener("storage", e => { if (e.key === "qiAuthChanged") void load(); });
     void load();

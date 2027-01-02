@@ -513,6 +513,12 @@ function initGameLogic(room, restoring = false, subGameId) {
         if (key.startsWith(gamesDir)) delete require.cache[key];
     }
     require(gameModulePath).initRoom(room, subGameId);
+    // 有的系列在构造时选定规则，其余沿用房间内切换子棋类的逻辑。
+    // 此时尚无客户端，必须在挂载引擎、棋谱和计分前完成切换。
+    if (!restoring && subGameId && room.gameLogic.subGameId !== subGameId) {
+        room.gameLogic.handleMessage(null, { type: 'setSubGame', subGameId });
+        if (room.gameLogic.subGameId !== subGameId) throw new Error('无法初始化子棋类 ' + subGameId);
+    }
     try { attachKatagoOpponent(room); } catch (e) { console.error('挂载 KataGo 人机失败', e); }
     localPlay.install(room);
     installRecordTree(room);
@@ -606,6 +612,13 @@ Express.post('/qi/create', (request, response) => {
         if (!game) return response.json({ success: false, error: '缺少游戏类型' });
         if (!/^[a-zA-Z0-9_-]+$/.test(game)) return response.json({ success: false, error: '无效的游戏类型' });
 
+        const requestedSub = request.body.subGameId || (requestedGame !== game ? requestedGame : undefined);
+        const subGameId = requestedGame !== 'random' && (game === 'attachment-weiqi' || request.body.source !== 'record-import')
+            ? requestedSub : undefined;
+        if (subGameId && !catalog.games.find(g => g.id === game)?.subGameIds?.includes(subGameId)) {
+            return response.json({ success: false, error: '该系列不包含所选子棋类' });
+        }
+
         if (!rooms[game]) rooms[game] = {};
         let roomId;
         let attempts = 0;
@@ -621,38 +634,18 @@ Express.post('/qi/create', (request, response) => {
         const room = new BaseGameRoom(roomId, game, hasPassword, passwordHash, 2);
         rooms[game][roomId] = room;
 
-        const gameModulePath = findGameModulePath(game);
-        if (!gameModulePath) {
+        if (!findGameModulePath(game)) {
             delete rooms[game][roomId];
             return response.json({ success: false, error: '游戏模块不存在' });
         }
-        // 每次创建房间都重新 require：文件更新立即生效（不做 mtime 缓存）。
-        // 连 games/ 下的依赖一起失效：棋种模块会在顶层 require 兄弟模块（如 './xiangqi-rules'、
-        // './weiqi'），只删棋种自己那一份会拿到 require 缓存里的旧模块 —— 典型症状是上传了新文件
-        // 但没重启服务端时，游戏中途报 `R.applyMagnetism is not a function`。
-        // （common.js 在仓库根目录，仍按老规矩：改了它必须重启。）
-        try {
-            const gamesDir = path.dirname(gameModulePath) + path.sep;
-            for (const key of Object.keys(require.cache)) {
-                if (key.startsWith(gamesDir)) delete require.cache[key];
-            }
-        }
-        catch (error) { /* ignore */ }
 
         try {
-            const gameModule = require(gameModulePath);
-            const sub = requestedGame === 'random' ? undefined : (request.body.subGameId || requestedGame);
-            const variant = game === 'attachment-weiqi' && catalog.attachmentGames.find(v => v.id === sub);
-            gameModule.initRoom(room, variant?.id);
-            // 公共人机：有 katagos/{gameId}/{katago,model.bin.gz,gtp.cfg} 则挂载
-            try { attachKatagoOpponent(room); } catch (e) { console.error('挂载 KataGo 人机失败', e); }
-            localPlay.install(room);
-            installRecordTree(room);
-            matchRecords.install(room);
+            initGameLogic(room, false, subGameId);
         }
         catch (error) {
             console.error(`加载游戏模块 ${game} 失败:`, error);
             delete rooms[game][roomId];
+            disposeRoom(room);
             return response.json({ success: false, error: '游戏模块加载失败' });
         }
 
@@ -697,7 +690,7 @@ Express.get('/qi/rooms', (request, response) => {
         response.setHeader('Cache-Control', 'no-store');
         const describeRoom = room => ({
             roomId: room.roomId,
-            subGameId: room.gameType === 'attachment-weiqi' ? room.gameLogic.subGameId : undefined,
+            subGameId: room.gameLogic.subGameId,
             hasPassword: room.hasPassword,
             playerCount: room.getPlayerCount(),
             maxPlayers: room.getSeatCapacity()
@@ -1152,7 +1145,7 @@ wss.on('connection', (ws, req) => {
                 await room[handlers[msg.type]](ws, msg);
             return;
         }
-        if (['setBoardSize', 'setSubGame', 'setLiberty', 'setMagnetism', 'setShape', 'setBoardLength', 'setRoadCount'].includes(msg.type)) {
+        if (['setBoardSize', 'setSubGame', 'setShape', 'setBoardLength', 'setRoadCount'].includes(msg.type)) {
             if (!room.players.has(ws) && !room.observers.has(ws)
                 && !(room.localPlay && ws._qiLocalPlay === room.localPlay)) return;
             room.purgeDeadClients();
@@ -1257,6 +1250,11 @@ wss.on('connection', (ws, req) => {
         room.syncSoloSeatState();
         } catch (error) { console.error('[room message]', error.message); }
         finally {
+            // 合法着法已同步广播。即使棋类静默拒绝，也让发起端及时结束本地预览。
+            if (Number.isSafeInteger(msg.previewId) && ws.readyState === 1
+                && ['move', 'drop', 'quoridorPawn', 'quoridorWall'].includes(msg.type)) {
+                ws.send(JSON.stringify({ type: 'moveProcessed', previewId: msg.previewId }));
+            }
             try {
             room.syncChatPresets(ws);
             matchRecords.inspect(room);

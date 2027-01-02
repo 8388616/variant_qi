@@ -4,7 +4,8 @@ window.RoomPlugins["hybrid-xiangqi"] = {
         "title": "融合象棋",
         "rulesHtml": "吃掉对方的旗/將/帥/王即获胜。<br /><br />"
 			+ "可以将驹台的棋子打入到棋盘上的空格，或打入到棋子上以融合；也可以将己方的棋子走到另一枚棋子上融合。<br /><br />"
-			+ "每3回合驹台随机增加一枚士、卒或包。吃掉对方的棋子可以将其分解后放入驹台。<br /><br />"
+			+ "每方在棋盘上最多有16枚棋子。满16枚时仍可打入融合，但不能打入空格。<br /><br />"
+			+ "从开局起，每11手中的第6手和第7手开始前，行棋方的驹台随机增加一枚士、卒或包，当手即可使用。吃掉对方的棋子可以将其分解后放入驹台。<br /><br />"
 			
 			+ "<strong>旗</strong>：基础棋子，不可移动。<br />"
 			+ "<strong>士</strong>：基础棋子，斜向移动一格。<br />"
@@ -16,8 +17,8 @@ window.RoomPlugins["hybrid-xiangqi"] = {
 			+ "<strong>象</strong>：士+士，斜向移动两格，路径上不能有其它棋子。<br />"
 			+ "<strong>馬</strong>：士+卒，先直向移动一格，再斜着沿远离的方向移动一格，路径上不能有其它棋子。<br />"
 			+ "<strong>兵</strong>：卒+卒，直向移动两格，路径上不能有其它棋子。<br />"
-			+ "<strong>砲</strong>：包+士，斜向移动任意格，路径上不能有其它棋子；吃子时需隔一子吃。<br />"
-			+ "<strong>軳</strong>：包+卒，直向移动任意格，路径上不能有其它棋子；吃子时需隔一子吃。<br /><br />"
+			+ "<strong>砲</strong>：士+包，斜向移动任意格，路径上不能有其它棋子；吃子时需隔一子吃。<br />"
+			+ "<strong>軳</strong>：卒+包，直向移动任意格，路径上不能有其它棋子；吃子时需隔一子吃。<br /><br />"
 
 			+ "<strong>王</strong>：旗+士+卒，直向或斜向移动一格。<br />"
 			+ "<strong>撫</strong>：3士，斜向移动任意格，路径上不能有其它棋子。<br />"
@@ -27,7 +28,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
 			+ "<strong>驍</strong>：士+卒+包，沿馬的方向走任意步，路径上不能有其它棋子，但是吃子时需隔一子吃。<br /><br />"
 
 			+ "<strong>驡</strong>：3士+卒，斜向移动任意格或直向移动一格，路径上不能有其它棋子。<br />"
-			+ "<strong>驥</strong>：2士+2卒，沿馬的方向走任意步，路径上不能有其它棋子。<br />"
+			+ "<strong>驥</strong>：2士+2卒，沿同一馬步方向连续跳跃任意步，不蹩腿。除终点外，每一跳的落点都必须为空格。<br />"
 			+ "<strong>龍</strong>：士+3卒，直向移动任意格或斜向移动一格，路径上不能有其它棋子。<br />"
 			+ "<strong>炮</strong>：士+卒+2包，按砲或軳的方式移动。<br /><br />"
 			
@@ -175,31 +176,6 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                         push(row + dr, col + dc);
                     }
                 };
-                /** 驥：沿馬步方向连走任意步；腿位与中途落点必须为空，最后一步可吃子或走上去合并 */
-                const knightRun = () => {
-                    for (const [dr, dc] of KNIGHT_OFFSETS) {
-                        let r = row, c = col;
-                        for (;;) {
-                            const legR = r + (Math.abs(dr) === 2 ? dr / 2 : 0);
-                            const legC = c + (Math.abs(dc) === 2 ? dc / 2 : 0);
-                            if (!inBounds(legR, legC) || board[legR][legC]) break;
-                            const nr = r + dr, nc = c + dc;
-                            if (!inBounds(nr, nc)) break;
-                            const v = board[nr][nc];
-                            if (!v) { out.push({ row: nr, col: nc, capture: false }); }
-                            else {
-                                if (sideOfCode(v) !== side) out.push({ row: nr, col: nc, capture: true });
-                                else {
-                                    const merged = fuseComps(def.comp, PIECES[typeOf(v)].comp);
-                                    if (merged) out.push({ row: nr, col: nc, capture: false, merge: merged });
-                                }
-                                break;
-                            }
-                            r = nr; c = nc;
-                        }
-                    }
-                };
-
 				const cannonKnight = () => {
                     for (const [dr, dc] of KNIGHT_OFFSETS) {
                         let r = row, c = col, screens = 0;
@@ -254,7 +230,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                     case 'slideMove': slide(def.dirs); break;
                     case 'knightMove': knight(); break;
                     case 'cannonKnightMove': cannonKnight(); break;
-                    case 'knightRunMove': knightRun(); break;
+                    case 'knightRunMove': slide(KNIGHT_OFFSETS); break; // 驥不蹩腿，只检查沿途各跳的落点
                     case 'slideStepMove': slide(def.dirs); step(def.stepDirs); break;
                     case 'slideKnightMove': slide(def.dirs); knight(); break;
                     case 'cannonMove': cannon(def.dirs); break;
@@ -322,13 +298,22 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 return genPieceMoves(board, row, col).filter((m) =>
                     !isRoyalAttacked(applyMoveToBoard(board, row, col, m.row, m.col, m), side));
             }
-            /** 打入是否合法：空格可落（包除外）、己方棋子可融合，且不能送将 */
-            function isLegalDrop(board, side, material, toRow, toCol) {
+            function atPieceLimit(board, side) {
+                let count = 0;
+                for (const row of board) {
+                    for (const code of row) {
+                        if (sideOfCode(code) === side && ++count >= 16) return true;
+                    }
+                }
+                return false;
+            }
+
+            function isLegalDrop(board, side, material, toRow, toCol, full = atPieceLimit(board, side)) {
                 if (!inBounds(toRow, toCol)) return false;
                 const target = board[toRow][toCol];
                 let resultType;
                 if (!target) {
-                    if (material === 'BA') return false;
+                    if (material === 'BA' || full) return false;
                     resultType = material;
                 } else {
                     if (sideOfCode(target) !== side) return false;
@@ -701,6 +686,10 @@ window.RoomPlugins["hybrid-xiangqi"] = {
             }
 
             function drawBoard() {
+                paintBoard(QiBoardRoomClient.moveView(ps));
+            }
+
+            function paintBoard(ps) {
                 calcGeometry();
                 ctx2d.clearRect(0, 0, LOGICAL, LOGICAL);
 
@@ -832,8 +821,9 @@ window.RoomPlugins["hybrid-xiangqi"] = {
             function renderBags() {
                 ensureBagDom();
                 if (!bagWhiteRow) return;
+                const view = QiBoardRoomClient.moveView(ps);
                 const sig = [
-                    JSON.stringify(ps.hand.white || {}), JSON.stringify(ps.hand.black || {}),
+                    view === ps, JSON.stringify(view.hand.white || {}), JSON.stringify(view.hand.black || {}),
                     ps.selKind === 'hand' ? ps.selMaterial : '',
                     ps.tryPlayMode ? ps.tryPlaySide : viewSideToMove(),
                     ps.mySlot || ''
@@ -841,6 +831,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 if (sig === bagSig) return;
                 bagSig = sig;
                 const canPick = (side) => ps.tryPlayMode ? ps.tryPlaySide === side
+                    : view !== ps ? false
                     : (ps.mySlot && sideOfSlot(ps.mySlot) === side);
                 const fill = (row, side) => {
                     row.innerHTML = '';
@@ -854,7 +845,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                     items.className = 'hx-bag-items';
                     wrap.appendChild(items);
                     row.appendChild(wrap);
-                    const hand = handOf(side);
+                    const hand = view.hand[side] || {};
                     let any = false;
                     for (const m of MATERIALS) {
                         const n = hand[m] || 0;
@@ -927,7 +918,7 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 updateTurn();
             }
 
-            /** 服务器 moveHistory → 逐手快照（含吃子分解、融合、合并、每 3 手加子） */
+            /** 服务器 moveHistory → 逐手快照（含吃子分解、融合、合并、按棋谱记录补子） */
             function buildSnapshots(entries) {
                 const snaps = [];
                 const board = createInitialBoard();
@@ -958,8 +949,9 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                         lastFrom = { row: m.fromRow, col: m.fromCol };
                         lastTo = { row: m.toRow, col: m.toCol };
                     }
-                    if (m.grow) hand[side][m.grow] = (hand[side][m.grow] || 0) + 1;
-                    snaps.push(snapFrom(board, hand, lastFrom, lastTo, oppositeSide(side)));
+                    const nextSide = oppositeSide(side);
+                    if (m.grow) hand[nextSide][m.grow]++;
+                    snaps.push(snapFrom(board, hand, lastFrom, lastTo, nextSide));
                 }
                 return snaps;
             }
@@ -1073,6 +1065,13 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 updateReplayUI();
             }
             function tryPlayPush(snap) {
+                const nextHand = ps.tryPlayBaseStep + ps.tryPlayStep + 2;
+                const phase = nextHand % 11;
+                if (phase === 6 || phase === 7) {
+                    const r = Math.random();
+                    const material = r < 0.4 ? 'S' : (r < 0.8 ? 'Z' : 'BA');
+                    snap.hand[snap.side][material]++;
+                }
                 ps.tryPlaySnapshots = ps.tryPlaySnapshots.slice(0, ps.tryPlayStep + 1);
                 ps.tryPlaySnapshots.push(snap);
                 ps.tryPlayStep = ps.tryPlaySnapshots.length - 1;
@@ -1126,9 +1125,10 @@ window.RoomPlugins["hybrid-xiangqi"] = {
                 ps.selSide = side;
                 ps.dropTargets = [];
                 const board = ps.board;
+                const full = atPieceLimit(board, side);
                 for (let r = 0; r < BOARD_H; r++) {
                     for (let c = 0; c < BOARD_W; c++) {
-                        if (!isLegalDrop(board, side, m, r, c)) continue;
+                        if (!isLegalDrop(board, side, m, r, c, full)) continue;
                         const target = board[r][c];
                         ps.dropTargets.push({ row: r, col: c, fuse: !!target });
                     }
@@ -1137,50 +1137,44 @@ window.RoomPlugins["hybrid-xiangqi"] = {
             }
 
             function attemptMove(fr, fc, tr, tc) {
-                if (ps.tryPlayMode) {
-                    const side = ps.tryPlaySide;
-                    const board = copyBoard(ps.board);
-                    const hand = { white: { ...ps.hand.white }, black: { ...ps.hand.black } };
-                    const code = board[fr][fc];
-                    const captured = board[tr][tc];
-                    board[fr][fc] = '';
-                    if (captured && sideOfCode(captured) === side) {
-                        board[tr][tc] = (side === 'white' ? 'w' : 'b') + fuseComps(PIECES[typeOf(code)].comp, PIECES[typeOf(captured)].comp);
-                    } else {
-                        board[tr][tc] = code;
-                        if (captured) {
-                            for (const mm of materialList(PIECES[typeOf(captured)].comp)) hand[side][mm] = (hand[side][mm] || 0) + 1;
-                        }
+                if (!ps.tryPlayMode && !isMyTurnNow()) return;
+                const side = ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove;
+                const board = copyBoard(ps.board);
+                const hand = { white: { ...ps.hand.white }, black: { ...ps.hand.black } };
+                const code = board[fr][fc];
+                const captured = board[tr][tc];
+                board[fr][fc] = '';
+                if (captured && sideOfCode(captured) === side) {
+                    board[tr][tc] = (side === 'white' ? 'w' : 'b') + fuseComps(PIECES[typeOf(code)].comp, PIECES[typeOf(captured)].comp);
+                } else {
+                    board[tr][tc] = code;
+                    if (captured) {
+                        for (const mm of materialList(PIECES[typeOf(captured)].comp)) hand[side][mm] = (hand[side][mm] || 0) + 1;
                     }
+                }
+                if (ps.tryPlayMode) {
                     tryPlayPush(snapFrom(board, hand, { row: fr, col: fc }, { row: tr, col: tc }, oppositeSide(side)));
                     return;
                 }
-                if (!isMyTurnNow()) return;
-                if (ps.ws && ps.ws.readyState === 1) {
-                    ps.ws.send(JSON.stringify({ type: 'move', fromRow: fr, fromCol: fc, toRow: tr, toCol: tc }));
-                }
                 clearSelection();
-                drawBoard();
+                QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', fromRow: fr, fromCol: fc, toRow: tr, toCol: tc }, { board, hand });
             }
 
             function attemptDrop(material, tr, tc) {
+                if (!ps.tryPlayMode && !isMyTurnNow()) return;
+                const side = ps.tryPlayMode ? ps.tryPlaySide : ps.sideToMove;
+                const board = copyBoard(ps.board);
+                const hand = { white: { ...ps.hand.white }, black: { ...ps.hand.black } };
+                const target = board[tr][tc];
+                hand[side][material] = (hand[side][material] || 0) - 1;
+                const result = target ? fuseType(PIECES[typeOf(target)].comp, material) : material;
+                board[tr][tc] = (side === 'white' ? 'w' : 'b') + result;
                 if (ps.tryPlayMode) {
-                    const side = ps.tryPlaySide;
-                    const board = copyBoard(ps.board);
-                    const hand = { white: { ...ps.hand.white }, black: { ...ps.hand.black } };
-                    const target = board[tr][tc];
-                    hand[side][material] = (hand[side][material] || 0) - 1;
-                    const result = target ? fuseType(PIECES[typeOf(target)].comp, material) : material;
-                    board[tr][tc] = (side === 'white' ? 'w' : 'b') + result;
                     tryPlayPush(snapFrom(board, hand, null, { row: tr, col: tc }, oppositeSide(side)));
                     return;
                 }
-                if (!isMyTurnNow()) return;
-                if (ps.ws && ps.ws.readyState === 1) {
-                    ps.ws.send(JSON.stringify({ type: 'drop', material, toRow: tr, toCol: tc }));
-                }
                 clearSelection();
-                drawBoard();
+                QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'drop', material, toRow: tr, toCol: tc }, { board, hand });
             }
 
             /* ===== 棋子名称提示 ===== */

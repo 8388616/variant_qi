@@ -84,17 +84,65 @@
         }
         .game-card { display: flex; flex-direction: column; gap: 5px; padding: 0 14px 12px; transition: transform .15s, border-color .15s, box-shadow .15s; }
         .game-card-linkable { cursor: pointer; }
-        .game-card-linkable:is(:hover, :focus-visible) { border-color: var(--accent); box-shadow: 0 5px 14px #284f371a; transform: translateY(-2px); }
+        .game-card-linkable:is(:hover, :has(:focus-visible)) { border-color: var(--accent); box-shadow: 0 5px 14px #284f371a; transform: translateY(-2px); }
         .game-card.is-disabled { filter: grayscale(.85); opacity: .62; }
         .game-art { display: block; width: calc(100% + 28px); height: clamp(90px,7.4vw,108px); object-fit: cover; margin: 0 -14px 6px; background: #f1d6ac; }
         .game-card .game-ai-badge {
             position: absolute; top: 8px; right: 8px; padding: 3px 7px;
             border-radius: 7px; color: var(--accent-strong); background: var(--paper); box-shadow: var(--shadow-soft);
         }
-        .game-card-head { display: flex; align-items: baseline; gap: 5px; font-weight: 700; }
+        .game-card-head { display: flex; align-items: center; gap: 5px; font-weight: 700; }
         #platform-games:not(.games-view-list) .game-card-head { height: 24px; }
         .game-name-pill { font-size: 18px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .game-series-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+        /* 建房和展开是两个独立按钮，名称按钮的点击范围延伸到整张卡片。 */
+        button.game-name-pill::after { content: ""; position: absolute; inset: 0; }
+        .game-series-label {
+            position: relative; display: inline-flex; align-items: center; gap: 3px;
+            flex: none; margin-left: auto; padding: 3px 6px; border-radius: 7px;
+            font-size: 13px; font-weight: 400; line-height: 1.4; white-space: nowrap;
+            color: var(--accent-strong); background: var(--soft);
+        }
+        .game-series-label::before { content: ""; position: absolute; inset: -5px -2px; }
+        .game-series-label .icon { width: 13px; height: 13px; }
+        .game-series-label:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+        .game-series-label[aria-expanded=true] .icon { transform: rotate(180deg); }
+        .game-card.series-open { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+        .game-series-panel {
+            grid-column: 1 / -1; padding: 8px 15px 12px; background: var(--paper);
+            border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+        }
+        .game-series-head {
+            display: flex; align-items: center; justify-content: space-between;
+            border-bottom: 1px solid var(--line); padding-bottom: 5px; color: var(--accent-strong);
+        }
+        .game-series-head h3 { font-size: 15px; margin: 0; }
+        .game-series-head button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; margin-right: -6px; }
+        .game-series-head button:hover { background: var(--soft); }
+        .game-series-names { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+        .game-series-names button {
+            display: flex; align-items: center; gap: 7px; width: 100%; min-height: 36px;
+            padding: 4px 6px; border-radius: 7px; font-size: 15px; text-align: left;
+        }
+        .game-series-names button:is(:hover, :focus-visible, :active) { background: var(--soft); color: var(--accent-strong); }
+        @media (pointer: coarse) { .game-series-names button { min-height: 44px; } }
+        .game-series-names canvas { flex: none; width: 20px; height: 20px; }
+        .game-category-cards { container: game-grid / inline-size; }
+        @container game-grid (max-width: 713px) {
+            .game-series-names { grid-template-columns: repeat(2,minmax(0,1fr)); }
+        }
+        @container game-grid (max-width: 420px) {
+            .game-series-panel { padding: 5px 10px 10px; }
+            .game-series-names button { font-size: 13px; gap: 4px; padding-inline: 2px; }
+            .game-series-names canvas { width: 17px; height: 17px; }
+        }
+        .game-card { container: tile / inline-size; }
+        @container tile (max-width: 200px) {
+            .game-series-label { padding-inline: 4px; gap: 1px; font-size: 12px; }
+            .game-name-pill { font-size: 16px; }
+        }
+        @container tile (max-width: 182px) {
+            .game-series-label span { display: none; }
+        }
         .game-intro {
             margin: 0;
             font-size: 14px;
@@ -109,11 +157,12 @@
         }
         .game-card-foot { margin-top: auto; font-size: 13px; color: var(--accent); }
         .random-level-num { display: none; }
-        .games-view-list .game-category-cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
+        .games-view-list .game-category-cards { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; }
         .games-view-list .game-card { flex-direction: row; align-items: center; gap: 4px; padding: 8px; }
-        .games-view-list .game-card-head { min-width: 0; font-weight: 400; gap: 2px; }
+        .games-view-list .game-card-head { min-width: 0; flex: 1; font-weight: 400; gap: 2px; }
         .games-view-list .game-name-pill { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 15px; }
-        .games-view-list .game-series-label { font-size: 12px; }
+        .games-view-list .game-series-label { font-size: 12px; padding-block: 1px; }
+        .games-view-list .game-series-label span { display: none; }
         .games-view-list .game-card .game-ai-badge { position: static; flex: none; font-size: 11px; gap: 1px; padding: 0; box-shadow: none; }
         .games-view-list .game-ai-badge .icon { width: 13px; height: 13px; }
         .games-view-list .game-card-foot { margin: 0 0 0 auto; }
@@ -463,8 +512,19 @@
             .header-actions #lobbyLoginBtn { padding: 5px 8px; }
             .brand-lockup { font-size: 15px; }
         }
+        @media (max-width: 426px) {
+            .games-view-list .game-card { padding-inline: 4px; gap: 2px; }
+            .games-view-list .game-card .game-ai-badge { font-size: 0; gap: 0; }
+            .games-view-list .game-name-pill { font-size: 14px; }
+            .games-view-list .game-series-label { padding-inline: 3px; }
+        }
+        @media (max-width: 359px) {
+            .games-view-list .game-name-pill { font-size: 13px; }
+            .games-view-list .game-series-label { font-size: 11px; padding-inline: 2px; }
+            .games-view-list .game-series-label .icon { width: 10px; }
+        }
         @media (prefers-reduced-motion: reduce) {
-            .game-card-linkable:is(:hover, :focus-visible) { transform: none; }
+            .game-card-linkable:is(:hover, :has(:focus-visible)) { transform: none; }
         }
     </style>
     <link rel="stylesheet" href="/qi/auth-client.css">
@@ -582,11 +642,11 @@
         </span>
     </template>
 
-    <script defer src="/qi/assets/board/lobby-art.js?v=8"></script>
+    <script defer src="/qi/assets/board/lobby-art.js?v=9"></script>
     <script src="/qi/sgf.js"></script>
     <script src="/qi/qi.js"></script>
     <script src="/qi/auth-client.js"></script>
-    <script src="/qi/game-catalog.js"></script>
+    <script src="/qi/game-catalog.js?v=2"></script>
     <script src="/qi/qrcode.min.js"></script>
     <script>
         const GAMES_DATA = window.QiGameCatalog.games;
@@ -787,7 +847,10 @@
             const activeGames = new Map(GAMES_DATA.filter(g => g.enabled === true).map(g => [g.id, g]));
             return rooms.flatMap(room => {
                 const game = activeGames.get(QiGameCatalog.seriesId(room.gameId));
-                return game ? [{ ...room, gameName: QiGameCatalog.attachmentGames.find(v => v.id === (room.subGameId || room.gameId))?.name || game.name, gamePath: game.path }] : [];
+                if (!game) return [];
+                const variant = room.subGameId || room.gameId;
+                const gameName = game.subGameIds?.includes(variant) ? QiGameCatalog.getGameName(variant) : game.name;
+                return [{ ...room, gameName, gamePath: game.path }];
             });
         }
 
@@ -866,17 +929,81 @@
             }
         }
 
+        // 展开面板独占所选卡片下一行。按当前实际列数定位，兼顾筛选、列表和窗口缩放。
+        let openSeries = null;
+        function positionSeriesPanel() {
+            if (!openSeries) return;
+            const { card, panel } = openSeries;
+            const grid = card.parentElement;
+            if (card.hidden || grid.closest('[hidden]')) return closeSeriesPanel();
+            const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+            const index = Array.from(grid.querySelectorAll('.game-card:not([hidden])')).indexOf(card);
+            panel.style.gridRow = Math.floor(index / columns) + 2;
+        }
+
+        const seriesResize = new ResizeObserver(positionSeriesPanel);
+        function closeSeriesPanel(restoreFocus = false) {
+            if (!openSeries) return;
+            const { card, toggle, panel } = openSeries;
+            seriesResize.disconnect();
+            panel.remove();
+            card.classList.remove('series-open');
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.removeAttribute('aria-controls');
+            openSeries = null;
+            if (restoreFocus) toggle.focus({ preventScroll: true });
+        }
+
+        function toggleSeriesPanel(game, card, toggle) {
+            const closing = openSeries?.card === card;
+            closeSeriesPanel();
+            if (closing) return;
+
+            const panel = document.createElement('section');
+            panel.id = 'gameSeriesPanel';
+            panel.className = 'game-series-panel';
+            panel.setAttribute('aria-labelledby', 'gameSeriesTitle');
+            panel.innerHTML = `
+                <div class="game-series-head">
+                    <h3 id="gameSeriesTitle"></h3>
+                    <button type="button" aria-label="收起系列"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                </div>
+                <ul class="game-series-names"></ul>`;
+            panel.querySelector('h3').textContent = game.name + ' · ' + game.subGameIds.length + ' 种';
+            panel.querySelector('button').onclick = () => closeSeriesPanel(true);
+            const list = panel.querySelector('ul');
+            for (const [index, id] of game.subGameIds.entries()) {
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.onclick = () => createRoom(game, null, id);
+                const icon = document.createElement('canvas');
+                icon.width = icon.height = 64;
+                icon.setAttribute('aria-hidden', 'true');
+                window.QiLobbyArt?.drawSeriesIcon(icon, id, index);
+                button.append(icon, QiGameCatalog.getGameName(id));
+                item.append(button);
+                list.append(item);
+            }
+            card.classList.add('series-open');
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.setAttribute('aria-controls', panel.id);
+            openSeries = { card, toggle, panel };
+            card.after(panel);
+            positionSeriesPanel();
+            seriesResize.observe(card.parentElement);
+        }
+
         function createGameCard(game) {
             const card = document.createElement('article');
             card.className = 'game-card';
             card.dataset.gameId = game.id;
             card.dataset.gameName = game.name;
-            card.dataset.gameIntro = game.id === 'attachment-weiqi' ? QiGameCatalog.attachmentGames.map(v => v.name + ' ' + v.id).join(' ') : game.intro || '';
+            card.dataset.gameIntro = [game.intro, ...(game.subGameIds || []).map(id => QiGameCatalog.getGameName(id) + ' ' + id)].join(' ');
             card.dataset.gameCategory = game.category || '';
             card.title = game.name;
             if (game.enabled) {
                 card.classList.add('is-live', 'game-card-linkable');
-                card.tabIndex = 0;
             } else {
                 card.classList.add('is-disabled');
                 card.setAttribute('aria-disabled', 'true');
@@ -892,14 +1019,23 @@
             const head = document.createElement('div');
             head.className = 'game-card-head';
 
-            const namePill = document.createElement('span');
+            const namePill = document.createElement(game.enabled ? 'button' : 'span');
             namePill.className = 'game-name-pill';
             namePill.textContent = game.name;
+            if (game.enabled) {
+                namePill.type = 'button';
+                namePill.onclick = () => openCreate(game);
+            }
             head.append(namePill);
             if (game.hasSubGames) {
-                const seriesLabel = document.createElement('span');
+                const seriesLabel = document.createElement('button');
+                seriesLabel.type = 'button';
                 seriesLabel.className = 'game-series-label';
-                seriesLabel.textContent = '系列';
+                seriesLabel.title = game.name + '系列 · ' + game.subGameIds.length + '种';
+                seriesLabel.setAttribute('aria-label', seriesLabel.title);
+                seriesLabel.setAttribute('aria-expanded', 'false');
+                seriesLabel.innerHTML = `<span>系列 · </span>${game.subGameIds.length}种<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>`;
+                seriesLabel.onclick = () => toggleSeriesPanel(game, card, seriesLabel);
                 head.append(seriesLabel);
             }
 
@@ -928,16 +1064,6 @@
             art.setAttribute('aria-hidden', 'true');
             card.append(art, head, intro, foot);
             if (game.intro) card.title += ' · ' + game.intro;
-            if (game.enabled) {
-                card.setAttribute('role', 'button');
-                card.addEventListener('click', () => openCreate(game));
-                card.addEventListener('keydown', event => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        openCreate(game);
-                    }
-                });
-            }
             return card;
         }
 
@@ -1068,13 +1194,18 @@
                 if (visible) any = true;
             }
             document.getElementById('noResults').hidden = any;
+            positionSeriesPanel();
         }
 
+        platform.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && openSeries) closeSeriesPanel(openSeries.panel.contains(event.target));
+        });
         search.addEventListener('input', applyGameSearchFilter);
         viewButton.onclick = () => {
             const list = platform.classList.toggle('games-view-list');
             viewButton.title = list ? '显示卡片' : '显示列表';
             viewButton.querySelector('span').textContent = viewButton.title;
+            positionSeriesPanel();
         };
         document.getElementById('featureCreate').onclick = () => openCreate({id: 'random', name: '随机棋类', enabled: true});
         const roomsToggle = document.getElementById('roomsToggle');
@@ -1087,9 +1218,9 @@
         roomsToggle.onclick = toggleRooms;
         document.getElementById('roomsClose').onclick = toggleRooms;
 
-        async function createRoom(game, password) {
+        async function createRoom(game, password, subGameId) {
             try {
-                const data = await lobbyRequestRoomCreation(game.id, password, 'lobby');
+                const data = await lobbyRequestRoomCreation(game.id, password, 'lobby', subGameId);
                 if (!data) return;
                 if (data.success) {
                     if (password) {

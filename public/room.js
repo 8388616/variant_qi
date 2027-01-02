@@ -431,34 +431,61 @@
     const BYOYOMI_WARNING_SECONDS = 10;
     const BYOYOMI_ANNOUNCEMENTS = ['start', 'two-left', 'last'];
 
-    function createByoyomiVoice() {
+    // 走子和读秒共用浏览器的音频设备，但各自播放，不会互相打断。
+    let roomAudio;
+    function getRoomAudio() {
         const AudioContext = global.AudioContext || global.webkitAudioContext;
         if (!AudioContext || global.__qiTsumego) return null;
+        if (roomAudio) return roomAudio;
 
+        let audio;
         const clips = new Map();
-        let audio = null;
-        let playing = null;
-
+        let unlock;
+        const ready = new Promise(resolve => { unlock = resolve; });
         function prepare(event) {
             if (!event.isTrusted) return;
             if (!audio) {
                 try { audio = new AudioContext(); } catch (_) { return; }
-                const numbers = Array.from({ length: BYOYOMI_WARNING_SECONDS }, (_, i) => i + 1);
-                for (const name of [...numbers, ...BYOYOMI_ANNOUNCEMENTS]) {
-                    fetch(`/qi/assets/audio/byoyomi/${name}.mp3`)
-                        .then(response => response.ok ? response.arrayBuffer() : null)
-                        .then(data => data && audio.decodeAudioData(data))
-                        .then(clip => clips.set(name, clip))
-                        .catch(() => clips.set(name, null));
-                }
+                unlock();
             }
             if (audio.state !== 'running') audio.resume().catch(() => { /* 等待下次页面交互 */ });
         }
-
-        // 鼠标、触屏和键盘各自的激活时机不同，解锁后就可立即读当前秒数。
         for (const type of ['pointerdown', 'pointerup', 'keydown']) {
             document.addEventListener(type, prepare, { capture: true, passive: true });
         }
+        roomAudio = {
+            ready,
+            load(path) {
+                if (clips.has(path)) return;
+                clips.set(path, false);
+                const data = fetch('/qi/assets/audio/' + path + '.mp3')
+                    .then(response => response.ok ? response.arrayBuffer() : null);
+                Promise.all([ready, data])
+                    .then(([, bytes]) => bytes && audio.decodeAudioData(bytes))
+                    .then(clip => clips.set(path, clip))
+                    .catch(() => clips.set(path, null));
+            },
+            source(path) {
+                const clip = clips.get(path);
+                if (clip === null) return null;
+                if (audio?.state !== 'running' || !clip) return false;
+                const source = audio.createBufferSource();
+                source.buffer = clip;
+                source.connect(audio.destination);
+                return source;
+            }
+        };
+        return roomAudio;
+    }
+
+    function createByoyomiVoice() {
+        const audio = getRoomAudio();
+        if (!audio) return null;
+        let playing = null;
+        const numbers = Array.from({ length: BYOYOMI_WARNING_SECONDS }, (_, i) => i + 1);
+        audio.ready.then(() => {
+            for (const name of [...numbers, ...BYOYOMI_ANNOUNCEMENTS]) audio.load('byoyomi/' + name);
+        });
 
         function stop() {
             if (!playing) return;
@@ -472,13 +499,9 @@
             stop,
             isAnnouncing: () => typeof playing?.name === 'string',
             play(name) {
-                const clip = clips.get(name);
-                if (clip === null) return null; // 下载或解码失败，跳过这段。
-                if (audio?.state !== 'running' || !clip) return false;
+                const source = audio.source('byoyomi/' + name);
+                if (!source) return source;
                 stop();
-                const source = audio.createBufferSource();
-                source.buffer = clip;
-                source.connect(audio.destination);
                 source.onended = () => {
                     source.disconnect();
                     if (playing?.source === source) playing = null;
@@ -489,6 +512,49 @@
             }
         };
     }
+
+    const moveSounds = new WeakMap();
+    function moveSoundKind(game) {
+        if (/(^|-)(xiangqi|shogi|janggi)$/.test(game) || game === 'quoridor') return 'wood';
+        if (/(^|-)(chess|halma)$/.test(game) ||
+            ['caturanga', 'makruk', 'draughts', 'salta'].includes(game)) return 'chess';
+        return 'stone';
+    }
+
+    function isPlayedMove(game, msg) {
+        if (msg.type !== 'broadcast') return false;
+        // 猜点时第一条 move 只公布候选点，猜错才真正落子。
+        if (game === 'guess-wuziqi') return msg.action === 'guess' && !!msg.lastMoveMarkers?.length;
+        if (game === 'sync-weiqi' || game === 'sync-wuziqi') {
+            if (msg.action !== 'turnResolved' && msg.action !== 'move') return false;
+            const turn = msg.moveCoords?.at(-1);
+            return !!turn && !(turn.blackPass && turn.whitePass) && !(turn.black?.pass && turn.white?.pass);
+        }
+        return msg.action === 'move' || msg.action === 'drop';
+    }
+
+    function createMoveSound(game, state) {
+        const audio = getRoomAudio();
+        if (!audio) return null;
+        const path = 'moves/' + moveSoundKind(game);
+        audio.load(path);
+        function play() {
+            if (global.QiPreferences?.values?.moveSound === false || state.tryPlayMode ||
+                state.replayMode || state.editModeEnabled || state.liveFollowLatest === false) return false;
+            const source = audio.source(path);
+            if (!source) return false;
+            // 轻微变化敲击音高，连续落子时避免听起来完全相同。
+            source.playbackRate.value = 0.97 + Math.random() * 0.06;
+            source.onended = () => source.disconnect();
+            source.start();
+            return true;
+        }
+        moveSounds.set(state, play);
+        return msg => {
+            if (isPlayedMove(game, msg) && !pendingMoves.get(state)?.sounded) play();
+        };
+    }
+
 
     // 本地对弈的两个席位由同一个人控制，退出和返回时一同更新。
     function timerSlots(ctx) {
@@ -1858,6 +1924,7 @@
         if (!global.__qiTsumego) penViewState = S;
         if (ctx.pieceBoardMarks && !global.__qiTsumego) qiRoomRuntime().installPieceBoardMarks(ctx);
         if (global.__qiTsumego) global.QiTsumego.attachReplay(ctx);
+        const onRoomMessage = createMoveSound(qiRoomGameId(), S);
         const recordTreeController = window.QiRoomRecordTree ? window.QiRoomRecordTree.create(ctx) : null;
         const vsComputerBtn = document.getElementById('vsComputerBtn');
         let lastBusyAlertAt = 0;
@@ -2036,6 +2103,7 @@
 
         if (global.RoomChat && typeof global.RoomChat.bindSlotContext === 'function') {
             global.RoomChat.bindSlotContext({
+                onRoomMessage,
                 slotUi: ctx.slotUi || null,
                 getWs: typeof ctx.getWs === 'function' ? ctx.getWs : null
             });
@@ -3551,7 +3619,67 @@
         });
     }
 
+    // 仅绘制尚未确认的着法。真实棋盘、计时、行棋权和棋谱仍由服务端同步。
+    const pendingMoves = new WeakMap();
+    let nextPreviewId = 0;
+
+    function moveView(state) {
+        const pending = pendingMoves.get(state);
+        if (!pending || state.board !== pending.board || state.tryPlayMode || state.replayMode
+            || state.editModeEnabled || state.gameOver || state.liveFollowLatest === false) return state;
+        return pending.view;
+    }
+
+    function sendPreviewMove(state, redraw, move, preview) {
+        const ws = state.ws;
+        if (!ws || ws.readyState !== 1 || pendingMoves.has(state)) return;
+        if (!preview) {
+            ws.send(JSON.stringify(move));
+            return;
+        }
+        const previewId = ++nextPreviewId;
+        ws.send(JSON.stringify({ ...move, previewId }));
+        const view = Object.assign(Object.create(state), {
+            selectedRow: -1, selectedCol: -1, legalTargets: [], inCheck: false, isHoverValid: false
+        }, preview);
+        if ('lastTo' in state && !('lastTo' in preview)) {
+            view.lastFrom = move.fromRow == null ? null : { row: move.fromRow, col: move.fromCol };
+            view.lastTo = { row: move.toRow, col: move.toCol };
+        }
+        const canvas = document.getElementById('goBoard');
+        function blockClick(event) {
+            if (moveView(state) === view) event.stopImmediatePropagation();
+        }
+        function finish(repaint = true) {
+            pendingMoves.delete(state);
+            clearTimeout(timer);
+            canvas.removeEventListener('click', blockClick, true);
+            ws.removeEventListener('message', onReply, true);
+            ws.removeEventListener('close', finish);
+            if (repaint) redraw();
+        }
+        function onReply(event) {
+            const msg = JSON.parse(event.data);
+            // 正常广播会紧接着绘制正式局面，不能在此之前重绘旧盘。
+            if ((msg.type === 'broadcast' && (msg.board || msg.action === 'move' || msg.gameOver))
+                || ['joined', 'newGameStarted', 'roomReset'].includes(msg.type)) {
+                finish(false);
+            } else if (msg.type === 'error' || (msg.type === 'moveProcessed' && msg.previewId === previewId)) {
+                finish();
+            }
+        }
+        const timer = setTimeout(finish, 10000);
+        // 预览已播放时，随后的正式走子广播不再重复播放。
+        const sounded = moveSounds.get(state)?.();
+        pendingMoves.set(state, { board: state.board, view, sounded });
+        canvas.addEventListener('click', blockClick, true);
+        ws.addEventListener('message', onReply, true);
+        ws.addEventListener('close', finish);
+        redraw();
+    }
+
     const QiBoardRoomClient = {
+        moveView, sendPreviewMove,
         initBoardPen,
         openRoomWebSocket: qiOpenRoomWebSocket,
         registerRoomSocket: qiRegisterRoomSocket,
@@ -6124,7 +6252,111 @@
         }, true);
     }
 
+    // 象棋木胎按每格 100 单位绘制。只缓存不含文字的部分，让各种字形和半透明预览共用底图。
+    // 原侧面可见高度为 13.375。上下各延伸一半，保持轮廓中心在格点上。
+    const xiangqiHalfExtension = 13.375 * .20 / 2;
+    function createXiangqiDisc(ownerDocument) {
+        const canvas = ownerDocument.createElement('canvas');
+        canvas.width = canvas.height = 256;
+        const g = canvas.getContext('2d');
+        g.setTransform(2, 0, 0, 2, 128, 128);
+        function gradient(fill, colors, positions) {
+            colors.forEach((color, i) => fill.addColorStop(positions ? positions[i] : i / (colors.length - 1), color));
+            return fill;
+        }
+        const h = xiangqiHalfExtension;
+        function body(radius, fill, lineWidth = 0) {
+            g.beginPath();
+            g.arc(0, -h, radius, Math.PI, 2 * Math.PI);
+            g.arc(0, h, radius, 0, Math.PI);
+            g.closePath();
+            if (lineWidth) {
+                g.lineWidth = lineWidth;
+                g.strokeStyle = fill;
+                g.stroke();
+            } else {
+                g.fillStyle = fill;
+                g.fill();
+            }
+        }
+
+        // 浅蜜色，侧面中间受光，向两边渐暗。
+        const side = gradient(g.createLinearGradient(-42, 0, 42, 0),
+            ['#b78246', '#d79f5e', '#eabb78', '#e6b16b', '#d79d59', '#b97e40'], [0, .085, .32, .62, .88, 1]);
+        g.save();
+        g.shadowOffsetY = 13.44;
+        g.shadowBlur = 23.52;
+        g.shadowColor = 'rgba(0,0,0,.35)';
+        body(42, side);
+        g.restore();
+        const rim = 2.45 * .45;
+        body(43.225 - rim / 2, side);
+        body(43.225 - rim / 2, gradient(g.createLinearGradient(-10, -42 - h, 10, 42 + h),
+            ['#e2b775', '#c59152', '#b17a42']), rim);
+        body(43.225 - rim - .075, gradient(g.createLinearGradient(0, 12, 0, 42 + h),
+            ['#9d623000', '#a6692f20', '#90582770']), 1.1 * .45);
+
+        // 只抬高顶面，保持棋面和棋字的比例。
+        g.translate(0, -h);
+        function circle(y, radius, fill) {
+            g.beginPath();
+            g.arc(0, y, radius, 0, 2 * Math.PI);
+            g.fillStyle = fill;
+            g.fill();
+        }
+        circle(-6.3, 36.15, gradient(g.createLinearGradient(-9, -42, 9, 30), ['#fff0bf', '#e0ac67', '#bd7d3e']));
+        circle(-6.3, 35.25, gradient(g.createLinearGradient(-7, -42, 7, 29), ['#fff5d3', '#ffe8b0', '#f8ce8b']));
+        circle(-6.3, 33.9, gradient(g.createRadialGradient(-8, -18, 0, 0, -6.3, 36),
+            ['#ffe3af', '#ffdea5', '#ffdaa0', '#fbd496'], [0, .57, .88, 1]));
+        return canvas;
+    }
+
+    function drawXiangqiPiece(ctx, x, y, cellSize, label, side, options) {
+        const body = cachedBoardCanvas('xiangqi-disc', createXiangqiDisc);
+        const red = side === 'red', green = side === 'green';
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(cellSize / 100, cellSize / 100);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'medium';
+        ctx.drawImage(body, -64, -64, 128, 128);
+        ctx.translate(0, -6.3 - xiangqiHalfExtension);
+        ctx.strokeStyle = red ? '#a0472b' : green ? '#28674f' : '#544338';
+        ctx.lineWidth = 1.98;
+        ctx.beginPath();
+        ctx.arc(0, 0, 30.24, 0, Math.PI * 2);
+        ctx.stroke();
+        if (options?.promoted) {
+            ctx.lineWidth = 2.94;
+            ctx.beginPath();
+            ctx.arc(0, 0, 35.28, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        ctx.fillStyle = red ? '#9e3021' : green ? '#1c7353' : '#302c2a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        if (options?.wenkai) {
+            // 随机象棋沿用文楷，按墨迹居中并限制对角线长度，以免碰到内圈。
+            ctx.font = '500 100px "LXGW WenKai GB"';
+            const m = ctx.measureText(label);
+            const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+            const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+            const scale = .93 * Math.min(.49, 53.76 / Math.hypot(w, h));
+            ctx.scale(scale, scale);
+            ctx.fillText(label, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2,
+                (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+        } else {
+            // XiangqiPiece 字面中心在基线上方 88/256 em。
+            ctx.font = '50px XiangqiPiece, "Segoe UI", sans-serif';
+            ctx.scale(1, 1.12);
+            ctx.fillText(label, 0, 50 * 88 / 256);
+        }
+        ctx.restore();
+    }
+
+
     const QiSquareWeiqiCanvas = {
+        drawXiangqiPiece,
         DEFAULT_CANVAS_SIZE,
         GRID_LINE_COLOR,
         setStoneShape,
@@ -10608,6 +10840,7 @@ function bensonCoreGraph(opts) {
             window.dispatchEvent(new Event('qiWhiteCellNextBlackMarkerChanged'));
         }
         if (!ui) return;
+        if (ui.moveSound) ui.moveSound.checked = values.moveSound !== false;
         if (ui.whiteCellMarker) ui.whiteCellMarker.value = whiteCellMarker;
         if (ui.greedyAutoSingle) {
             ui.greedyAutoSingle.checked = values.greedyAutoSingleCapture === true;
@@ -10630,6 +10863,7 @@ function bensonCoreGraph(opts) {
         ui = {
             gameTab: tabs[1],
             hole: document.getElementById('holeStyleSelect'),
+            moveSound: document.getElementById('roomMoveSoundCheckbox'),
             general: document.getElementById('roomGeneralStoneShapeSelect'),
             game: document.getElementById('roomGameStoneShapeSelect'),
             greedyAutoSingle: document.getElementById('greedyAutoSingleCaptureCheckbox'),
@@ -10656,6 +10890,7 @@ function bensonCoreGraph(opts) {
         });
         const update = window.QiPreferences.update;
         ui.hole.onchange = () => update('holeStyle', ui.hole.value);
+        if (ui.moveSound) ui.moveSound.onchange = () => update('moveSound', ui.moveSound.checked);
         ui.general.onchange = () => update('stoneShape', ui.general.value);
         ui.game.onchange = () => update('gameStoneShape', ui.game.value || null, stoneShapeId());
         if (ui.greedyAutoSingle) {
@@ -10767,7 +11002,7 @@ function bensonCoreGraph(opts) {
         const C = window.QiSquareWeiqiCanvas;
         const R = window.QiWeiqiSquarePageRuntime;
         const value = tool.cellValue ?? R.DEFAULT_EDIT_CELL_BY_TOOL[tool.value];
-        if (typeof value === 'string' && value && !config.drawEditToolIcon && config.title !== '国际跳棋') {
+        if (!config.features.xiangqiPieceIcons && typeof value === 'string' && value && !config.drawEditToolIcon && config.title !== '国际跳棋') {
             const icon = document.createElement('span');
             icon.className = 'qi-edit-tool-glyph';
             const chess = /^[♔-♟]/.test(tool.label);
@@ -10798,6 +11033,10 @@ function bensonCoreGraph(opts) {
         const ctx = icon.getContext('2d');
         const center = 22, cell = 34, pad = center - cell;
         if (config.drawEditToolIcon?.(ctx, tool, center, center, cell)) return icon;
+        if (config.features.xiangqiPieceIcons) {
+            C.drawXiangqiPiece(ctx, center, center, cell * 1.3, tool.label, value[0] === 'r' ? 'red' : 'black');
+            return icon;
+        }
 
         if (value === 1 || value === 2 || typeof value === 'string') {
             const color = typeof value === 'string' ? (value[0] === 'w' ? 2 : 1) : value;
@@ -11353,6 +11592,7 @@ function bensonCoreGraph(opts) {
     const RoomChat = (function () {
         let socket = null;
         let getWs = null;
+        let onRoomMessage = null;
         let presets = [];
         let ready = false;
         const sendTimestamps = [];
@@ -11445,7 +11685,9 @@ function bensonCoreGraph(opts) {
                     return;
                 }
                 if (!msg || typeof msg !== 'object') return;
+                // 这里是所有棋类共用的消息入口，包含自建连接及自行处理同步回合的棋类。
                 if (consumeIncoming(msg)) e.stopImmediatePropagation?.();
+                else onRoomMessage?.(msg);
             }, true);
         }
 
@@ -11524,6 +11766,7 @@ function bensonCoreGraph(opts) {
 
         function bindSlotContext(ctx) {
             if (!ctx) return;
+            if (ctx.onRoomMessage) onRoomMessage = ctx.onRoomMessage;
             if (typeof ctx.getWs === 'function') getWs = ctx.getWs;
             if (typeof getWs === 'function') {
                 try { hookSocket(getWs()); } catch (_) { /* ignore */ }

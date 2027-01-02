@@ -570,6 +570,7 @@ class RhombicChessRoom extends QiTwoPlayerRoomBase {
         this.currentPlayer = 1;
         this.historyBoards = [];
         this.historySides = [];
+        this.historyEnPassant = [];
         this.historyHalfmoves = [];
         this.historyKeys = [JSON.stringify(this.board)];
         this.lastFrom = null;
@@ -617,6 +618,8 @@ class RhombicChessRoom extends QiTwoPlayerRoomBase {
         const fromK = piece;
         // 吃过路兵：被吃的是跳越的兵（目标格为空）
         const epCapture = found.enPassant && this.lastEnPassant ? this.board[this.lastEnPassant.pawnKey] : undefined;
+        this.historyBoards.push(JSON.stringify(this.board));
+        this.historyEnPassant.push(this.lastEnPassant);
         const captured = R.applyMove(this.board, found, this.lastEnPassant) || epCapture;
         const opp = R.oppositeSide(side);
         const gaveCheck = R.isInCheck(this.board, opp);
@@ -629,7 +632,6 @@ class RhombicChessRoom extends QiTwoPlayerRoomBase {
         if (found.doubleStep) this.lastEnPassant = { passedId: found.doubleStep.passed, pawnKey: fromK };
         else this.lastEnPassant = null;
 
-        this.historyBoards.push(JSON.stringify(this.board));
         this.historySides.push(this.sideToMove);
         this.historyHalfmoves.push(this.halfmoveClock);
 
@@ -820,37 +822,9 @@ class RhombicChessRoom extends QiTwoPlayerRoomBase {
                 this.broadcast({ type: 'broadcast', action: 'move', ...this.getState(), showCheck: !!r.gaveCheck && !this.gameOver });
                 break;
             }
-            case 'requestUndo': {
-                if (!slot || this.gameOver) return;
-                if (this.moveHistory.length === 0) return;
-                const opp = slot === 'player2' ? 'player1' : 'player2';
-                const oppWs = this.room.getPlayerBySlot(opp);
-                if (!oppWs) {
-                    this._undoOne();
-                    this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                    return;
-                }
-                this.pendingUndo = { requester: ws };
-                oppWs.send(JSON.stringify({ type: 'undoRequest' }));
-                break;
-            }
-            case 'undoResponse': {
-                if (!this.pendingUndo) return;
-                const requester = this.pendingUndo.requester;
-                this.pendingUndo = null;
-                if (!msg.accept) {
-                    requester.send(JSON.stringify({ type: 'undoDeclined' }));
-                    break;
-                }
-                const current = this.room.getSlotByWs(ws);
-                const requesterSlot = this.room.getSlotByWs(requester);
-                if (current !== requesterSlot) {
-                    this._undoOne();
-                }
-                this._undoOne();
-                this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
-                break;
-            }
+            case 'requestUndo':
+            case 'undoResponse':
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot);
             case 'requestDraw': {
                 if (!slot || this.gameOver) return;
                 const opp = slot === 'player2' ? 'player1' : 'player2';
@@ -921,19 +895,19 @@ class RhombicChessRoom extends QiTwoPlayerRoomBase {
     _undoOne() {
         if (this.historyBoards.length === 0) return;
         this.board = JSON.parse(this.historyBoards.pop());
+        this.lastEnPassant = this.historyEnPassant.pop();
         this.sideToMove = this.historySides.pop();
         this.currentPlayer = this.sideToMove === 'white' ? 1 : 2;
         this.halfmoveClock = this.historyHalfmoves.pop() || 0;
-        this.lastFrom = null;
-        this.lastTo = null;
-        this.lastEnPassant = null;
         this.moveHistory.pop();
+        const last = this.moveHistory.at(-1);
+        this.lastFrom = last ? { row: last.fromRow, col: last.fromCol } : null;
+        this.lastTo = last ? { row: last.toRow, col: last.toCol } : null;
         this.historyKeys.pop();
         this.gameOver = false;
         this.importReplayNoJudge = false;
         this.winner = null;
         this.recordResultText = null;
-        this._stopClockTicker();
     }
 }
 

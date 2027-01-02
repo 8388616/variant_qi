@@ -110,7 +110,7 @@ class MinorVariantWeiqiRoom extends WeiqiRoom {
             || !Array.isArray(data.moves ?? []) || !(data.moves ?? []).every(validMove)
             || !Array.isArray(data.initialPosition ?? []) || !(data.initialPosition ?? []).every(s =>
                 typeof s === 'string' && /^[BW]\d+,\d+$/.test(s))) {
-            ws.send(JSON.stringify({ type: 'error', message: '微变围棋棋谱格式或子棋类无效。' }));
+            ws.send(JSON.stringify({ type: 'error', message: '小改动围棋棋谱格式或子棋类无效。' }));
             return;
         }
         this.subGameId = id;

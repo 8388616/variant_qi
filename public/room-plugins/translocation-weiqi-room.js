@@ -272,6 +272,10 @@ const scoreTitle = document.getElementById('scoreTitle');
         }
 
         function drawBoardImpl() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             const d = C().draw;
             const cs = C().DEFAULT_CANVAS_SIZE;
             const cellSize = ps.CELL_SIZE;
@@ -958,6 +962,16 @@ syncState,
         const updateRecordButtons = _weiqiBindings.updateRecordButtons;
         const updateRadioStyles = _weiqiBindings.updateRadioStyles;
 
+        function sendSwap(swap, playerVal) {
+            const { fromRow, fromCol, row, col } = swap;
+            const board = trySwapPiece(ps.board, fromRow, fromCol, row, col, playerVal);
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', moveType: 'swap', ...swap }, board && {
+                board, selectedPiece: null,
+                lastMoveMarkers: [{ row: fromRow, col: fromCol, frameOnly: !board[fromRow][fromCol] },
+                    { row, col, frameOnly: !board[row][col] }]
+            });
+        }
+
         function handleCanvasClick(e) {
             if (suppressCanvasClickAfterLongMark) {
                 e.preventDefault();
@@ -1046,12 +1060,7 @@ syncState,
                     if (m2) {
                         if (ps.hoverRow === row && ps.hoverCol === col && ps.isHoverValid) {
                             clearMobileMovePreview();
-                            ps.ws.send(JSON.stringify({
-                                type: 'move',
-                                moveType: 'swap',
-                                fromRow: swap.fromRow, fromCol: swap.fromCol,
-                                row: swap.row, col: swap.col
-                            }));
+                            sendSwap(swap, playerVal);
                             ps.selectedPiece = null;
                             drawBoard();
                         } else {
@@ -1062,12 +1071,7 @@ syncState,
                         }
                         return;
                     }
-                    ps.ws.send(JSON.stringify({
-                        type: 'move',
-                        moveType: 'swap',
-                        fromRow: swap.fromRow, fromCol: swap.fromCol,
-                        row: swap.row, col: swap.col
-                    }));
+                    sendSwap(swap, playerVal);
                     ps.selectedPiece = null;
                 } else if (ps.canTransposition && canSelectForSwap(ps.board, row, col, ps.BOARD_SIZE)) {
                     ps.selectedPiece = { row, col };

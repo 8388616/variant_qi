@@ -406,21 +406,16 @@ class ChoiceWuziqiRoom extends QiTwoPlayerRoomBase {
         this.broadcast(payload, requesterWs);
     }
 
-    /** 选择五子：悔棋固定悔 1 手 */
-    undoStepsFor(slot, isMyTurn) {
-        return 1;
-    }
-
-    /** 由公共悔棋协议调用：恢复 1 手并广播 */
     performUndoSteps(steps) {
-        this.board = this.copyBoard(this.historyBoards.pop());
-        this.moveLog.pop();
-        this.lastMoveMarkers = [];
-        this.currentPlayer = (this.currentPlayer === 'player1') ? 'player2' : 'player1';
-        this.gameOver = false;
-        this.winner = null;
-        this.recordResultText = null;
-        this.generateCandidates();
+        const target = this.moveLog.length - steps;
+        const previous = this.moveLog[target];
+        this.board = this.historyBoards[target];
+        this.historyBoards.length = this.moveLog.length = target;
+        this.currentPlayer = previous.player;
+        const last = this.moveLog.at(-1);
+        this.lastMoveMarkers = last && last.type !== 'pass'
+            ? [{ row: last.row, col: last.col, color: last.player === 'player1' ? 1 : 2 }] : [];
+        this.candidates = previous.candidatesBefore;
         if (this.tcClock && this.tcClock.timed) {
             qiMatchTimeControl.setActiveSlot(this.tcClock, this.currentPlayer, Date.now());
             this._broadcastClock();

@@ -14,6 +14,7 @@ window.RoomPlugins["magnetism-xiangqi"] = {
         "features": {
             "woodTexture": true,
             "editBoard": true,
+            "xiangqiPieceIcons": true,
             "xiangqi": true,
             "allowPass": true,
             "hideBoardSize": true
@@ -212,6 +213,10 @@ const canvas = document.getElementById('goBoard');
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             calcGeometry();
             ctx2d.clearRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
             ctx2d.lineWidth = 1.8;
@@ -319,53 +324,7 @@ const canvas = document.getElementById('goBoard');
                 const d = toDisplayCoord(r, c);
                 const x = offsetX + d.col * cellSize;
                 const y = offsetY + d.row * cellSize;
-                const radius = cellSize * 0.42;
-                                    // 天天象棋式：单色圆片 + 环绕侧影（上缘宽度 0，向下平滑过渡到最宽）
-                ctx2d.shadowOffsetY = radius * 0.16;
-                ctx2d.shadowBlur = radius * 0.28;
-                ctx2d.shadowColor = 'rgba(0,0,0,0.35)';
-                ctx2d.beginPath();
-                ctx2d.fillStyle = '#fbdea5';
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                ctx2d.fill();
-                ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
-                ctx2d.save();
-                ctx2d.beginPath();
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                ctx2d.clip();
-
-                // 侧影内边界随角度变化：上(3π/2)=0、下(π/2)最宽，72 段细分平滑
-                for (let si = 0; si < 72; si++) {
-                    const t1 = (si / 72) * Math.PI * 2;
-                    const t2 = ((si + 1) / 72) * Math.PI * 2;
-                    const tm = (t1 + t2) / 2;
-                    const wShade = radius * 0.30 * (1 + Math.sin(tm)) / 2;
-                    const innerR = radius - wShade;
-                    ctx2d.beginPath();
-                    ctx2d.arc(x, y, radius, t1, t2);
-                    ctx2d.arc(x, y, innerR, t2, t1, true);
-                    ctx2d.closePath();
-                    ctx2d.fillStyle = 'rgba(200,160,104,0.8)';
-                    ctx2d.fill();
-                }
-                ctx2d.restore();
-
-                ctx2d.beginPath();
-                ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-                ctx2d.strokeStyle = 'rgba(200,160,104,0.8)';
-                ctx2d.lineWidth = 1.5;
-                ctx2d.stroke();
-                const color = piece[0] === 'r' ? '#932c13' : '#222';
-                ctx2d.fillStyle = color;
-                ctx2d.font = `${cellSize * 0.5}px XiangqiPiece`;
-                ctx2d.textAlign = 'center';
-                ctx2d.textBaseline = 'middle';
-                ctx2d.fillText(R.pieceLabel(piece), x, y - radius * 0.15 + cellSize * 0.02);
-                ctx2d.beginPath();
-                ctx2d.arc(x, y - radius * 0.15, radius * 0.72, 0, Math.PI * 2);
-                ctx2d.strokeStyle = color;
-                ctx2d.lineWidth = 1.2;
-                ctx2d.stroke();
+                QiSquareWeiqiCanvas.drawXiangqiPiece(ctx2d, x, y, cellSize, R.pieceLabel(piece), piece[0] === 'r' ? 'red' : 'black');
             };
             for (let r = 0; r < R.BOARD_H; r++) {
                 for (let c = 0; c < R.BOARD_W; c++) {
@@ -730,7 +689,9 @@ const canvas = document.getElementById('goBoard');
 
         function commitMove(fromRow, fromCol, toRow, toCol) {
             if (!ps.ws || ps.ws.readyState !== 1) return;
-            ps.ws.send(JSON.stringify({ type: 'move', fromRow, fromCol, toRow, toCol }));
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, { type: 'move', fromRow, fromCol, toRow, toCol }, {
+                board: applyMoveWithMagnetism(ps.board, fromRow, fromCol, toRow, toCol, ps.sideToMove).board
+            });
         }
 
         function getRowColFromClient(clientX, clientY) {

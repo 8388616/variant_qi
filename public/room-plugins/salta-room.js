@@ -527,6 +527,10 @@ return {
         }
 
         function drawBoard() {
+            paintBoard(QiBoardRoomClient.moveView(ps));
+        }
+
+        function paintBoard(ps) {
             calcGeometry();
             const n = boardSize();
             ctx2d.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
@@ -952,14 +956,17 @@ return {
             return true;
         }
 
-        function commitMove(fromRow, fromCol, toRow, toCol) {
-            const msg = JSON.stringify({ type: 'move', fromRow, fromCol, toRow, toCol });
+        function commitMove(fromRow, fromCol, toRow, toCol, candidate) {
+            const msg = { type: 'move', fromRow, fromCol, toRow, toCol };
             // 断线/重连中不让着法凭空消失：缓存一手，连上后自动补发（服务器仍会校验合法性）
             if (!ps.ws || ps.ws.readyState !== 1) {
-                ps.pendingMoveMsg = msg;
+                ps.pendingMoveMsg = JSON.stringify(msg);
                 return;
             }
-            ps.ws.send(msg);
+            const board = R.applyMoveOnBoard(ps.board, boardSize(), candidate);
+            QiBoardRoomClient.sendPreviewMove(ps, drawBoard, msg, board && {
+                board, lastMove: { ...msg, path: candidate.path }, hopPath: [], candidateMoves: [], swapTargets: []
+            });
         }
 
         function getRowColFromClient(clientX, clientY) {
@@ -1012,7 +1019,7 @@ return {
                 const mv = ps.candidateMoves.find((m) => m.to.row === row && m.to.col === col);
                 if (mv) {
                     if (ps.tryPlayMode) tryPlayMove(mv.from.row, mv.from.col, mv.to.row, mv.to.col);
-                    else commitMove(mv.from.row, mv.from.col, mv.to.row, mv.to.col);
+                    else commitMove(mv.from.row, mv.from.col, mv.to.row, mv.to.col, mv);
                 }
                 clearSelection();
                 drawBoard();

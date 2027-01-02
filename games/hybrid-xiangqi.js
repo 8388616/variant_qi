@@ -2,9 +2,9 @@
 /**
  * 融合象棋 hybrid-xiangqi
  *   9×9，棋子落在格内；白先黑后，player1 座执白（白方在下）
- *   开局双方各一枚「旗」（不可移动），吃掉对方旗/將/帅/王即胜
- *   驹台（背包）初始 3 士 + 3 卒；可打入空点，或打入己方棋子上融合成高级棋子
- *   被吃的棋子分解为基础子（士/卒/包）进入吃子方驹台；每方每走满 3 手在自己驹台加一枚
+ *   每方开局 5 士、4 卒、1 旗，驹台为空。吃掉对方旗/將/帥/王即胜。
+ *   每方盘上至多 16 枚，满额后仍可打入融合。被吃的子分解后归吃子方。
+ *   全局每 11 手中的第 6、7 手开始前，行棋方驹台随机增加一枚。
  * 融合配方只看组成（多重集），不看融合路径，未命中则不能打入
  */
 
@@ -200,30 +200,6 @@ const R = (function () {
                 push(row + dr, col + dc);
             }
         };
-        /** 驥：沿馬步方向连走任意步；腿位与中途落点必须为空，最后一步可吃子或走上去合并 */
-        const knightRun = () => {
-            for (const [dr, dc] of KNIGHT_OFFSETS) {
-                let r = row, c = col;
-                for (;;) {
-                    const legR = r + (Math.abs(dr) === 2 ? dr / 2 : 0);
-                    const legC = c + (Math.abs(dc) === 2 ? dc / 2 : 0);
-                    if (!inBounds(legR, legC) || board[legR][legC]) break;      // 腿位（直格）必须为空
-                    const nr = r + dr, nc = c + dc;
-                    if (!inBounds(nr, nc)) break;
-                    const v = board[nr][nc];
-                    if (!v) { out.push({ row: nr, col: nc, capture: false }); }
-                    else {
-                        if (sideOfCode(v) !== side) out.push({ row: nr, col: nc, capture: true });
-                        else {
-                            const merged = fuseComps(def.comp, PIECES[typeOf(v)].comp);
-                            if (merged) out.push({ row: nr, col: nc, capture: false, merge: merged });
-                        }
-                        break;                                                  // 撞到棋子就到此为止
-                    }
-                    r = nr; c = nc;
-                }
-            }
-        };
         /** 驍：沿馬步方向连走任意步；移动（含走上去融合）要求路径全空，吃子则路径上必须恰好隔一子 */
         const cannonKnight = () => {
             for (const [dr, dc] of KNIGHT_OFFSETS) {
@@ -283,7 +259,7 @@ const R = (function () {
             case 'slideMove': slide(def.dirs); break;
             case 'knightMove': knight(); break;
             case 'cannonKnightMove': cannonKnight(); break;
-            case 'knightRunMove': knightRun(); break;
+            case 'knightRunMove': slide(KNIGHT_OFFSETS); break; // 驥不蹩腿，只检查沿途各跳的落点
             case 'slideStepMove': slide(def.dirs); step(def.stepDirs); break;
             case 'slideKnightMove': slide(def.dirs); knight(); break;
             case 'cannonMove': cannon(def.dirs); break;
@@ -365,20 +341,36 @@ const R = (function () {
             !isRoyalAttacked(applyMoveToBoard(board, row, col, m.row, m.col, m), side));
     }
 
-    /** 打入该点是否合法：空格可落（包除外）、己方棋子可融合，且不能送将 */
-    function isLegalDrop(board, side, material, toRow, toCol) {
-        if (!inBounds(toRow, toCol)) return false;
+    function atPieceLimit(board, side) {
+        let count = 0;
+        for (const row of board) {
+            for (const code of row) {
+                if (sideOfCode(code) === side && ++count >= 16) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 实际打入和困毙判定共用同一套规则，融合不增加盘面枚数。 */
+    function checkDrop(board, side, material, toRow, toCol) {
+        if (!inBounds(toRow, toCol)) return { ok: false };
         const target = board[toRow][toCol];
         let resultType;
         if (!target) {
-            if (material === 'BA') return false;
+            if (material === 'BA' || atPieceLimit(board, side)) return { ok: false };
             resultType = material;
         } else {
-            if (sideOfCode(target) !== side) return false;
+            if (sideOfCode(target) !== side) return { ok: false };
             resultType = fuseType(PIECES[typeOf(target)].comp, material);
-            if (!resultType) return false;
+            if (!resultType) return { ok: false };
         }
-        return !isRoyalAttacked(applyDropToBoard(board, side, toRow, toCol, resultType), side);
+        if (isRoyalAttacked(applyDropToBoard(board, side, toRow, toCol, resultType), side))
+            return { ok: false, selfCheck: true };
+        return { ok: true, resultType };
+    }
+
+    function isLegalDrop(board, side, material, toRow, toCol) {
+        return checkDrop(board, side, material, toRow, toCol).ok;
     }
 
     /** 该方是否还有可行着法（走子或打入）；没有即困毙判负 */
@@ -408,7 +400,7 @@ const R = (function () {
         emptyBoard, copyBoard, inBounds, sideOfSlot, slotOfSide, oppositeSide,
         sideChar, codeOf, typeOf, sideOfCode, isRoyal,
         createInitialBoard, createInitialHand, genPieceMoves, findMove, findRoyal,
-        applyMoveToBoard, applyDropToBoard, isRoyalAttacked, legalMovesFrom, isLegalDrop, hasLegalAction
+        applyMoveToBoard, applyDropToBoard, isRoyalAttacked, legalMovesFrom, checkDrop, isLegalDrop, hasLegalAction
     };
 })();
 
@@ -560,23 +552,23 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
         }
     }
 
-    /** 走满 3 手 → 本次应加一枚（士40% 卒40% 包20%）；forced 用于棋谱导入按记录回放 */
-    _maybeGrowHand(side, forced) {
-        this.turnCount[side] = (this.turnCount[side] || 0) + 1;
-        const due = this.turnCount[side] % 3 === 0;
-        let m = null;
-        if (due) {
-            if (forced === 'S' || forced === 'Z' || forced === 'BA') m = forced;
-            else if (forced === '') m = null;                       // 记录里明确没有加子
-            else {
+    /** 上一手已入谱。先给下一手的行棋方发子，再判断是否有合法着法。 */
+    _beginNextTurn(side, opts) {
+        this.sideToMove = R.oppositeSide(side);
+        this.currentPlayer = this.sideToMove === 'white' ? 1 : 2;
+        const phase = (this.moveHistory.length + 1) % 11;
+        if (phase === 6 || phase === 7) {
+            let m = opts && opts.grow;
+            if (!['S', 'Z', 'BA'].includes(m)) {
                 const r = Math.random();
                 m = r < 0.4 ? 'S' : (r < 0.8 ? 'Z' : 'BA');
             }
-        } else if (forced) {
-            m = forced;                                             // 与推算不一致时以记录为准
+            this.hand[this.sideToMove][m]++;
+            this.moveHistory[this.moveHistory.length - 1].grow = m;
         }
-        if (m) this.hand[side][m] = (this.hand[side][m] || 0) + 1;
-        return m;
+        const gaveCheck = R.isRoyalAttacked(this.board, this.sideToMove);
+        this._judgeNoLegalAction(this.sideToMove);
+        return { ok: true, gaveCheck };
     }
 
     /** 轮到的一方若无可行着法（困毙）则判负 */
@@ -621,34 +613,30 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
             if (!mv.merge) return { ok: false };
             this.board[toRow][toCol] = R.codeOf(side, mv.merge);
             this.board[fromRow][fromCol] = '';
-            const growM = this._maybeGrowHand(side, opts && opts.grow);
+            this.turnCount[side]++;
             this.moveHistory.push({
                 type: 'move', player: slot, piece: R.typeOf(code),
                 fromRow, fromCol, toRow, toCol,
                 captured: '', merge: mv.merge,
-                grow: growM || ''
+                grow: ''
             });
             this.historyBoards.push(snap.board);
             this.historySnaps.push(snap);
             this.lastFrom = { row: fromRow, col: fromCol };
             this.lastTo = { row: toRow, col: toCol };
-            this.sideToMove = R.oppositeSide(side);
-            this.currentPlayer = this.sideToMove === 'white' ? 1 : 2;
-            const gaveCheckMerge = R.isRoyalAttacked(this.board, this.sideToMove);
-            this._judgeNoLegalAction(this.sideToMove);
-            return { ok: true, gaveCheck: gaveCheckMerge };
+            return this._beginNextTurn(side, opts);
         }
 
         this.board[toRow][toCol] = code;
         this.board[fromRow][fromCol] = '';
         if (captured) this._absorbCapture(side, captured);
 
-        const grow = this._maybeGrowHand(side, opts && opts.grow);
+        this.turnCount[side]++;
         this.moveHistory.push({
             type: 'move', player: slot, piece: R.typeOf(code),
             fromRow, fromCol, toRow, toCol,
             captured: R.typeOf(captured) || '',
-            grow: grow || ''
+            grow: ''
         });
         this.historyBoards.push(snap.board);
         this.historySnaps.push(snap);
@@ -659,11 +647,7 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
             this._endByRoyalCapture(side, captured);
             return { ok: true, over: true };
         }
-        this.sideToMove = R.oppositeSide(side);
-        this.currentPlayer = this.sideToMove === 'white' ? 1 : 2;
-        const gaveCheck = R.isRoyalAttacked(this.board, this.sideToMove);
-        this._judgeNoLegalAction(this.sideToMove);
-        return { ok: true, gaveCheck };
+        return this._beginNextTurn(side, opts);
     }
 
     /** 打入：材料落空点（包除外），或落到己方棋子上融合 */
@@ -672,43 +656,28 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
         if (side !== this.sideToMove) return { ok: false };
         if (!['S', 'Z', 'BA'].includes(material)) return { ok: false };
         if ((this.hand[side][material] || 0) <= 0) return { ok: false };
-        if (!R.inBounds(toRow, toCol)) return { ok: false };
-
+        const drop = R.checkDrop(this.board, side, material, toRow, toCol);
+        if (!drop.ok) return drop;
+        const { resultType } = drop;
         const target = this.board[toRow][toCol];
-        let resultType = null;
-        if (!target) {
-            if (material === 'BA') return { ok: false };      // 包不能落空点
-            resultType = material;
-        } else {
-            if (R.sideOfCode(target) !== side) return { ok: false };
-            const comp = PIECES[R.typeOf(target)].comp;
-            resultType = R.fuseType(comp, material);
-            if (!resultType) return { ok: false };             // 没有配方 → 不能打入
-        }
-        if (R.isRoyalAttacked(R.applyDropToBoard(this.board, side, toRow, toCol, resultType), side))
-            return { ok: false, selfCheck: true };
 
         const snap = this._snapshot();
         this.hand[side][material] -= 1;
         this.board[toRow][toCol] = R.codeOf(side, resultType);
-        const grow = this._maybeGrowHand(side, opts && opts.grow);
+        this.turnCount[side]++;
         this.moveHistory.push({
             type: 'drop', player: slot, material,
             toRow, toCol,
             intoType: target ? R.typeOf(target) : '',
             result: resultType,
-            grow: grow || ''
+            grow: ''
         });
         this.historyBoards.push(snap.board);
         this.historySnaps.push(snap);
         this.lastFrom = null;
         this.lastTo = { row: toRow, col: toCol };
 
-        this.sideToMove = R.oppositeSide(side);
-        this.currentPlayer = this.sideToMove === 'white' ? 1 : 2;
-        const gaveCheck = R.isRoyalAttacked(this.board, this.sideToMove);
-        this._judgeNoLegalAction(this.sideToMove);
-        return { ok: true, gaveCheck };
+        return this._beginNextTurn(side, opts);
     }
 
     handleMessage(ws, msg) {
@@ -755,31 +724,9 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
                 this.broadcast({ type: 'broadcast', action: 'drop', ...this.getState(), showCheck: !!r.gaveCheck && !this.gameOver });
                 break;
             }
-            case 'requestUndo': {
-                if (!slot || this.gameOver) return;
-                if (this.moveHistory.length === 0) {
-                    ws.send(JSON.stringify({ type: 'error', message: '无法悔棋。' }));
-                    return;
-                }
-                this.pendingUndo = { requester: slot, steps: 1 };
-                const other = slot === 'player1' ? 'player2' : 'player1';
-                const otherWs = this.room.getPlayerBySlot(other);
-                if (!otherWs) { this._performUndo(1); return; }
-                otherWs.send(JSON.stringify({ type: 'undoRequest', from: slot }));
-                break;
-            }
-            case 'undoResponse': {
-                if (!this.pendingUndo || slot !== this.pendingUndo.requester) return;
-                const other = slot === 'player1' ? 'player2' : 'player1';
-                if (slot === other) return;
-                if (msg.accept) this._performUndo(this.pendingUndo.steps);
-                else {
-                    this.pendingUndo = null;
-                    const w = this.room.getPlayerBySlot(slot);
-                    if (w) w.send(JSON.stringify({ type: 'error', message: '对方拒绝悔棋。' }));
-                }
-                break;
-            }
+            case 'requestUndo':
+            case 'undoResponse':
+                return qiProtocol.handleHistoryUndo(this, ws, msg, slot);
             case 'resign': {
                 if (!slot || this.gameOver) return;
                 const winner = slot === 'player1' ? 'player2' : 'player1';
@@ -820,7 +767,7 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
         }
     }
 
-    _performUndo(steps) {
+    performUndoSteps(steps) {
         for (let i = 0; i < steps && this.historySnaps.length; i++) {
             const snap = this.historySnaps.pop();
             this.historyBoards.pop();
@@ -833,7 +780,7 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
         this.winner = null;
         this.recordResultText = null;
         this._syncClockAfterTurnChange();
-        this.broadcast({ type: 'broadcast', action: 'undo', ...this.getState() });
+        this.broadcast({ type: 'broadcast', action: 'undoAccept', ...this.getState() });
     }
 
     _endGame(winnerSlot, resultText) {
@@ -849,7 +796,7 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
      * 棋谱导入：清空后按记录逐步回放（含按记录回放加子），失败则复位并提示
      * 记录格式（与站内其它棋种一致）：走子 `W<fr>,<fc>-<tr>,<tc>`，打入 `WD<材料><tr>,<tc>`，
      *          打入 `W+<代号><tr>,<tc>`，融合/合并结果加 `=<结果代号>` 后缀，
-     *          末尾 `;<材料代号>` 表示该手触发的驹台加子；代号一律大写、不靠大小写区分
+     *          末尾 `;<材料代号>` 表示下一手开始前发给对方的棋子；代号一律大写、不靠大小写区分
      */
     importRecord(data, requesterWs) {
         const fail = (text, idx) => {
@@ -949,7 +896,7 @@ class HybridXiangqiRoom extends QiTwoPlayerRoomBase {
             boardRows: R.BOARD_H,
             boardCols: R.BOARD_W,
             // 与站内既有棋种同格式：走子 W1,4-3,4；打入 W+<代号>4,4；
-            // 融合结果加 =<代号> 后缀（同国际象棋升变 =X）；;<代号> 表示该手触发的驹台加子
+            // 融合结果加 =<代号> 后缀（同国际象棋升变 =X）；;<代号> 表示下一手开始前发给对方的棋子
             moves: this.moveHistory.map((m) => {
                 let s;
                 if (m.type === 'drop') {
